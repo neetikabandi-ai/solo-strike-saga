@@ -3,6 +3,6 @@
 - [x] Start three bots in helicopters and eight in cars; raise bot durability to 250 health and 100 shield.
 - [x] Add a supersonic jet afterburner with in-flight status feedback; keep helicopters at rotorcraft speeds.
 - [ ] Verify supersonic jet flight in the running match preview.
-- [ ] Add a start-screen map choice for the existing neon city and a new Naval Carrier Archipelago.
+- [ ] Add a clear start-screen map picker button for Neon Metropolis or Naval Carrier Archipelago.
 - [ ] Build the archipelago with carrier/island parkour routes, moving ships, a pool deck, and five supersonic missile submarines.
 - [ ] Add archipelago transport/submarine destinations to the M menu and verify both maps in a live match.
