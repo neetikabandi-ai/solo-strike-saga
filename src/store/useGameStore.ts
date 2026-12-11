@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { MapId } from "../lib/naval";
 import type { Weapon, WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
@@ -37,6 +38,8 @@ type Data = {
 type GameState = Data & {
   phase: Phase;
   runSeed: number;
+  mapId: MapId;
+  setMap: (id: MapId) => void;
   start: () => void;
   reset: () => void;
   damage: (n: number) => void;
@@ -78,6 +81,8 @@ function initial(): Data {
 export const useGameStore = create<GameState>((set, get) => ({
   phase: "menu",
   runSeed: 0,
+  mapId: "city",
+  setMap: (mapId) => set({ mapId }),
   ...initial(),
   start: () => set({ ...initial(), phase: "bus", runSeed: Date.now() }),
   reset: () => set({ ...initial(), phase: "menu" }),

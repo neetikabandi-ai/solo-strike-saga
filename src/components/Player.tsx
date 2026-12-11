@@ -6,6 +6,8 @@ import { addTracer, BUS_ALT, busPos, carUnder, hurtBot, runtime, trainCars, TRAI
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
+import { makeNavalMissile, navalFleet, updateNavalFleet, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
+import { currentMap } from "../lib/world";
 import { STORM_DPS, useGameStore } from "../store/useGameStore";
 
 const WALK = 6;
@@ -54,6 +56,28 @@ export function Player() {
     const prevCars = trainCars.map((c) => ({ ...c }));
     updateTrain(phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
+    const naval = currentMap === "naval";
+    if (naval) {
+      updateNavalFleet(phase === "menu" ? clock.elapsedTime : runtime.clock, runtime.sub);
+      runtime.missileCd -= dt;
+      const ms = navalFleet.missiles;
+      for (let i = ms.length - 1; i >= 0; i--) {
+        const m = ms[i]!;
+        MUZ.set(m.x, m.y, m.z);
+        m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; m.life -= dt;
+        HIT.set(m.x, m.y, m.z);
+        addTracer(MUZ, HIT, false);
+        let boom = m.life <= 0 || collides(m.x, m.z, 0.3, m.y - 1);
+        for (const b of runtime.bots) {
+          if (!b.alive) continue;
+          if (Math.hypot(b.pos.x - m.x, b.pos.y + 1 - m.y, b.pos.z - m.z) < 14) {
+            boom = true;
+            if (hurtBot(b, 9999)) { store.addKill(b.name); set({ alive: Math.max(1, useGameStore.getState().alive - 1) }); }
+          }
+        }
+        if (boom) ms.splice(i, 1);
+      }
+    }
 
     // ---- teleport menu request -----------------------------------
     if (runtime.teleport && (phase === "playing" || phase === "dive" || phase === "bus")) {
@@ -62,6 +86,7 @@ export function Player() {
       runtime.driving = -1;
       runtime.piloting = -1;
       runtime.riding = -1;
+      runtime.sub = -1;
 
       if (t.ride) {
         let best = -1, bd = Infinity;
@@ -84,6 +109,20 @@ export function Player() {
           height.current = aircraft.y;
           look.yaw = aircraft.yaw;
         }
+      } else if (t.sub !== undefined && navalFleet.submarines[t.sub]) {
+        const sb = navalFleet.submarines[t.sub]!;
+        runtime.ridingTrain = -1;
+        runtime.sub = t.sub;
+        look.yaw = sb.yaw;
+        pos.set(sb.x, sb.y, sb.z);
+        height.current = sb.y;
+      } else if (t.vessel !== undefined && navalFleet.vessels[t.vessel]) {
+        const v = navalFleet.vessels[t.vessel]!;
+        runtime.ridingTrain = -1;
+        runtime.sub = -1;
+        height.current = v.y + v.deckY;
+        pos.set(v.x, height.current, v.z);
+        look.yaw = v.yaw;
       } else if (t.train) {
         const lead = trainCars[0]!;
         runtime.ridingTrain = -1;
@@ -258,6 +297,42 @@ export function Player() {
       if (runtime.blasts[i]!.life <= 0) runtime.blasts.splice(i, 1);
     }
 
+    // ---- piloting a missile submarine -----------------------------
+    if (runtime.sub >= 0 && navalFleet.submarines[runtime.sub]) {
+      const sb = navalFleet.submarines[runtime.sub]!;
+      sb.speed = updateSubmarineSpeed(sb.speed, fwd, k.has("ShiftLeft"), dt);
+      sb.yaw -= strafe * (sb.speed > 150 ? 0.45 : 1.1) * dt;
+      look.yaw = sb.yaw;
+      let nx = clampMap(sb.x - Math.sin(sb.yaw) * sb.speed * dt);
+      let nz = clampMap(sb.z - Math.cos(sb.yaw) * sb.speed * dt);
+      if (collides(nx, nz, 3, 0) || groundAt(nx, nz, 2, 3) > 1.5) { nx = sb.x; nz = sb.z; sb.speed *= 0.3; }
+      sb.x = nx; sb.z = nz; sb.y = 0.8;
+      pos.set(sb.x, sb.y, sb.z);
+      height.current = sb.y;
+      runtime.altitude = 0;
+      runtime.view.ads = false;
+      cam.position.set(sb.x + Math.sin(sb.yaw) * 26, 9 - AIM.y * 10, sb.z + Math.cos(sb.yaw) * 26);
+      cam.lookAt(sb.x - Math.sin(sb.yaw) * 20, 2 + AIM.y * 20, sb.z - Math.cos(sb.yaw) * 20);
+      setFov(78 + Math.min(sb.speed, 300) * 0.06);
+      const pr = `${sb.name} · ${Math.round(sb.speed)} m/s${sb.speed >= 343 ? " · SUPERSONIC" : ""} · W/S throttle · A/D turn · Shift super-cavitation (${NAVAL_SUBSONIC_SPEED} m/s) · SPACE/click fire missile · E exit`;
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+        runtime.missileCd = 0.6;
+        navalFleet.missiles.push(makeNavalMissile(sb, Date.now() + Math.random()));
+      }
+      if (pressed.has("KeyE")) {
+        runtime.sub = -1;
+        sb.speed = 0;
+        const spot = findFree(sb.x + 6, sb.z, 0.6);
+        pos.set(spot.x, 0, spot.z);
+        height.current = groundAt(spot.x, spot.z, 4);
+        set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
     // ---- flying a jet / helicopter -------------------------------
     if (runtime.piloting >= 0) {
       const a = runtime.aircraft[runtime.piloting]!;
@@ -427,6 +502,23 @@ export function Player() {
     }
     floor = groundAt(pos.x, pos.z, Math.max(height.current, floor));
 
+    if (naval && vy.current <= 0) {
+      for (const v of navalFleet.vessels) {
+        const deck = v.y + v.deckY;
+        if (height.current < deck - 1.5 || height.current > deck + 1.1) continue;
+        const c = Math.cos(v.prevYaw), sn = Math.sin(v.prevYaw);
+        const rx = pos.x - v.prevX, rz = pos.z - v.prevZ;
+        const lx = rx * c - rz * sn, lz = rx * sn + rz * c;
+        if (Math.abs(lx) > v.deckW / 2 || Math.abs(lz) > v.deckL / 2) continue;
+        floor = Math.max(floor, deck);
+        if (height.current <= deck + 0.05) {
+          const c2 = Math.cos(v.yaw), s2 = Math.sin(v.yaw);
+          pos.x = v.x + lx * c2 + lz * s2;
+          pos.z = v.z - lx * s2 + lz * c2;
+        }
+        break;
+      }
+    }
     const car = carUnder(pos.x, pos.z);
     if (car >= 0 && height.current >= TRAIN_ROOF - 1.5 && height.current <= TRAIN_ROOF + 1.1 && vy.current <= 0) {
       floor = Math.max(floor, TRAIN_ROOF);
@@ -525,8 +617,12 @@ export function Player() {
       }
     }
 
+    let nearSub = -1;
+    if (naval) for (const sb of navalFleet.submarines) if (Math.hypot(sb.x - pos.x, sb.z - pos.z) < 9 && height.current < 6) { nearSub = sb.id; break; }
     const prompt = near 
       ? "Press F to open chest" 
+      : nearSub >= 0
+        ? "Press E to pilot missile submarine"
       : nearTrainCar >= 0 
         ? "Press E to board train" 
         : nearAir >= 0
@@ -539,7 +635,11 @@ export function Player() {
 
     if (prompt !== store.prompt) set({ prompt });
 
-    if (nearAir >= 0 && pressed.has("KeyE")) {
+    if (nearSub >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      runtime.sub = nearSub;
+      set({ prompt: null });
+    } else if (nearAir >= 0 && pressed.has("KeyE")) {
       cancelActions();
       runtime.piloting = nearAir;
       const a = runtime.aircraft[nearAir]!;

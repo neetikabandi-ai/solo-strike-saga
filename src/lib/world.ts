@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ARCHIPELAGO_WORLD, type MapId } from "./naval";
 
 export type Box = {
   x: number;
@@ -550,17 +551,21 @@ const GROUPS = WORLD.groups;
 const CELL = 24;
 const GRID = new Map<number, Box[]>();
 const key = (cx: number, cz: number) => cx * 100003 + cz;
-for (const b of OBSTACLES) {
-  const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
-  const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
-  for (let cx = x0; cx <= x1; cx++)
-    for (let cz = z0; cz <= z1; cz++) {
-      const k = key(cx, cz);
-      let arr = GRID.get(k);
-      if (!arr) GRID.set(k, (arr = []));
-      arr.push(b);
-    }
+function rebuildGrid() {
+  GRID.clear();
+  for (const b of OBSTACLES) {
+    const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
+    const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
+    for (let cx = x0; cx <= x1; cx++)
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = key(cx, cz);
+        let arr = GRID.get(k);
+        if (!arr) GRID.set(k, (arr = []));
+        arr.push(b);
+      }
+  }
 }
+rebuildGrid();
 function near(x: number, z: number, r: number, fn: (b: Box) => boolean | void) {
   const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL);
   const z0 = Math.floor((z - r) / CELL), z1 = Math.floor((z + r) / CELL);
@@ -719,3 +724,24 @@ export const VEHICLE_SPOTS: { x: number; z: number; yaw: number }[] = [
   ...POIS.map((p, i) => ({ ...findFree(clampMap(p.x - 35), clampMap(p.z + 30 + i), 2.2), yaw: i })),
   ...[[-300, 300], [300, -300], [0, -500], [500, 200], [-500, -150]].map(([x, z], i) => ({ ...findFree(x!, z!, 2.2), yaw: i * 2 })),
 ];
+
+const CITY_DATA = {
+  obstacles: [...OBSTACLES], chests: [...CHEST_SPOTS], pads: [...PADS], vehicles: [...VEHICLE_SPOTS],
+  tops: [...TOWER_TOPS], pois: [...POIS], neon: [...NEON], lamps: [...LAMPS],
+};
+const NAVAL_DATA = {
+  obstacles: ARCHIPELAGO_WORLD.boxes.filter((b) => !b.visual) as Box[],
+  chests: ARCHIPELAGO_WORLD.chests, pads: ARCHIPELAGO_WORLD.pads, vehicles: ARCHIPELAGO_WORLD.vehicleSpots,
+  tops: ARCHIPELAGO_WORLD.tops, pois: ARCHIPELAGO_WORLD.pois, neon: ARCHIPELAGO_WORLD.neon, lamps: ARCHIPELAGO_WORLD.lamps,
+};
+const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
+export let currentMap: MapId = "city";
+/** Swap every shared world table in place so all importers see the chosen map. */
+export function setWorldMap(id: MapId) {
+  if (id === currentMap) return;
+  currentMap = id;
+  const d = id === "naval" ? NAVAL_DATA : CITY_DATA;
+  swap(OBSTACLES, d.obstacles); swap(CHEST_SPOTS, d.chests); swap(PADS, d.pads); swap(VEHICLE_SPOTS, d.vehicles);
+  swap(TOWER_TOPS, d.tops); swap(POIS, d.pois); swap(NEON, d.neon); swap(LAMPS, d.lamps);
+  rebuildGrid();
+}

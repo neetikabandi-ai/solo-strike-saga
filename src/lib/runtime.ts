@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { CHEST_SPOTS, clampMap, findFree, LOOP, POIS, TRAIN_Y, VEHICLE_SPOTS } from "./world";
+import { resetNavalFleet } from "./naval";
+import { CHEST_SPOTS, currentMap, clampMap, findFree, LOOP, POIS, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
 import { assignStartingCarDrivers, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
 import { TOTAL_BOTS } from "../store/useGameStore";
@@ -58,7 +59,9 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number },
+  sub: -1,
+  missileCd: 0,
   aircraft: makeAircraft() as Aircraft[],
   piloting: -1,
   transit: makeTransit() as Transit[],
@@ -108,6 +111,10 @@ export function initRun() {
   runtime.aircraft = makeAircraft();
   runtime.piloting = -1;
   runtime.riding = -1;
+  runtime.sub = -1;
+  runtime.missileCd = 0;
+  runtime.transit = currentMap === "naval" ? [] : makeTransit();
+  resetNavalFleet();
   runtime.bombs = [];
   runtime.blasts = [];
 
