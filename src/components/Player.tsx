@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { keys, look, mouse, pressed } from "../lib/input";
 import { addTracer, BUS_ALT, busPos, carUnder, hurtBot, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
+import { sound, type ContinuousAudioState } from "../lib/sound";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
 import { ARCHIPELAGO_WORLD, HYDROFOIL_MACH30_SPEED, makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, SPEED_OF_SOUND_NAVAL, updateHydrofoilSpeed, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
@@ -39,6 +40,10 @@ export function Player() {
   const recoil = useRef(0);
   const bobT = useRef(0);
   const burstLeft = useRef(0);
+  const stepIdx = useRef(0);
+  const wasAir = useRef(false);
+  const lastVy = useRef(0);
+  const wasGliding = useRef(false);
 
   useFrame(({ camera, clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -56,7 +61,62 @@ export function Player() {
     const prevCars = trainCars.map((c) => ({ ...c }));
     updateTrain(phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
+    if (keys.size > 0 || mouse.clicked || mouse.firing) sound.unlock();
+
     const naval = currentMap === "naval";
+    const audioActive = phase === "bus" || phase === "dive" || phase === "playing";
+    let audioMode: ContinuousAudioState["mode"] = "foot";
+    let audioSpeed = 0;
+    let audioAfterburner = false;
+    let audioAirborne = false;
+    if (!audioActive) {
+      audioMode = "menu";
+    } else if (phase === "bus") {
+      audioMode = "bus";
+      audioSpeed = 55;
+    } else if (phase === "dive") {
+      audioMode = runtime.gliding ? "glide" : "dive";
+      audioSpeed = runtime.gliding ? 18 : 36;
+    } else if (runtime.hydrofoil >= 0 && navalFleet.hydrofoils[runtime.hydrofoil]) {
+      const hf = navalFleet.hydrofoils[runtime.hydrofoil]!;
+      audioMode = "hydrofoil";
+      audioSpeed = hf.speed;
+      audioAfterburner = keys.has("ShiftLeft") || keys.has("ShiftRight");
+      audioAirborne = hf.airborne;
+    } else if (runtime.piloting >= 0 && runtime.aircraft[runtime.piloting]) {
+      const ac = runtime.aircraft[runtime.piloting]!;
+      audioMode = ac.kind === "jet" ? "jet" : "heli";
+      audioSpeed = ac.speed;
+      audioAfterburner = keys.has("ShiftLeft") || keys.has("ShiftRight");
+      audioAirborne = true;
+    } else if (runtime.sub >= 0 && navalFleet.submarines[runtime.sub]) {
+      audioMode = "sub";
+      audioSpeed = navalFleet.submarines[runtime.sub]!.speed;
+    } else if (runtime.vessel >= 0 && navalFleet.vessels[runtime.vessel]) {
+      audioMode = "ship";
+      audioSpeed = navalFleet.vessels[runtime.vessel]!.speed;
+    } else if (runtime.mooredShip >= 0 && ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]) {
+      audioMode = "ship";
+      audioSpeed = ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]!.speed;
+    } else if (runtime.driving >= 0 && runtime.vehicles[runtime.driving]) {
+      audioMode = "car";
+      audioSpeed = runtime.vehicles[runtime.driving]!.speed;
+    } else if (runtime.riding >= 0) {
+      audioMode = "busRide";
+      audioSpeed = 14;
+    } else if (runtime.ridingTrain >= 0) {
+      audioMode = "train";
+      audioSpeed = 28;
+    }
+    sound.updateContinuous({
+      active: audioActive,
+      mode: audioMode,
+      speed: audioSpeed,
+      afterburner: audioAfterburner,
+      airborne: audioAirborne,
+      naval,
+    });
+
     if (naval) {
       updateNavalFleet(phase === "menu" ? clock.elapsedTime : runtime.clock, runtime.sub, runtime.vessel);
     }
@@ -77,7 +137,10 @@ export function Player() {
             if (hurtBot(b, 9999)) { store.addKill(b.name); set({ alive: Math.max(1, useGameStore.getState().alive - 1) }); }
           }
         }
-        if (boom) ms.splice(i, 1);
+        if (boom) {
+          if (m.life > 0) sound.explosion("missile", Math.hypot(m.x - pos.x, m.z - pos.z));
+          ms.splice(i, 1);
+        }
       }
     }
 
@@ -242,6 +305,7 @@ export function Player() {
       cam.lookAt(BUS.x + AIM.x * 10, BUS.y + 2 + AIM.y * 10, BUS.z + AIM.z * 10);
       setFov(75);
       if (pressed.has("Space") || t >= 1) {
+        sound.busDrop();
         set({ phase: "dive" });
         look.pitch = -0.9;
       }
@@ -253,6 +317,8 @@ export function Player() {
     // ---- skydive + glider ----------------------------------------
     if (phase === "dive") {
       const glide = height.current < 75;
+      if (glide && !wasGliding.current) sound.gliderDeploy();
+      wasGliding.current = glide;
       runtime.gliding = glide;
       const diving = !glide && look.pitch < -0.6 && fwd > 0;
       const fall = glide ? 10 : diving ? 42 : 26;
@@ -273,6 +339,8 @@ export function Player() {
           const spot = findFree(pos.x, pos.z, 0.7);
           pos.set(spot.x, 0, spot.z);
         } else pos.y = floorY;
+        sound.land(14);
+        wasGliding.current = false;
         runtime.grace = 4;
         runtime.gliding = false;
         look.pitch = -0.05;
@@ -307,6 +375,7 @@ export function Player() {
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       const g = groundAt(b.x, b.z, b.y + 1);
       if (b.y <= g || b.y <= 0) {
+        sound.explosion("nuke", Math.hypot(b.x - pos.x, b.z - pos.z));
         runtime.bombs.splice(i, 1);
         runtime.blasts.push({ x: b.x, y: Math.max(g, 0), z: b.z, life: 1.4 });
         for (const bot of runtime.bots) {
@@ -342,6 +411,7 @@ export function Player() {
       if (store.prompt !== pr) set({ prompt: pr });
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.6;
+        sound.missileLaunch();
         navalFleet.missiles.push(makeNavalMissile(sb, Date.now() + Math.random()));
       }
       if (pressed.has("KeyE")) {
@@ -387,6 +457,7 @@ export function Player() {
       if (store.prompt !== pr) set({ prompt: pr });
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
+        sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot({ x: v.x, z: v.z, yaw: v.yaw, deckY: v.deckY }, Date.now() + Math.random()));
       }
       if (pressed.has("KeyE")) {
@@ -430,6 +501,7 @@ export function Player() {
       if (store.prompt !== pr) set({ prompt: pr });
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
+        sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot(ms, Date.now() + Math.random()));
       }
       if (pressed.has("KeyE")) {
@@ -534,6 +606,7 @@ export function Player() {
       if (store.prompt !== pr) set({ prompt: pr });
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.35;
+        sound.missileLaunch();
         navalFleet.missiles.push(makeHydrofoilShot(hf, Date.now() + Math.random()));
       }
       if (pressed.has("KeyE")) {
@@ -603,6 +676,7 @@ export function Player() {
       if (store.prompt !== pr) set({ prompt: pr });
       if (pressed.has("Space") && runtime.nukeCd <= 0) {
         runtime.nukeCd = NUKE_COOLDOWN;
+        sound.missileLaunch();
         const vx = jet ? -Math.sin(a.yaw) * a.speed : MOVE.x * 32;
         const vz = jet ? -Math.cos(a.yaw) * a.speed : MOVE.z * 32;
         runtime.bombs.push({ x: a.x, y: a.y - 1.5, z: a.z, vx: vx * 0.8, vy: -4, vz: vz * 0.8 });
@@ -696,6 +770,7 @@ export function Player() {
     if (height.current < 0.5) {
       for (const pad of PADS) {
         if (Math.abs(pad.x - pos.x) < 1.6 && Math.abs(pad.z - pos.z) < 1.6) {
+          sound.launchPad();
           height.current = 70;
           vy.current = 0;
           set({ phase: "dive", prompt: null, reloading: false, using: null });
@@ -724,7 +799,11 @@ export function Player() {
     let floor = groundAt(pos.x, pos.z, height.current);
     if (height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
     const onGround = height.current <= floor + 0.001;
-    if (k.has("Space") && onGround && vy.current <= 0) vy.current = 7.2;
+    if (k.has("Space") && onGround && vy.current <= 0) {
+      vy.current = 7.2;
+      sound.jump();
+    }
+    lastVy.current = vy.current;
     vy.current -= GRAVITY * dt;
     height.current += vy.current * dt;
 
@@ -779,13 +858,30 @@ export function Player() {
       }
     }
     if (height.current <= floor) {
+      if (wasAir.current && lastVy.current < -5) sound.land(-lastVy.current);
+      wasAir.current = false;
       height.current = floor;
       vy.current = 0;
+    } else if (height.current > floor + 0.25) {
+      wasAir.current = true;
     }
     pos.y = height.current;
     runtime.altitude = height.current;
 
-    if (moving && height.current <= floor + 0.001) bobT.current += dt * (sprinting ? 13 : 9);
+    if (moving && height.current <= floor + 0.001) {
+      bobT.current += dt * (sprinting ? 13 : 9);
+      const nextStep = Math.floor(bobT.current / Math.PI);
+      if (nextStep !== stepIdx.current) {
+        stepIdx.current = nextStep;
+        const surf =
+          floor > 3.2 || (naval && floor > 16)
+            ? "metal"
+            : naval && floor <= 0.15
+              ? "water"
+              : "land";
+        sound.footstep(surf, sprinting);
+      }
+    }
     runtime.view.bob = Math.sin(bobT.current) * (moving ? (sprinting ? 0.03 : 0.015) : 0);
     runtime.view.ads = aiming;
 
@@ -804,6 +900,7 @@ export function Player() {
     (["Digit1", "Digit2", "Digit3"] as const).forEach((code, idx) => {
       if (pressed.has(code) && store.slot !== idx) {
         cancelActions();
+        sound.weaponSwitch();
         set({ slot: idx });
       }
     });
@@ -811,12 +908,14 @@ export function Player() {
       reloadT.current = 0;
       useT.current = 2;
       useKind.current = "shield";
+      sound.consumableStart("shield");
       set({ using: "Drinking Shield Potion…", reloading: false });
     }
     if (pressed.has("Digit5") && useT.current <= 0 && store.potions.med > 0 && store.health < 100) {
       reloadT.current = 0;
       useT.current = 4;
       useKind.current = "med";
+      sound.consumableStart("med");
       set({ using: "Using Medkit…", reloading: false });
     }
     if (useT.current > 0) {
@@ -824,8 +923,10 @@ export function Player() {
       if (useT.current <= 0) {
         const cur = useGameStore.getState();
         if (useKind.current === "shield") {
+          sound.consumableDone("shield");
           set({ shield: Math.min(100, cur.shield + 50), potions: { ...cur.potions, shield: cur.potions.shield - 1 }, using: null });
         } else {
+          sound.consumableDone("med");
           set({ health: 100, potions: { ...cur.potions, med: cur.potions.med - 1 }, using: null });
         }
       }
@@ -919,45 +1020,54 @@ export function Player() {
 
     if (nearHydrofoil >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("hydrofoil");
       runtime.hydrofoil = nearHydrofoil;
       set({ prompt: null });
     } else if (nearSub >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("sub");
       runtime.sub = nearSub;
       set({ prompt: null });
     } else if (nearVessel >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("ship");
       runtime.vessel = nearVessel;
       set({ prompt: null });
     } else if (nearMoored >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("ship");
       runtime.mooredShip = nearMoored;
       set({ prompt: null });
     } else if (nearAir >= 0 && pressed.has("KeyE")) {
       cancelActions();
-      runtime.piloting = nearAir;
       const a = runtime.aircraft[nearAir]!;
+      sound.vehicleMount(a.kind === "jet" ? "jet" : "heli");
+      runtime.piloting = nearAir;
       look.yaw = a.yaw;
       look.pitch = 0;
       set({ prompt: null });
     } else if (nearRide >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("transit");
       runtime.riding = nearRide;
       look.yaw = runtime.transit[nearRide]!.yaw;
       set({ prompt: null });
     } else if (nearTrainCar >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("train");
       runtime.ridingTrain = nearTrainCar;
       look.yaw = trainCars[nearTrainCar]!.yaw;
       set({ prompt: null });
     } else if (nearCar >= 0 && pressed.has("KeyE")) {
       cancelActions();
+      sound.vehicleMount("car");
       runtime.driving = nearCar;
       look.yaw = runtime.vehicles[nearCar]!.yaw;
       set({ prompt: null });
     }
 
     if (near && pressed.has("KeyF")) {
+      sound.chestOpen();
       near.opened = true;
       runtime.chestVersion++;
       const cur = useGameStore.getState();
@@ -991,17 +1101,22 @@ export function Player() {
         }
       } else if ((pressed.has("KeyR") || w.mag === 0) && (burstLeft.current = 0) === 0 && w.mag < spec.mag && store.ammo[w.kind] > 0 && useT.current <= 0) {
         reloadT.current = spec.reload;
+        sound.reload();
         set({ reloading: true });
       }
 
       const trigger = spec.auto ? mouse.firing : mouse.clicked;
       const bursting = burstLeft.current > 0;
+      if (mouse.clicked && w.mag === 0 && reloadT.current <= 0) {
+        sound.emptyClick();
+      }
       if ((trigger || bursting) && fireCd.current <= 0 && w.mag > 0 && reloadT.current <= 0 && useT.current <= 0) {
         if (spec.burst) {
           if (!bursting) burstLeft.current = spec.burst;
           burstLeft.current--;
           fireCd.current = burstLeft.current > 0 ? 0.07 : spec.interval;
         } else fireCd.current = spec.interval;
+        sound.gunshot(w.kind);
         const slots = [...store.slots];
         slots[store.slot] = { ...w, mag: w.mag - 1 };
         set({ slots });
@@ -1010,6 +1125,7 @@ export function Player() {
         MUZ.y -= 0.18;
         const baseSpread = (aiming ? spec.adsSpread : spec.spread) + (moving ? 0.01 : 0) + recoil.current * 0.008;
         let hitAny = false;
+        let hitHead = false;
         for (let p = 0; p < spec.pellets; p++) {
           DIR.copy(AIM);
           DIR.x += (Math.random() - 0.5) * baseSpread * 2;
@@ -1023,8 +1139,8 @@ export function Player() {
             if (!bot.landed && runtime.clock >= bot.landAt) bot.landed = true;
             if (!bot.alive || !bot.landed) continue;
             if (Math.abs(bot.pos.x - pos.x) > bestT || Math.abs(bot.pos.z - pos.z) > bestT) continue;
-            HEAD.set(bot.pos.x, 1.6, bot.pos.z);
-            BODY.set(bot.pos.x, 0.95, bot.pos.z);
+            HEAD.set(bot.pos.x, bot.pos.y + 1.6, bot.pos.z);
+            BODY.set(bot.pos.x, bot.pos.y + 0.95, bot.pos.z);
             const th = raySphere(EYE, DIR, HEAD, 0.45);
             const tb = raySphere(EYE, DIR, BODY, 0.75);
             const t = th ?? tb;
@@ -1044,10 +1160,14 @@ export function Player() {
             const dmg = spec.dmg * RARITY[w.rarity]!.mul * (head ? spec.head : 1) * falloff;
             bot.aware = true;
             hitAny = true;
+            if (head) hitHead = true;
             if (hurtBot(bot, dmg)) store.addKill(bot.name);
           }
         }
-        if (hitAny) store.markHit();
+        if (hitAny) {
+          sound.hitmarker(hitHead);
+          store.markHit();
+        }
         recoil.current = Math.min(1, recoil.current + (spec.pellets > 1 || spec.mag === 1 ? 1 : 0.3));
         look.pitch = Math.min(1.3, look.pitch + 0.004 + recoil.current * (spec.mag <= 5 ? 0.02 : 0.002));
       }

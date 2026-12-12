@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { addTracer, hurtBot, runtime, type Bot } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable } from "../lib/botActions";
+import { sound } from "../lib/sound";
 import { navalFleet, updateHydrofoilSpeed } from "../lib/naval";
 import { useGameStore } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
@@ -531,6 +532,7 @@ export function Bots() {
           enemyZ + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045)
         );
         addTracer(EYE, TARGET, true);
+        sound.distantShot(toPlayer);
 
         const accuracy = Math.max(0.1, 0.5 - enemyDist * 0.008);
         if (Math.random() < accuracy) {
@@ -561,6 +563,7 @@ export function Bots() {
     const alive = aliveBots + (store.phase === "playing" ? 1 : 0);
     if (alive !== store.alive) useGameStore.setState({ alive });
     if (aliveBots === 0 && store.phase === "playing") {
+      sound.matchResult(true);
       useGameStore.setState({ phase: "won", alive: 1 });
     }
   });

@@ -1,5 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
+import { sound } from "../lib/sound";
 import { START_ZONE, useGameStore } from "../store/useGameStore";
 
 // Each stage: wait (seconds) then shrink over `shrink` seconds to `radius`.
@@ -19,6 +20,7 @@ export function ZoneController() {
   const from = useRef({ r: START_ZONE, x: 0, z: 0 });
   const to = useRef({ r: START_ZONE, x: 0, z: 0 });
   const lastLabel = useRef("");
+  const warnedShrink = useRef(false);
 
   const pickNext = () => {
     const s = STAGES[stage.current];
@@ -42,6 +44,7 @@ export function ZoneController() {
   useEffect(() => {
     t.current = 0;
     stage.current = 0;
+    warnedShrink.current = false;
     from.current = { r: START_ZONE, x: 0, z: 0 };
     pickNext();
   }, [runSeed]);
@@ -59,7 +62,14 @@ export function ZoneController() {
       lastLabel.current = label;
       useGameStore.setState({ stormLabel: label });
     }
-    if (waiting) return;
+    if (waiting) {
+      warnedShrink.current = false;
+      return;
+    }
+    if (!warnedShrink.current) {
+      warnedShrink.current = true;
+      sound.stormWarning();
+    }
     const k = Math.min(1, (t.current - s.wait) / s.shrink);
     const f = from.current;
     const n = to.current;

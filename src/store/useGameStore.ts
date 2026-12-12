@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { MapId } from "../lib/naval";
+import { sound } from "../lib/sound";
 import type { Weapon, WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
@@ -39,6 +40,8 @@ type GameState = Data & {
   phase: Phase;
   runSeed: number;
   mapId: MapId;
+  muted: boolean;
+  toggleMute: () => void;
   setMap: (id: MapId) => void;
   start: () => void;
   reset: () => void;
@@ -82,6 +85,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   phase: "menu",
   runSeed: 0,
   mapId: "city",
+  muted: false,
+  toggleMute: () => set({ muted: sound.toggleMute() }),
   setMap: (mapId) => set({ mapId }),
   ...initial(),
   start: () => set({ ...initial(), phase: "bus", runSeed: Date.now() }),
@@ -91,16 +96,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (s.phase !== "playing") return;
     const absorbed = Math.min(s.shield, n);
     const health = Math.max(0, s.health - (n - absorbed));
+    sound.hurt(absorbed > 0);
+    if (health <= 0) sound.matchResult(false);
     set({ shield: s.shield - absorbed, health, ...(health <= 0 ? { phase: "dead" as const } : {}) });
   },
   stormDamage: (n) => {
     const s = get();
     if (s.phase !== "playing") return;
     const health = Math.max(0, s.health - n);
+    sound.stormTick();
+    if (health <= 0) sound.matchResult(false);
     set({ health, ...(health <= 0 ? { phase: "dead" as const } : {}) });
   },
   addKill: (name) => {
     const kills = get().kills + 1;
+    sound.killChime();
     set({ kills });
     get().pushFeed(`You eliminated ${name}`);
   },

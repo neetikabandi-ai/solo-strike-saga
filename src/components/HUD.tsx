@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
+import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
+  sound.unlock();
+  sound.uiClick();
   useGameStore.getState().setMap(id);
   setWorldMap(id);
   initRun();
 }
 
 export function startMatch() {
+  sound.unlock();
+  sound.uiClick();
   setWorldMap(useGameStore.getState().mapId);
   initRun();
   useGameStore.getState().start();
@@ -148,22 +153,27 @@ const STRUCTURES = [
 function TeleportMenu({ onClose }: { onClose: () => void }) {
   const naval = useGameStore((s) => s.mapId === "naval");
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
+    sound.uiClick();
     runtime.teleport = ride ? { x, z, train, ride } : { x, z, train };
     onClose();
   };
   const goAircraft = (aircraft: number) => {
+    sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, aircraft };
     onClose();
   };
   const goVessel = (vessel: number) => {
+    sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, vessel };
     onClose();
   };
   const goSub = (sub: number) => {
+    sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, sub };
     onClose();
   };
   const goHydrofoil = (hydrofoil: number) => {
+    sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, hydrofoil };
     onClose();
   };
@@ -282,7 +292,12 @@ export function HUD() {
   const [tp, setTp] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "KeyM" || e.repeat) return;
+      if (e.repeat) return;
+      if (e.code === "KeyN") {
+        useGameStore.getState().toggleMute();
+        return;
+      }
+      if (e.code !== "KeyM") return;
       const ph = useGameStore.getState().phase;
       if (ph !== "playing" && ph !== "dive" && ph !== "bus") return;
       setTp((o) => !o);
@@ -347,14 +362,26 @@ export function HUD() {
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
             <li>E enter/exit ships, hovering hydrofoils (land + water + Shift Mach 30 flight), subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
-            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "hydrofoils, districts, train & Skyport"})</li>
+            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "hydrofoils, districts, train & Skyport"}) · N mute audio</li>
           </ul>
-          <button
-            onClick={startMatch}
-            className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
-          >
-            DROP IN · {naval ? "ARCHIPELAGO" : "NEON CITY"}
-          </button>
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <button
+              onClick={startMatch}
+              className="rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
+            >
+              DROP IN · {naval ? "ARCHIPELAGO" : "NEON CITY"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                s.toggleMute();
+              }}
+              className="rounded border border-border bg-secondary px-4 py-3 text-sm font-bold text-secondary-foreground hover:bg-secondary/80"
+            >
+              {s.muted ? "🔇 Muted" : "🔊 Sound"}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -390,7 +417,10 @@ export function HUD() {
       </div>
       <div className="absolute right-4 top-4 flex flex-col items-end gap-2">
         <Minimap />
-        <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
+        <div className="flex items-center gap-2">
+          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">{s.muted ? "🔇 Muted (N)" : "🔊 Sound (N)"}</div>
+          <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
+        </div>
       </div>
       <div className="absolute left-4 top-4 space-y-1 text-sm">
         {s.feed.map((f) => (
