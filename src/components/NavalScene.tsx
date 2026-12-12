@@ -152,7 +152,7 @@ function LinerFallback() {
       </mesh>
       <mesh position={[0, 7.8, -6]}>
         <boxGeometry args={[11, 0.35, 32]} />
-        <meshStandardMaterial color="#0ea5e9" emissive="#0284c7" emissiveIntensity={0.45} roughness={0.15} />
+        <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.45} roughness={0.15} />
       </mesh>
       <mesh position={[0, 11.5, 22]}>
         <boxGeometry args={[14, 7.5, 24]} />
@@ -188,6 +188,88 @@ function SubmarineFallback() {
         <boxGeometry args={[2.2, 3.2, 6.5]} />
         <meshStandardMaterial color="#273444" roughness={0.5} metalness={0.45} />
       </mesh>
+    </group>
+  );
+}
+
+/** Renders all moored harbor ships (hulls, superstructures, cabins, funnels) in 4 batched draw calls. */
+function InstancedMooredShips() {
+  const ships = ARCHIPELAGO_WORLD.mooredShips;
+  const hullRef = useRef<THREE.InstancedMesh>(null);
+  const deckRef = useRef<THREE.InstancedMesh>(null);
+  const bridgeRef = useRef<THREE.InstancedMesh>(null);
+  const stackRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    ships.forEach((s, i) => {
+      const length = s.alongX ? s.w : s.d;
+      const beam = s.alongX ? s.d : s.w;
+      const yaw = s.alongX ? Math.PI / 2 : 0;
+
+      PARENT_OBJ.position.set(s.x, 0, s.z);
+      PARENT_OBJ.rotation.set(0, yaw, 0);
+      PARENT_OBJ.scale.setScalar(1);
+      PARENT_OBJ.updateMatrix();
+
+      // Hull
+      CHILD_OBJ.position.set(0, s.deckY / 2 - 0.3, 0);
+      CHILD_OBJ.rotation.set(0, 0, 0);
+      CHILD_OBJ.scale.set(beam, s.deckY - 0.2, length);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      hullRef.current?.setMatrixAt(i, OUT_MAT);
+      hullRef.current?.setColorAt(i, TMP_COLOR.set(s.color));
+
+      // Main deck surface
+      CHILD_OBJ.position.set(0, s.deckY - 0.1, 0);
+      CHILD_OBJ.scale.set(beam * 0.94, 0.24, length * 0.95);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      deckRef.current?.setMatrixAt(i, OUT_MAT);
+
+      // Bridge / wheelhouse near stern
+      CHILD_OBJ.position.set(0, s.deckY + 2.8, length * 0.28);
+      CHILD_OBJ.scale.set(beam * 0.65, 5.4, length * 0.22);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      bridgeRef.current?.setMatrixAt(i, OUT_MAT);
+
+      // Smokestack funnel
+      CHILD_OBJ.position.set(0, s.deckY + 6.4, length * 0.31);
+      CHILD_OBJ.scale.set(beam * 0.2, 2.4, beam * 0.2);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      stackRef.current?.setMatrixAt(i, OUT_MAT);
+    });
+
+    for (const r of [hullRef, deckRef, bridgeRef, stackRef]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [ships]);
+
+  if (!ships.length) return null;
+
+  return (
+    <group>
+      <instancedMesh ref={hullRef} args={[undefined, undefined, ships.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial roughness={0.65} metalness={0.25} />
+      </instancedMesh>
+      <instancedMesh ref={deckRef} args={[undefined, undefined, ships.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#94a3b8" roughness={0.75} />
+      </instancedMesh>
+      <instancedMesh ref={bridgeRef} args={[undefined, undefined, ships.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
+      </instancedMesh>
+      <instancedMesh ref={stackRef} args={[undefined, undefined, ships.length]}>
+        <cylinderGeometry args={[0.45, 0.55, 1, 8]} />
+        <meshStandardMaterial color="#ea580c" roughness={0.6} />
+      </instancedMesh>
     </group>
   );
 }
@@ -251,7 +333,6 @@ function InstancedCoconutTrees() {
         CHILD_OBJ.rotation.set(0, ang, 0);
         CHILD_OBJ.scale.setScalar(1);
         CHILD_OBJ.updateMatrix();
-        // Tilt frond outward along its local Z axis
         TILT_MAT.makeRotationX(0.28);
         CHILD_OBJ.matrix.multiply(TILT_MAT);
         OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
@@ -401,7 +482,7 @@ function InstancedBeachLoungers() {
   );
 }
 
-/** Static single-draw-call coastal turquoise shallows (no per-frame wave overdraw). */
+/** Static single-draw-call coastal turquoise shallows. */
 function IslandShallows() {
   const islands = ARCHIPELAGO_WORLD.islands;
   const shelfRef = useRef<THREE.InstancedMesh>(null);
@@ -414,7 +495,7 @@ function IslandShallows() {
       CHILD_OBJ.scale.set(isl.w + pad, isl.d + pad, 1);
       CHILD_OBJ.updateMatrix();
       shelfRef.current?.setMatrixAt(i, CHILD_OBJ.matrix);
-      shelfRef.current?.setColorAt(i, TMP_COLOR.set(isl.beach ? "#2dd4bf" : "#0ea5e9"));
+      shelfRef.current?.setColorAt(i, TMP_COLOR.set(isl.beach ? "#5eead4" : "#7dd3fc"));
     });
     if (shelfRef.current) {
       shelfRef.current.instanceMatrix.needsUpdate = true;
@@ -426,7 +507,7 @@ function IslandShallows() {
   return (
     <instancedMesh ref={shelfRef} args={[undefined, undefined, islands.length]}>
       <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial transparent opacity={0.28} depthWrite={false} />
+      <meshBasicMaterial transparent opacity={0.25} depthWrite={false} />
     </instancedMesh>
   );
 }
@@ -554,11 +635,12 @@ export function NavalScene() {
       <IslandShallows />
       <InstancedCoconutTrees />
       <InstancedBeachLoungers />
+      <InstancedMooredShips />
 
       {/* Single batched draw call for all moving ship & sub wakes */}
       <instancedMesh ref={wakeRef} args={[undefined, undefined, Math.max(1, totalWakes)]} frustumCulled={false}>
         <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial color="#e0f2fe" transparent opacity={0.28} depthWrite={false} />
+        <meshBasicMaterial color="#e0f2fe" transparent opacity={0.3} depthWrite={false} />
       </instancedMesh>
 
       {/* Fixed hero aircraft carrier aligned with the walkable flight deck */}
@@ -573,7 +655,7 @@ export function NavalScene() {
       </group>
       <CarrierBeacon />
 
-      {/* Luxury Liners + Escort Corvettes */}
+      {/* Moving Luxury Liners + Escort Corvettes */}
       {navalFleet.vessels.map((v, i) => {
         const liner = v.kind === "liner";
         return (

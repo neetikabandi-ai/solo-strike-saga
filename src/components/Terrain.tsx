@@ -50,36 +50,30 @@ function NavalWaterFallback() {
       <meshStandardMaterial
         map={colorMap}
         normalMap={normalMap}
-        normalScale={new THREE.Vector2(0.8, 0.8)}
-        color="#38bdf8"
-        roughness={0.14}
-        metalness={0.4}
+        normalScale={new THREE.Vector2(0.32, 0.32)}
+        color="#bae6fd"
+        emissive="#38bdf8"
+        emissiveIntensity={0.34}
+        roughness={0.28}
+        metalness={0.04}
       />
     </mesh>
   );
 }
 
-/** Single-pass textured ocean using the downloaded water pack (avoids full-scene planar reflection RTT lag). */
+/** Single-pass bright tropical ocean using waternormals.jpg + sunlit aqua tint without dark spots. */
 function FastTexturedOcean() {
   const rawNormals = useLoader(THREE.TextureLoader, "/textures/waternormals.jpg");
-  const rawSurface = useLoader(THREE.TextureLoader, "/textures/water.jpg");
+  const colorMap = useMemo(() => makeWaterColorTexture(), []);
 
-  const { normalMap, colorMap } = useMemo(() => {
+  const normalMap = useMemo(() => {
     const n = rawNormals.clone();
     n.wrapS = THREE.RepeatWrapping;
     n.wrapT = THREE.RepeatWrapping;
-    n.repeat.set(140, 140);
+    n.repeat.set(130, 130);
     n.needsUpdate = true;
-
-    const c = rawSurface.clone();
-    c.wrapS = THREE.RepeatWrapping;
-    c.wrapT = THREE.RepeatWrapping;
-    c.repeat.set(95, 95);
-    c.colorSpace = THREE.SRGBColorSpace;
-    c.needsUpdate = true;
-
-    return { normalMap: n, colorMap: c };
-  }, [rawNormals, rawSurface]);
+    return n;
+  }, [rawNormals]);
 
   useEffect(() => () => {
     normalMap.dispose();
@@ -87,10 +81,10 @@ function FastTexturedOcean() {
   }, [normalMap, colorMap]);
 
   useFrame((_, dt) => {
-    normalMap.offset.x = (normalMap.offset.x + dt * 0.025) % 1;
-    normalMap.offset.y = (normalMap.offset.y + dt * 0.017) % 1;
+    normalMap.offset.x = (normalMap.offset.x + dt * 0.024) % 1;
+    normalMap.offset.y = (normalMap.offset.y + dt * 0.016) % 1;
     colorMap.offset.x = (colorMap.offset.x - dt * 0.008) % 1;
-    colorMap.offset.y = (colorMap.offset.y + dt * 0.011) % 1;
+    colorMap.offset.y = (colorMap.offset.y + dt * 0.01) % 1;
   });
 
   return (
@@ -99,11 +93,13 @@ function FastTexturedOcean() {
       <meshStandardMaterial
         map={colorMap}
         normalMap={normalMap}
-        normalScale={new THREE.Vector2(0.85, 0.85)}
-        color="#0e7490"
-        roughness={0.12}
-        metalness={0.45}
-        envMapIntensity={1.25}
+        normalScale={new THREE.Vector2(0.34, 0.34)}
+        color="#bae6fd"
+        emissive="#38bdf8"
+        emissiveIntensity={0.34}
+        roughness={0.28}
+        metalness={0.04}
+        envMapIntensity={1.0}
       />
     </mesh>
   );

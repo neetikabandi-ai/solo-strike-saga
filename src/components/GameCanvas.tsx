@@ -37,11 +37,11 @@ export function GameCanvas() {
       >
         <color attach="background" args={[naval ? "#8ecae6" : "#070a14"]} />
         <fog attach="fog" args={[naval ? "#b8dce8" : "#1a0f2e", naval ? 200 : 40, naval ? 1050 : 260]} />
-        <hemisphereLight args={[naval ? "#dbeafe" : "#6d5bd0", naval ? "#0f4c5c" : "#0b1024", naval ? 1.15 : 0.9]} />
-        <ambientLight intensity={naval ? 0.5 : 0.35} color={naval ? "#e0f2fe" : "#8fa3ff"} />
+        <hemisphereLight args={[naval ? "#e0f2fe" : "#6d5bd0", naval ? "#38bdf8" : "#0b1024", naval ? 1.35 : 0.9]} />
+        <ambientLight intensity={naval ? 0.55 : 0.35} color={naval ? "#e0f2fe" : "#8fa3ff"} />
         <directionalLight
           position={naval ? [160, 220, 120] : [60, 90, 40]}
-          intensity={naval ? 1.4 : 0.8}
+          intensity={naval ? 1.45 : 0.8}
           color={naval ? "#fff7ed" : "#9fb4ff"}
           castShadow
           shadow-mapSize-width={naval ? 1024 : 2048}
@@ -53,6 +53,7 @@ export function GameCanvas() {
           shadow-camera-far={300}
         />
         <Environment>
+          {naval && <color attach="background" args={["#bae6fd"]} />}
           <Lightformer
             intensity={1}
             color={naval ? "#ffffff" : "#f0abfc"}

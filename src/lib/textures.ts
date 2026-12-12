@@ -119,7 +119,7 @@ const WAVE_COMPONENTS = [
   { kx: 6, kz: 5, amp: 0.08, phase: 4.1 },
 ] as const;
 
-/** Seamless ocean surface color texture with subtle caustic swells. */
+/** Seamless bright tropical ocean surface texture without dark patches. */
 export function makeWaterColorTexture(): THREE.CanvasTexture {
   const size = 256;
   const c = document.createElement("canvas");
@@ -139,11 +139,11 @@ export function makeWaterColorTexture(): THREE.CanvasTexture {
         h += Math.sin(tau * (w.kx * u + w.kz * v) + w.phase) * w.amp;
       }
       const k = THREE.MathUtils.clamp((h + 1.1) / 2.2, 0, 1);
-      const foam = Math.max(0, h - 0.65) * 0.55;
+      const foam = Math.max(0, h - 0.65) * 0.5;
       const idx = (py * size + px) * 4;
-      data[idx] = Math.round(10 + k * 24 + foam * 140);
-      data[idx + 1] = Math.round(88 + k * 66 + foam * 120);
-      data[idx + 2] = Math.round(138 + k * 62 + foam * 95);
+      data[idx] = Math.round(115 + k * 55 + foam * 80);
+      data[idx + 1] = Math.round(218 + k * 28 + foam * 36);
+      data[idx + 2] = Math.round(244 + k * 10 + foam * 10);
       data[idx + 3] = 255;
     }
   }
@@ -176,7 +176,7 @@ export function makeWaterNormalTexture(): THREE.CanvasTexture {
       let dhdv = 0;
       for (const w of WAVE_COMPONENTS) {
         const arg = tau * (w.kx * u + w.kz * v) + w.phase;
-        const slope = Math.cos(arg) * w.amp * 0.55;
+        const slope = Math.cos(arg) * w.amp * 0.4;
         dhdu += slope * w.kx;
         dhdv += slope * w.kz;
       }

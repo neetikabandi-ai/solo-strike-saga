@@ -646,13 +646,13 @@ export const CHEST_SPOTS: ChestSpot[] = WORLD.chests.filter(
 );
 
 /** Nearest free spot to (x, z) — used when landing from the sky. */
-export function findFree(x: number, z: number, r = 0.8): { x: number; z: number } {
-  if (!collides(x, z, r)) return { x, z };
+export function findFree(x: number, z: number, r = 0.8, y = 0): { x: number; z: number } {
+  if (!collides(x, z, r, y)) return { x, z };
   for (let rad = 2; rad < 80; rad += 2) {
     for (let a = 0; a < 16; a++) {
       const nx = x + Math.cos((a / 16) * Math.PI * 2) * rad;
       const nz = z + Math.sin((a / 16) * Math.PI * 2) * rad;
-      if (!collides(nx, nz, r)) return { x: nx, z: nz };
+      if (!collides(nx, nz, r, y)) return { x: nx, z: nz };
     }
   }
   return { x, z };

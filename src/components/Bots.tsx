@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { addTracer, hurtBot, runtime, type Bot } from "../lib/runtime";
-import { clampMap, collides, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
+import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable } from "../lib/botActions";
 import { useGameStore } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
@@ -272,7 +272,10 @@ export function Bots() {
         // stuck on a wall? slide sideways
         if (Math.hypot(bot.pos.x - bx, bot.pos.z - bz) < sp * dt * 0.2) {
           const side = bot.id % 2 ? 1 : -1;
-          moveWithCollision(bot.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.55);
+          moveWithCollision(bot.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.55, bot.pos.y);
+        }
+        if (currentMap === "naval") {
+          bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.2);
         }
       }
 

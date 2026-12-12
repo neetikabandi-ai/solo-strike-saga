@@ -26,6 +26,16 @@ export type NavalIsland = {
   color: string;
   beach?: boolean;
 };
+export type NavalSector = { x: number; z: number; w: number; d: number; beach: boolean };
+export type NavalMooredShip = {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  deckY: number;
+  alongX: boolean;
+  color: string;
+};
 export type NavalPalm = { x: number; z: number; y: number; scale: number; rot: number };
 export type NavalLounger = { x: number; z: number; y: number; yaw: number; color: string; umbrella: boolean };
 
@@ -40,12 +50,46 @@ function seeded(seed: number) {
   };
 }
 
+const ROUTE_CLEARANCE = [
+  { x: -145, z: 0, rx: 108, rz: 38, rect: true },
+  { x: 180, z: 5, rx: 155, rz: 130, rect: false },
+  { x: 395, z: 345, rx: 110, rz: 105, rect: false },
+  { x: 680, z: -130, rx: 122, rz: 112, rect: false },
+  { x: -700, z: 70, rx: 112, rz: 127, rect: false },
+  { x: 65, z: -515, rx: 142, rz: 77, rect: false },
+  { x: -375, z: 250, rx: 107, rz: 87, rect: false },
+  { x: 110, z: 605, rx: 137, rz: 77, rect: false },
+  { x: 290, z: -180, rx: 87, rz: 82, rect: false },
+  { x: -220, z: -250, rx: 118, rz: 94, rect: false },
+  { x: 700, z: -500, rx: 96, rz: 80, rect: false },
+  { x: 720, z: 390, rx: 80, rz: 113, rect: false },
+  { x: -700, z: 305, rx: 102, rz: 113, rect: false },
+  { x: 80, z: 735, rx: 193, rz: 64, rect: false },
+] as const;
+
+function overlapsChannel(x: number, z: number, hw: number, hd: number) {
+  for (const r of ROUTE_CLEARANCE) {
+    if (r.rect) {
+      if (Math.abs(x - r.x) < hw + r.rx && Math.abs(z - r.z) < hd + r.rz) return true;
+    } else {
+      const cx = Math.max(x - hw, Math.min(x + hw, r.x));
+      const cz = Math.max(z - hd, Math.min(z + hd, r.z));
+      const dx = (cx - r.x) / r.rx;
+      const dz = (cz - r.z) / r.rz;
+      if (dx * dx + dz * dz < 1) return true;
+    }
+  }
+  return false;
+}
+
 function buildArchipelago() {
   const rnd = seeded(20261212);
   const boxes: NavalBox[] = [];
   const chests: NavalChest[] = [];
   const palms: NavalPalm[] = [];
   const loungers: NavalLounger[] = [];
+  const sectors: NavalSector[] = [];
+  const mooredShips: NavalMooredShip[] = [];
   const groupFor = (x: number, z: number) => Math.floor(x / 180) * 10000 + Math.floor(z / 180);
   const add = (box: Omit<NavalBox, "g">) => boxes.push({ ...box, g: groupFor(box.x, box.z) });
   const floor = (x: number, z: number, w: number, d: number, top: number, color = "#777d7d") => {
@@ -81,7 +125,7 @@ function buildArchipelago() {
   };
 
   /** Axis-aligned wooden/steel bridge span with guardrails and support pilings. */
-  const span = (x0: number, z0: number, x1: number, z1: number, top: number, deckColor: string, railColor: string, bw = 4) => {
+  const span = (x0: number, z0: number, x1: number, z1: number, top: number, deckColor: string, railColor: string, bw = 6) => {
     const alongX = Math.abs(x1 - x0) >= Math.abs(z1 - z0);
     const len = alongX ? Math.abs(x1 - x0) : Math.abs(z1 - z0);
     if (len < 2) return;
@@ -97,17 +141,16 @@ function buildArchipelago() {
         add({ x: cx + s * (bw / 2 - 0.08), z: cz, w: 0.14, d: len, h: 0.75, y0: top, kind: "wall", color: railColor });
       }
     }
-    const posts = Math.max(2, Math.floor(len / 28));
+    const posts = Math.max(2, Math.floor(len / 32));
     for (let p = 1; p < posts; p++) {
       const t = p / posts;
       const px = x0 + (x1 - x0) * t;
       const pz = z0 + (z1 - z0) * t;
-      add({ x: px, z: pz, w: 0.7, d: 0.7, h: top, y0: 0, kind: "wall", color: "#4d4338" });
+      add({ x: px, z: pz, w: 0.8, d: 0.8, h: top, y0: 0, kind: "wall", color: "#4d4338" });
     }
   };
 
   const islands: NavalIsland[] = [
-    // Original 8 archipelago islands
     { name: "North Breakwater", x: -145, z: -405, w: 116, d: 88, top: 3, color: "#546f6e" },
     { name: "East Offshore Rig", x: 470, z: -365, w: 112, d: 92, top: 3, color: "#656c68" },
     { name: "West Crane Port", x: -610, z: -95, w: 126, d: 104, top: 3, color: "#69716f" },
@@ -116,7 +159,6 @@ function buildArchipelago() {
     { name: "Southwest Fuel Pier", x: -555, z: 505, w: 104, d: 92, top: 3, color: "#586967" },
     { name: "Outer North Atoll", x: 340, z: -650, w: 104, d: 88, top: 3, color: "#65736e" },
     { name: "South Radar Island", x: 515, z: 595, w: 116, d: 100, top: 3, color: "#65716d" },
-    // 10 additional islands across the archipelago (with sandy coconut-tree beaches)
     { name: "Sunset Beach", x: 190, z: 260, w: 132, d: 96, top: 3, color: "#c2a56b", beach: true },
     { name: "Coral Lagoon Cay", x: -390, z: -260, w: 94, d: 78, top: 3, color: "#c4a86e", beach: true },
     { name: "Emerald Palm Isle", x: 110, z: -340, w: 96, d: 82, top: 3, color: "#b99f68", beach: true },
@@ -130,15 +172,14 @@ function buildArchipelago() {
   ];
 
   const umbrellaColors = ["#f43f5e", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899"];
+  const beachIslands = islands.filter((isl) => isl.beach);
 
   for (const [idx, island] of islands.entries()) {
     if (island.beach) {
-      // Sandy beach deck with stepped sandy shores sloping into the shallows
       platform(island.x, island.z, island.w, island.d, island.top, island.color, "#e6cc8f");
       add({ x: island.x, z: island.z + island.d / 2 + 5, w: island.w - 10, d: 12, h: 1.6, y0: -0.2, kind: "floor", color: "#dfc07b" });
       add({ x: island.x, z: island.z + island.d / 2 + 12, w: island.w - 20, d: 8, h: 0.7, y0: -0.2, kind: "floor", color: "#d6b56d" });
       add({ x: island.x, z: island.z - island.d / 2 - 4, w: island.w - 14, d: 10, h: 1.4, y0: -0.2, kind: "floor", color: "#dfc07b" });
-      // Lush central palm grove
       add({ x: island.x, z: island.z - island.d * 0.14, w: island.w * 0.56, d: island.d * 0.36, h: 0.25, y0: island.top - 0.15, kind: "floor", color: "#4d7c4f" });
 
       const palmOffsets: [number, number, number][] = [
@@ -194,7 +235,6 @@ function buildArchipelago() {
         add({ x: island.x + side * (island.w / 2 - 0.6), z: island.z, w: 1.2, d: island.d, h: 1.5, y0: island.top, kind: "wall", color: "#59615f" });
         add({ x: island.x, z: island.z + side * (island.d / 2 - 0.6), w: island.w, d: 1.2, h: 1.5, y0: island.top, kind: "wall", color: "#59615f" });
       }
-      // Coastal coconut trees on outer reef islands as well
       if (idx >= 13) {
         palms.push(
           { x: island.x - island.w * 0.28, z: island.z - island.d * 0.22, y: island.top, scale: 1.1, rot: idx },
@@ -207,6 +247,83 @@ function buildArchipelago() {
       { x: island.x + 19, z: island.z + 12, y: island.top, rot: 1.2 },
       { x: island.x + 2, z: island.z - 28, y: island.top, rot: 0.6 },
     );
+  }
+
+  // Dense 75x75m archipelago expansion (islands, beaches, moored ship convoys, and piers)
+  // covering ~75% of the 1800x1800 map while keeping every moving ship & sub channel open.
+  const shipColors = ["#52626d", "#74503e", "#3d5e66", "#d8e0e6", "#4f6258"];
+  for (let gx = -862.5; gx <= 862.5; gx += 75) {
+    for (let gz = -862.5; gz <= 862.5; gz += 75) {
+      if (overlapsChannel(gx, gz, 36, 36)) continue;
+      if (Math.abs(gx - 470) < 62 && Math.abs(gz - -365) < 52) continue;
+      const onNamedIsland = islands.some(
+        (isl) => Math.abs(gx - isl.x) < isl.w / 2 + 12 && Math.abs(gz - isl.z) < isl.d / 2 + 12,
+      );
+      if (onNamedIsland) continue;
+
+      const roll = rnd();
+      const nearBeach = beachIslands.some((b) => Math.hypot(gx - b.x, gz - b.z) < 230);
+
+      if (roll < 0.24) {
+        // Moored ship harbor sector: 2 walkable moored cargo/escort ships + connecting pier
+        const alongX = rnd() < 0.5;
+        const deckY = 4.2;
+        for (const offset of [-18, 18] as const) {
+          const sx = alongX ? gx : gx + offset;
+          const sz = alongX ? gz + offset : gz;
+          const sw = alongX ? 60 : 19;
+          const sd = alongX ? 19 : 60;
+          const color = shipColors[Math.floor(rnd() * shipColors.length)]!;
+          mooredShips.push({ x: sx, z: sz, w: sw, d: sd, deckY, alongX, color });
+          // Walkable ship deck collider (visual rendered by InstancedMooredShips)
+          add({ x: sx, z: sz, w: sw - 1, d: sd - 1, h: deckY, y0: 0, kind: "floor", color, visual: false });
+        }
+        // Timber pier connecting the two moored ships with stairs down to water level
+        floor(gx, gz, alongX ? 10 : 54, alongX ? 54 : 10, deckY, "#8d6e4e");
+        stairs(gx, gz + (alongX ? 27 : 0), alongX ? "south" : "east", deckY, 6, "#8d6e4e");
+        if (rnd() < 0.35) chests.push({ x: gx, z: gz, y: deckY, rot: rnd() * 3 });
+      } else {
+        // Seamless island or sandy beach expansion sector
+        const isBeach = nearBeach || roll < 0.42;
+        const deckColor = isBeach ? "#e6cc8f" : roll < 0.72 ? "#7f8782" : "#67726d";
+        const baseColor = isBeach ? "#c4a86e" : "#566864";
+        platform(gx, gz, 75, 75, 3, baseColor, deckColor);
+        sectors.push({ x: gx, z: gz, w: 75, d: 75, beach: isBeach });
+
+        // Water-facing beach/dock entry ramps so players can climb straight out of the water
+        if (overlapsChannel(gx, gz + 75, 34, 34)) {
+          add({ x: gx, z: gz + 38, w: 32, d: 8, h: 1.6, y0: -0.2, kind: "floor", color: isBeach ? "#dfc07b" : "#707875" });
+        }
+        if (overlapsChannel(gx, gz - 75, 34, 34)) {
+          add({ x: gx, z: gz - 38, w: 32, d: 8, h: 1.6, y0: -0.2, kind: "floor", color: isBeach ? "#dfc07b" : "#707875" });
+        }
+        if (isBeach && palms.length < 130 && rnd() < 0.45) {
+          palms.push({
+            x: gx + (rnd() - 0.5) * 34,
+            z: gz + (rnd() - 0.5) * 34,
+            y: 3,
+            scale: 0.95 + rnd() * 0.35,
+            rot: rnd() * Math.PI * 2,
+          });
+        }
+        if (isBeach && loungers.length < 110 && rnd() < 0.25) {
+          loungers.push({
+            x: gx + (rnd() - 0.5) * 26,
+            z: gz + (rnd() - 0.5) * 26,
+            y: 3,
+            yaw: rnd() * Math.PI,
+            color: umbrellaColors[Math.floor(rnd() * umbrellaColors.length)]!,
+            umbrella: rnd() < 0.6,
+          });
+        }
+        if (!isBeach && rnd() < 0.25) {
+          container(gx + (rnd() - 0.5) * 22, gz + (rnd() - 0.5) * 22, 3, shipColors[Math.floor(rnd() * shipColors.length)]!);
+        }
+        if (chests.length < 220 && rnd() < 0.24) {
+          chests.push({ x: gx + (rnd() - 0.5) * 20, z: gz + (rnd() - 0.5) * 20, y: 3, rot: rnd() * 3 });
+        }
+      }
+    }
   }
 
   // Carrier flight deck is walkable and the supplied model renders its hull and island.
@@ -233,7 +350,7 @@ function buildArchipelago() {
   stairs(rigX - 42, rigZ + 24, "east", 20, 17);
   chests.push({ x: rigX - 18, z: rigZ + 8, y: 20, rot: 0.7 }, { x: rigX + 20, z: rigZ - 10, y: 20, rot: 1.4 });
 
-  // Container parkour on industrial islands.
+  // Container parkour on named industrial islands.
   const cargo = [
     { x: -610, z: -95 }, { x: 585, z: 150 }, { x: -165, z: 470 }, { x: -555, z: 505 },
     { x: -145, z: -405 }, { x: 340, z: -650 }, { x: 515, z: 595 },
@@ -250,7 +367,6 @@ function buildArchipelago() {
     add({ x: x - 6, z: z + 10, w: 9, d: 2.6, h: 0.4, y0: base + 2.6, kind: "step", color: "#8e9491" });
     add({ x: x - 1, z: z + 10, w: 9, d: 2.6, h: 0.4, y0: base + 5.2, kind: "step", color: "#8e9491" });
     floor(x + 1, z + 10, 4, 4, base + 5.6, "#68716f");
-    chests.push({ x: x - 20, z: z - 10, y: base + 5.72, rot: 0.4 }, { x: x + 24, z: z - 12, y: base + 2.92, rot: 1.4 });
   });
 
   // Original carrier-area catwalks
@@ -269,24 +385,25 @@ function buildArchipelago() {
   stairs(117, 0, "west", 8, 7);
   stairs(-442, -95, "east", 7, 6);
   stairs(375, 150, "east", 7, 6);
-  for (const [x, z, y] of [[-142, -245, 8], [-142, 245, 8], [175, 0, 8], [-390, -95, 7], [425, 150, 7]] as const) {
-    chests.push({ x, z, y, rot: 0.8 });
-  }
 
-  // Random inter-island boardwalks & elevated steel bridges (L-shaped axis-aligned spans)
-  const islandLinks: { from: [number, number]; to: [number, number]; top: number; timber: boolean }[] = [
-    { from: [190, 305], to: [255, 440], top: 7, timber: true },       // Sunset Beach -> Southeast Palm Haven
-    { from: [128, 260], to: [-102, 430], top: 7.5, timber: true },    // Sunset Beach -> South Cargo Cay
-    { from: [-345, -260], to: [-198, -365], top: 10, timber: true },  // Coral Lagoon Cay -> North Breakwater
-    { from: [-435, -225], to: [-560, -142], top: 7, timber: true },   // Coral Lagoon Cay -> West Crane Port
-    { from: [65, -340], to: [-88, -380], top: 7.5, timber: true },    // Emerald Palm Isle -> North Breakwater
-    { from: [155, -340], to: [418, -365], top: 11.5, timber: false }, // Emerald Palm Isle -> East Offshore Rig
-    { from: [-50, -690], to: [290, -650], top: 7.5, timber: true },   // North Central Sandbar -> Outer North Atoll
-    { from: [-148, -660], to: [-495, -515], top: 11.5, timber: false }, // North Central Sandbar -> Northwest Reef
-    { from: [312, 480], to: [460, 560], top: 7, timber: true },       // Southeast Palm Haven -> South Radar Island
-    { from: [-505, 505], to: [-232, 470], top: 7, timber: false },    // Southwest Fuel Pier -> South Cargo Cay
-    { from: [390, -650], to: [695, -700], top: 8, timber: false },    // Outer North Atoll -> Northeast Beacon Key
-    { from: [-588, -515], to: [-685, -645], top: 8, timber: false },  // Northwest Reef -> Far Northwest Atoll
+  // Wide elevated bridges & inter-island highway boardwalks spanning across ship channels (y = 14m clears ships underneath)
+  const islandLinks: { from: [number, number]; to: [number, number]; top: number; timber: boolean; bw: number }[] = [
+    { from: [190, 305], to: [255, 440], top: 8, timber: true, bw: 8 },
+    { from: [128, 260], to: [-102, 430], top: 8.5, timber: true, bw: 8 },
+    { from: [-345, -260], to: [-198, -365], top: 14, timber: true, bw: 8 },
+    { from: [-435, -225], to: [-560, -142], top: 8, timber: true, bw: 8 },
+    { from: [65, -340], to: [-88, -380], top: 8, timber: true, bw: 8 },
+    { from: [155, -340], to: [418, -365], top: 14, timber: false, bw: 8 },
+    { from: [-50, -690], to: [290, -650], top: 8, timber: true, bw: 8 },
+    { from: [-148, -660], to: [-495, -515], top: 14, timber: false, bw: 8 },
+    { from: [312, 480], to: [460, 560], top: 8, timber: true, bw: 8 },
+    { from: [-505, 505], to: [-232, 470], top: 8, timber: false, bw: 8 },
+    { from: [390, -650], to: [695, -700], top: 9, timber: false, bw: 8 },
+    { from: [-588, -515], to: [-685, -645], top: 9, timber: false, bw: 8 },
+    { from: [-340, 0], to: [430, 0], top: 14.5, timber: false, bw: 10 },       // High east-west harbor overpass
+    { from: [180, -300], to: [180, 210], top: 14.5, timber: true, bw: 10 },    // High north-south harbor overpass
+    { from: [-690, -45], to: [-690, 440], top: 14.5, timber: false, bw: 9 },   // West channel overpass
+    { from: [680, -340], to: [680, 480], top: 14.5, timber: false, bw: 9 },    // East channel overpass
   ];
 
   for (const link of islandLinks) {
@@ -294,16 +411,15 @@ function buildArchipelago() {
     const [x1, z1] = link.to;
     const deckColor = link.timber ? "#9b7653" : "#78817f";
     const railColor = link.timber ? "#5d442d" : "#475250";
-    const h = link.top + (rnd() < 0.5 ? 0 : 1.2);
+    const h = link.top + (rnd() < 0.5 ? 0 : 0.8);
     const cornerX = x1;
     const cornerZ = z0;
-    span(x0, z0, cornerX, cornerZ, h, deckColor, railColor, 3.8);
-    span(cornerX, cornerZ, x1, z1, h, deckColor, railColor, 3.8);
-    floor(cornerX, cornerZ, 6, 6, h, deckColor);
-    const stairSteps = Math.max(5, Math.round(h / 0.8));
+    span(x0, z0, cornerX, cornerZ, h, deckColor, railColor, link.bw);
+    span(cornerX, cornerZ, x1, z1, h, deckColor, railColor, link.bw);
+    floor(cornerX, cornerZ, link.bw + 2, link.bw + 2, h, deckColor);
+    const stairSteps = Math.max(5, Math.round(h / 0.85));
     stairs(x0, z0, x1 >= x0 ? "west" : "east", h, stairSteps, deckColor);
     stairs(x1, z1, z1 >= z0 ? "north" : "south", h, stairSteps, deckColor);
-    if (rnd() < 0.85) chests.push({ x: cornerX, z: cornerZ, y: h, rot: rnd() * 3 });
   }
 
   // Random floating pontoon boardwalks & stepping docks scattered around channels
@@ -320,20 +436,7 @@ function buildArchipelago() {
       const px = dx + (horiz ? (k - count / 2) * step : (rnd() - 0.5) * 6);
       const pz = dz + (horiz ? (rnd() - 0.5) * 6 : (k - count / 2) * step);
       floor(px, pz, 8, 6, top, "#8d6e4e");
-      if (k === Math.floor(count / 2)) {
-        chests.push({ x: px, z: pz, y: top, rot: rnd() * 3 });
-      }
     }
-  }
-
-  // A low parkour chain crosses the shallows around the carrier.
-  for (let i = 0; i < 7; i++) {
-    const x = 25 + i * 27;
-    const z = i % 2 === 0 ? -90 : -125;
-    const top = 3 + (i % 3) * 2;
-    floor(x, z, 10, 8, top, "#79817e");
-    if (i % 2 === 1) container(x, z, top, "#6c7776", 8, 4);
-    if (i % 2 === 0) chests.push({ x, z, y: top, rot: i * 0.2 });
   }
 
   const pois: NavalPoi[] = [
@@ -367,6 +470,8 @@ function buildArchipelago() {
     pads,
     vehicleSpots,
     islands,
+    sectors,
+    mooredShips,
     palms,
     loungers,
     lamps,

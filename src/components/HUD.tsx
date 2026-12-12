@@ -30,25 +30,29 @@ function Minimap() {
         const naval = st.mapId === "naval";
         const half = naval ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
         const m = (v: number) => ((v + half) / (half * 2)) * S;
-        ctx.fillStyle = naval ? "#0b2540" : "#141827";
+        const sc = S / (half * 2);
+        ctx.fillStyle = naval ? "#38bdf8" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (naval) {
+          for (const sec of ARCHIPELAGO_WORLD.sectors) {
+            ctx.fillStyle = sec.beach ? "#e2c888" : "#4b6967";
+            ctx.fillRect(m(sec.x - sec.w / 2), m(sec.z - sec.d / 2), sec.w * sc, sec.d * sc);
+          }
           for (const island of ARCHIPELAGO_WORLD.islands) {
-            ctx.fillStyle = island.beach ? "#d8ba76" : "#3f5f63";
-            ctx.fillRect(
-              m(island.x - island.w / 2),
-              m(island.z - island.d / 2),
-              (island.w / (half * 2)) * S,
-              (island.d / (half * 2)) * S,
-            );
+            ctx.fillStyle = island.beach ? "#e6cc8f" : "#3f5f63";
+            ctx.fillRect(m(island.x - island.w / 2), m(island.z - island.d / 2), island.w * sc, island.d * sc);
+          }
+          ctx.fillStyle = "#94a3b8";
+          for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
+            ctx.fillRect(m(ms.x - ms.w / 2), m(ms.z - ms.d / 2), Math.max(2, ms.w * sc), Math.max(2, ms.d * sc));
           }
           ctx.fillStyle = "#64748b";
-          ctx.fillRect(m(-240), m(-28), (190 / (half * 2)) * S, (56 / (half * 2)) * S);
+          ctx.fillRect(m(-240), m(-28), 190 * sc, 56 * sc);
           for (const v of navalFleet.vessels) {
             ctx.fillStyle = v.kind === "liner" ? "#f8fafc" : "#cbd5e1";
             ctx.fillRect(m(v.x) - 2.5, m(v.z) - 2.5, 5, 5);
           }
-          ctx.fillStyle = "#22d3ee";
+          ctx.fillStyle = "#0ea5e9";
           for (const sb of navalFleet.submarines) {
             ctx.beginPath();
             ctx.arc(m(sb.x), m(sb.z), 2.5, 0, Math.PI * 2);
@@ -58,7 +62,7 @@ function Minimap() {
         ctx.strokeStyle = "#7dd3fc";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(m(st.zoneX), m(st.zoneZ), (st.zoneRadius / (half * 2)) * S, 0, Math.PI * 2);
+        ctx.arc(m(st.zoneX), m(st.zoneZ), st.zoneRadius * sc, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = "#facc15";
         for (const pd of PADS) ctx.fillRect(m(pd.x) - 1.5, m(pd.z) - 1.5, 3, 3);
@@ -277,7 +281,7 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {naval
-              ? "18 islands, beaches, bridges, carrier, 12 ships & 5 missile submarines."
+              ? "Dense islands, coconut beaches, bridges, moored fleet, carrier & 5 subs."
               : "Original Neon City with skyscrapers, maglev train, Skyport & Arcade District."}
           </p>
 

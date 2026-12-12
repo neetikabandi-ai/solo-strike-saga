@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { resetNavalFleet } from "./naval";
-import { CHEST_SPOTS, currentMap, clampMap, findFree, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
+import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
 import { assignStartingCarDrivers, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
@@ -138,7 +138,10 @@ export function initRun() {
       tx = best.x + (Math.random() - 0.5) * 90;
       tz = best.z + (Math.random() - 0.5) * 90;
     }
-    const spot = findFree(clampMap(tx), clampMap(tz));
+    const cx = clampMap(tx);
+    const cz = clampMap(tz);
+    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : 0;
+    const spot = findFree(cx, cz, 0.8, floorHint);
     const startingAircraftId = startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId;
     const startingAircraft = startingAircraftId === undefined
       ? undefined
@@ -148,7 +151,7 @@ export function initRun() {
       ? undefined
       : runtime.vehicles.find((vehicle) => vehicle.id === startingCarId);
     const spawnX = startingAircraft?.x ?? startingCar?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? 0;
+    const spawnY = startingAircraft?.y ?? (startingCar ? 0 : currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0);
     const spawnZ = startingAircraft?.z ?? startingCar?.z ?? spot.z;
     const name = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     return {
