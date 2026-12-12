@@ -33,8 +33,8 @@ function Minimap() {
         ctx.fillStyle = naval ? "#0b2540" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (naval) {
-          ctx.fillStyle = "#3f5f63";
           for (const island of ARCHIPELAGO_WORLD.islands) {
+            ctx.fillStyle = island.beach ? "#d8ba76" : "#3f5f63";
             ctx.fillRect(
               m(island.x - island.w / 2),
               m(island.z - island.d / 2),
@@ -45,7 +45,7 @@ function Minimap() {
           ctx.fillStyle = "#64748b";
           ctx.fillRect(m(-240), m(-28), (190 / (half * 2)) * S, (56 / (half * 2)) * S);
           for (const v of navalFleet.vessels) {
-            ctx.fillStyle = v.kind === "liner" ? "#38bdf8" : "#cbd5e1";
+            ctx.fillStyle = v.kind === "liner" ? "#f8fafc" : "#cbd5e1";
             ctx.fillRect(m(v.x) - 2.5, m(v.z) - 2.5, 5, 5);
           }
           ctx.fillStyle = "#22d3ee";
@@ -277,7 +277,7 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {naval
-              ? "Aircraft carrier, moving pool liner, 2 corvettes, islands & 5 missile submarines."
+              ? "18 islands, beaches, bridges, carrier, 12 ships & 5 missile submarines."
               : "Original Neon City with skyscrapers, maglev train, Skyport & Arcade District."}
           </p>
 

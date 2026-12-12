@@ -1,9 +1,16 @@
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
+import { Water } from "three/examples/jsm/objects/Water.js";
 import { runtime } from "../lib/runtime";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES } from "../lib/world";
-import { makeConcreteTexture, makeGroundTexture, makeWindowTexture } from "../lib/textures";
+import {
+  makeConcreteTexture,
+  makeGroundTexture,
+  makeWaterColorTexture,
+  makeWaterNormalTexture,
+  makeWindowTexture,
+} from "../lib/textures";
 import { useGameStore } from "../store/useGameStore";
 
 const M = new THREE.Matrix4();
@@ -13,9 +20,113 @@ const S = new THREE.Vector3();
 const C = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
 
+class WaterErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state: { failed: boolean } = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function NavalWaterFallback() {
+  const colorMap = useMemo(() => makeWaterColorTexture(), []);
+  const normalMap = useMemo(() => makeWaterNormalTexture(), []);
+  useEffect(() => () => {
+    colorMap.dispose();
+    normalMap.dispose();
+  }, [colorMap, normalMap]);
+
+  useFrame((_, dt) => {
+    normalMap.offset.x = (normalMap.offset.x + dt * 0.035) % 1;
+    normalMap.offset.y = (normalMap.offset.y + dt * 0.022) % 1;
+    colorMap.offset.x = (colorMap.offset.x - dt * 0.012) % 1;
+    colorMap.offset.y = (colorMap.offset.y + dt * 0.016) % 1;
+  });
+
+  return (
+    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow>
+      <planeGeometry args={[6000, 6000]} />
+      <meshStandardMaterial
+        map={colorMap}
+        normalMap={normalMap}
+        normalScale={new THREE.Vector2(0.85, 0.85)}
+        color="#38bdf8"
+        roughness={0.12}
+        metalness={0.38}
+      />
+    </mesh>
+  );
+}
+
+function ReflectiveOcean() {
+  const rawNormals = useLoader(THREE.TextureLoader, "/textures/waternormals.jpg");
+  const surfaceTex = useLoader(THREE.TextureLoader, "/textures/water.jpg");
+
+  const { water, waterGeo } = useMemo(() => {
+    const normals = rawNormals.clone();
+    normals.wrapS = THREE.RepeatWrapping;
+    normals.wrapT = THREE.RepeatWrapping;
+    normals.needsUpdate = true;
+
+    const geo = new THREE.PlaneGeometry(6000, 6000);
+    const w = new Water(geo, {
+      textureWidth: 512,
+      textureHeight: 512,
+      waterNormals: normals,
+      sunDirection: new THREE.Vector3(160, 220, 120).normalize(),
+      sunColor: 0xfff7ed,
+      waterColor: 0x0b5f82,
+      distortionScale: 3.4,
+      fog: true,
+    });
+    w.rotation.x = -Math.PI / 2;
+    w.position.y = 0;
+    const mat = w.material as THREE.ShaderMaterial;
+    const sizeUniform = mat.uniforms["size"];
+    if (sizeUniform) sizeUniform.value = 3.0;
+    return { water: w, waterGeo: geo };
+  }, [rawNormals]);
+
+  const causticTex = useMemo(() => {
+    const t = surfaceTex.clone();
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(110, 110);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  }, [surfaceTex]);
+
+  useEffect(() => () => {
+    waterGeo.dispose();
+    (water.material as THREE.Material).dispose();
+    causticTex.dispose();
+  }, [water, waterGeo, causticTex]);
+
+  useFrame((_, dt) => {
+    const mat = water.material as THREE.ShaderMaterial;
+    const timeUniform = mat.uniforms["time"];
+    if (timeUniform) timeUniform.value += dt * 0.55;
+    causticTex.offset.x = (causticTex.offset.x + dt * 0.014) % 1;
+    causticTex.offset.y = (causticTex.offset.y + dt * 0.009) % 1;
+  });
+
+  return (
+    <group>
+      {/* Textured sunlit seabed just below the reflective surface */}
+      <mesh rotation-x={-Math.PI / 2} position-y={-0.35} receiveShadow>
+        <planeGeometry args={[6000, 6000]} />
+        <meshStandardMaterial map={causticTex} color="#0e7490" roughness={0.65} />
+      </mesh>
+      <primitive object={water} />
+    </group>
+  );
+}
+
 export function Ground() {
   const mapId = useGameStore((s) => s.mapId);
-  const oceanRef = useRef<THREE.MeshStandardMaterial>(null);
   const tex = useMemo(() => {
     const t = makeGroundTexture();
     t.repeat.set(160, 160);
@@ -23,20 +134,13 @@ export function Ground() {
   }, []);
   useEffect(() => () => tex.dispose(), [tex]);
 
-  useFrame(({ clock }) => {
-    if (mapId !== "naval" || !oceanRef.current) return;
-    const wave = Math.sin(clock.elapsedTime * 0.65) * 0.025;
-    oceanRef.current.color.setHSL(0.56, 0.72, 0.24 + wave);
-  });
-
   if (mapId === "naval") {
     return (
-      <group>
-        <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow>
-          <planeGeometry args={[6000, 6000]} />
-          <meshStandardMaterial ref={oceanRef} color="#0c4a6e" roughness={0.18} metalness={0.55} />
-        </mesh>
-      </group>
+      <WaterErrorBoundary fallback={<NavalWaterFallback />}>
+        <Suspense fallback={<NavalWaterFallback />}>
+          <ReflectiveOcean />
+        </Suspense>
+      </WaterErrorBoundary>
     );
   }
 
@@ -60,9 +164,9 @@ export function Structures() {
   const concrete = useMemo(() => makeConcreteTexture(), []);
   const windows = useMemo(() => makeWindowTexture(), []);
   useEffect(() => () => { concrete.dispose(); windows.dispose(); }, [concrete, windows]);
-  const solids = useMemo(() => OBSTACLES.filter((b) => b.kind !== "rock" && b.kind !== "tower"), []);
-  const towers = useMemo(() => OBSTACLES.filter((b) => b.kind === "tower"), []);
-  const rocks = useMemo(() => OBSTACLES.filter((b) => b.kind === "rock"), []);
+  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower"), [mapId]);
+  const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
+  const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
   const solidRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);

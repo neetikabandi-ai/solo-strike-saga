@@ -109,3 +109,93 @@ export function makeWindowTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+const WAVE_COMPONENTS = [
+  { kx: 2, kz: 1, amp: 0.42, phase: 0.3 },
+  { kx: -1, kz: 3, amp: 0.32, phase: 1.7 },
+  { kx: 4, kz: 2, amp: 0.22, phase: 2.4 },
+  { kx: 3, kz: -4, amp: 0.18, phase: 0.9 },
+  { kx: -5, kz: -2, amp: 0.12, phase: 3.6 },
+  { kx: 6, kz: 5, amp: 0.08, phase: 4.1 },
+] as const;
+
+/** Seamless ocean surface color texture with subtle caustic swells. */
+export function makeWaterColorTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const tau = Math.PI * 2;
+
+  for (let py = 0; py < size; py++) {
+    const v = py / size;
+    for (let px = 0; px < size; px++) {
+      const u = px / size;
+      let h = 0;
+      for (const w of WAVE_COMPONENTS) {
+        h += Math.sin(tau * (w.kx * u + w.kz * v) + w.phase) * w.amp;
+      }
+      const k = THREE.MathUtils.clamp((h + 1.1) / 2.2, 0, 1);
+      const foam = Math.max(0, h - 0.65) * 0.55;
+      const idx = (py * size + px) * 4;
+      data[idx] = Math.round(10 + k * 24 + foam * 140);
+      data[idx + 1] = Math.round(88 + k * 66 + foam * 120);
+      data[idx + 2] = Math.round(138 + k * 62 + foam * 95);
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(90, 90);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Seamless tangent-space wave normal map for realistic water reflections. */
+export function makeWaterNormalTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const tau = Math.PI * 2;
+
+  for (let py = 0; py < size; py++) {
+    const v = py / size;
+    for (let px = 0; px < size; px++) {
+      const u = px / size;
+      let dhdu = 0;
+      let dhdv = 0;
+      for (const w of WAVE_COMPONENTS) {
+        const arg = tau * (w.kx * u + w.kz * v) + w.phase;
+        const slope = Math.cos(arg) * w.amp * 0.55;
+        dhdu += slope * w.kx;
+        dhdv += slope * w.kz;
+      }
+      const nx = -dhdu;
+      const ny = -dhdv;
+      const nz = 1;
+      const inv = 1 / Math.hypot(nx, ny, nz);
+      const idx = (py * size + px) * 4;
+      data[idx] = Math.round((nx * inv * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((nz * inv * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(140, 140);
+  tex.anisotropy = 4;
+  return tex;
+}

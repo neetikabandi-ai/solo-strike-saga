@@ -1,22 +1,17 @@
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Component, Suspense, useMemo, useRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import corvetteAsset from "../assets/models/corvette.glb.asset.json";
 import subAsset from "../assets/models/missile-submarine.glb.asset.json";
 import carrierAsset from "../assets/models/naval-carrier.glb.asset.json";
 import linerAsset from "../assets/models/pool-liner.glb.asset.json";
-import { NAVAL_SUBSONIC_SPEED, navalFleet } from "../lib/naval";
+import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet, type NavalLounger, type NavalPalm } from "../lib/naval";
 
 const CARRIER_URL = carrierAsset.url;
 const LINER_URL = linerAsset.url;
 const CORVETTE_URL = corvetteAsset.url;
 const SUB_URL = subAsset.url;
-
-useGLTF.preload(CARRIER_URL);
-useGLTF.preload(LINER_URL);
-useGLTF.preload(CORVETTE_URL);
-useGLTF.preload(SUB_URL);
 
 const CARRIER_POS: [number, number, number] = [-145, 0, 0];
 const MISSILE_POOL = 20;
@@ -192,6 +187,151 @@ function SubmarineFallback() {
   );
 }
 
+function CoconutTree({ palm }: { palm: NavalPalm }) {
+  const fronds = [0, 1, 2, 3, 4, 5, 6, 7];
+  return (
+    <group position={[palm.x, palm.y, palm.z]} rotation-y={palm.rot} scale={palm.scale}>
+      {/* Segmented curved coconut palm trunk */}
+      <mesh position={[0, 1.3, 0.1]} rotation-x={0.07} castShadow>
+        <cylinderGeometry args={[0.28, 0.42, 2.7, 7]} />
+        <meshStandardMaterial color="#7a5230" roughness={0.95} />
+      </mesh>
+      <mesh position={[0, 3.7, 0.35]} rotation-x={0.14} castShadow>
+        <cylinderGeometry args={[0.22, 0.29, 2.6, 7]} />
+        <meshStandardMaterial color="#875d39" roughness={0.95} />
+      </mesh>
+      <mesh position={[0, 5.9, 0.72]} rotation-x={0.2} castShadow>
+        <cylinderGeometry args={[0.16, 0.22, 2.2, 7]} />
+        <meshStandardMaterial color="#6e4829" roughness={0.95} />
+      </mesh>
+
+      {/* Coconut cluster & arching palm fronds */}
+      <group position={[0, 6.95, 0.92]}>
+        {[
+          [-0.24, -0.25, 0.18],
+          [0.24, -0.22, 0.12],
+          [0, -0.28, -0.24],
+        ].map(([cx, cy, cz], ci) => (
+          <mesh key={ci} position={[cx!, cy!, cz!]} castShadow>
+            <sphereGeometry args={[0.24, 8, 8]} />
+            <meshStandardMaterial color="#4a2e16" roughness={0.85} />
+          </mesh>
+        ))}
+
+        {fronds.map((f) => {
+          const angle = (f / fronds.length) * Math.PI * 2;
+          return (
+            <group key={f} rotation-y={angle}>
+              <mesh position={[0, 0.15, 1.45]} rotation-x={0.28} castShadow>
+                <boxGeometry args={[0.62, 0.08, 2.9]} />
+                <meshStandardMaterial color={f % 2 === 0 ? "#2e7d32" : "#388e3c"} roughness={0.75} />
+              </mesh>
+              <mesh position={[0, -0.45, 3.15]} rotation-x={0.72} castShadow>
+                <boxGeometry args={[0.45, 0.06, 1.75]} />
+                <meshStandardMaterial color="#1b5e20" roughness={0.8} />
+              </mesh>
+            </group>
+          );
+        })}
+      </group>
+    </group>
+  );
+}
+
+function SunbathingBed({ lounger }: { lounger: NavalLounger }) {
+  return (
+    <group position={[lounger.x, lounger.y, lounger.z]} rotation-y={lounger.yaw}>
+      {/* Teak wood lounge frame */}
+      <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
+        <boxGeometry args={[1.05, 0.14, 2.25]} />
+        <meshStandardMaterial color="#8c6239" roughness={0.8} />
+      </mesh>
+      {[-0.45, 0.45].map((lx) =>
+        [-0.9, 0.9].map((lz) => (
+          <mesh key={`${lx}-${lz}`} position={[lx, 0.12, lz]}>
+            <boxGeometry args={[0.09, 0.24, 0.09]} />
+            <meshStandardMaterial color="#6e4b2a" roughness={0.85} />
+          </mesh>
+        )),
+      )}
+      {/* Cushion mattress & raised backrest */}
+      <mesh position={[0, 0.39, 0.22]} castShadow>
+        <boxGeometry args={[0.92, 0.12, 1.6]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
+      </mesh>
+      <mesh position={[0, 0.62, -0.78]} rotation-x={-0.55} castShadow>
+        <boxGeometry args={[0.92, 0.12, 0.72]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
+      </mesh>
+      {/* Beach towel */}
+      <mesh position={[0, 0.46, 0.34]}>
+        <boxGeometry args={[0.78, 0.03, 1.05]} />
+        <meshStandardMaterial color={lounger.color} roughness={0.9} />
+      </mesh>
+      {/* Side table & umbrella */}
+      {lounger.umbrella && (
+        <group position={[1.05, 0, -0.4]}>
+          <mesh position={[0, 0.3, 0]}>
+            <cylinderGeometry args={[0.32, 0.32, 0.06, 10]} />
+            <meshStandardMaterial color="#a47549" roughness={0.75} />
+          </mesh>
+          <mesh position={[0, 1.3, 0]} castShadow>
+            <cylinderGeometry args={[0.05, 0.05, 2.6, 8]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.4} roughness={0.5} />
+          </mesh>
+          <mesh position={[0, 2.55, 0]} castShadow>
+            <coneGeometry args={[1.65, 0.58, 12]} />
+            <meshStandardMaterial color={lounger.color} roughness={0.7} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      )}
+    </group>
+  );
+}
+
+function IslandShallows() {
+  const foamRefs = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    foamRefs.current.forEach((m, i) => {
+      if (!m) return;
+      const pulse = 1 + Math.sin(t * 1.4 + i * 0.7) * 0.025;
+      m.scale.set(pulse, pulse, 1);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(t * 1.8 + i) * 0.08;
+    });
+  });
+
+  return (
+    <group>
+      {ARCHIPELAGO_WORLD.islands.map((isl, i) => (
+        <group key={isl.name} position={[isl.x, 0, isl.z]}>
+          {/* Turquoise shallow reef shelf around each island */}
+          <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
+            <planeGeometry args={[isl.w + (isl.beach ? 44 : 26), isl.d + (isl.beach ? 44 : 26)]} />
+            <meshBasicMaterial
+              color={isl.beach ? "#2dd4bf" : "#0ea5e9"}
+              transparent
+              opacity={isl.beach ? 0.36 : 0.24}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* Animated surf foam edge */}
+          <mesh
+            ref={(el) => {
+              foamRefs.current[i] = el;
+            }}
+            rotation-x={-Math.PI / 2}
+            position-y={0.08}
+          >
+            <planeGeometry args={[isl.w + (isl.beach ? 24 : 12), isl.d + (isl.beach ? 24 : 12)]} />
+            <meshBasicMaterial color="#e0f2fe" transparent opacity={0.28} depthWrite={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
 function CarrierBeacon() {
   return (
     <group position={[CARRIER_POS[0], 17, CARRIER_POS[2]]}>
@@ -221,10 +361,16 @@ export function NavalScene() {
   const missileRefs = useRef<(THREE.Group | null)[]>([]);
   const poolShimmerRef = useRef<THREE.Mesh>(null);
 
+  useEffect(() => {
+    useGLTF.preload(CARRIER_URL);
+    useGLTF.preload(LINER_URL);
+    useGLTF.preload(CORVETTE_URL);
+    useGLTF.preload(SUB_URL);
+  }, []);
+
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
 
-    // Subtle carrier heave and roll while keeping the walkable deck steady.
     if (carrierRef.current) {
       carrierRef.current.position.set(
         CARRIER_POS[0],
@@ -238,13 +384,12 @@ export function NavalScene() {
       );
     }
 
-    // Pool deck surface shimmer on the moving pool liner.
     if (poolShimmerRef.current) {
       const mat = poolShimmerRef.current.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = 0.35 + Math.sin(t * 2.4) * 0.15;
     }
 
-    // Moving surface fleet: Pool Liner + Corvette One + Corvette Two.
+    // Moving surface fleet: 3 luxury liners + 9 corvettes.
     navalFleet.vessels.forEach((v, i) => {
       const g = vesselRefs.current[i];
       if (!g) return;
@@ -287,7 +432,6 @@ export function NavalScene() {
       }
     });
 
-    // In-flight submarine missiles.
     for (let i = 0; i < MISSILE_POOL; i++) {
       const g = missileRefs.current[i];
       const m = navalFleet.missiles[i];
@@ -301,6 +445,16 @@ export function NavalScene() {
 
   return (
     <group>
+      <IslandShallows />
+
+      {/* Coconut trees and sunbathing beds across beach islands */}
+      {ARCHIPELAGO_WORLD.palms.map((palm, i) => (
+        <CoconutTree key={`palm-${i}`} palm={palm} />
+      ))}
+      {ARCHIPELAGO_WORLD.loungers.map((lounger, i) => (
+        <SunbathingBed key={`bed-${i}`} lounger={lounger} />
+      ))}
+
       {/* Fixed hero aircraft carrier aligned with the walkable flight deck */}
       <group ref={carrierRef} position={CARRIER_POS}>
         <ShipModel
@@ -313,7 +467,7 @@ export function NavalScene() {
       </group>
       <CarrierBeacon />
 
-      {/* Pool Liner + two escort Corvettes */}
+      {/* Luxury Liners + Escort Corvettes */}
       {navalFleet.vessels.map((v, i) => {
         const liner = v.kind === "liner";
         return (
@@ -330,7 +484,7 @@ export function NavalScene() {
               yOffset={liner ? -2.2 : -1.5}
               fallback={liner ? <LinerFallback /> : <CorvetteFallback />}
             />
-            {liner && (
+            {liner && i === 0 && (
               <mesh ref={poolShimmerRef} rotation-x={-Math.PI / 2} position={[0, 8.08, -6]}>
                 <planeGeometry args={[10.5, 28]} />
                 <meshStandardMaterial
