@@ -61,6 +61,7 @@ export type NavalMooredShip = {
 export type NavalHydrofoil = {
   id: number;
   name: string;
+  pilotBotId: number | null;
   homeX: number;
   homeZ: number;
   homeYaw: number;
@@ -692,7 +693,39 @@ const HYDROFOIL_SPOTS: [number, number, number][] = [
   [-75, 395, 2.2],
 ];
 
-export function resetNavalFleet() {
+const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [
+  [615, -365, Math.PI / 2],
+  [-432, 60, -Math.PI / 2],
+];
+
+export function resetNavalFleet(mapId: MapId = "naval") {
+  navalFleet.missiles.splice(0, navalFleet.missiles.length);
+  const spots = mapId === "city" ? CITY_HYDROFOIL_SPOTS : HYDROFOIL_SPOTS;
+  navalFleet.hydrofoils.splice(
+    0,
+    navalFleet.hydrofoils.length,
+    ...spots.map(([x, z, yaw], id) => ({
+      id,
+      name: `Hydrofoil ${id + 1}`,
+      pilotBotId: null,
+      homeX: x,
+      homeZ: z,
+      homeYaw: yaw,
+      x,
+      y: 0.7,
+      z,
+      yaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      airborne: false,
+    })),
+  );
+  if (mapId === "city") {
+    navalFleet.vessels.splice(0, navalFleet.vessels.length);
+    navalFleet.submarines.splice(0, navalFleet.submarines.length);
+    return;
+  }
   for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
     ms.x = ms.homeX;
     ms.z = ms.homeZ;
@@ -727,26 +760,6 @@ export function resetNavalFleet() {
       route,
     })),
   );
-  navalFleet.hydrofoils.splice(
-    0,
-    navalFleet.hydrofoils.length,
-    ...HYDROFOIL_SPOTS.map(([x, z, yaw], id) => ({
-      id,
-      name: `Hydrofoil ${id + 1}`,
-      homeX: x,
-      homeZ: z,
-      homeYaw: yaw,
-      x,
-      y: 0.7,
-      z,
-      yaw,
-      pitch: 0,
-      roll: 0,
-      speed: 0,
-      airborne: false,
-    })),
-  );
-  navalFleet.missiles.splice(0, navalFleet.missiles.length);
   updateNavalFleet(0, -1, -1);
 }
 

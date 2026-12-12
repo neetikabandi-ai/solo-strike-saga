@@ -12,6 +12,7 @@ export const BOT_MAX_SHIELD = 100;
 export const BOT_STARTING_CAR_COUNT = 8;
 export const BOT_CAR_BOARD_RANGE = 18;
 export const BOT_AIRCRAFT_BOARD_RANGE = 55;
+export const BOT_HYDROFOIL_BOARD_RANGE = 35;
 
 export function assignStartingCarDrivers<T extends { id: number; botDriver: number | null }>(
   vehicles: T[],
@@ -22,6 +23,18 @@ export function assignStartingCarDrivers<T extends { id: number; botDriver: numb
     const botId = firstBotId + index;
     vehicle.botDriver = botId;
     return { botId, vehicleId: vehicle.id };
+  });
+}
+
+export function assignStartingHydrofoilPilots<T extends { id: number; pilotBotId: number | null }>(
+  hydrofoils: T[],
+  firstBotId: number,
+  count = 2,
+) {
+  return hydrofoils.slice(0, Math.max(0, count)).map((hydrofoil, index) => {
+    const botId = firstBotId + index;
+    hydrofoil.pilotBotId = botId;
+    return { botId, hydrofoilId: hydrofoil.id };
   });
 }
 

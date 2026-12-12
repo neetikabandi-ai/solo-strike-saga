@@ -13,7 +13,7 @@ import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
 import { AirportAircraft, GliderAvatar, LaunchPads, MaglevTrain, Vehicles } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
-import { NavalScene } from "./NavalScene";
+import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
 import { ZoneController } from "./ZoneController";
 
@@ -83,6 +83,7 @@ export function GameCanvas() {
           <Aircraft key={`air-${mapId}`} />
           {!naval && <TransitFleet />}
           {naval && <NavalScene />}
+          <HydrofoilFleet key={`hydro-${mapId}`} water={naval} />
           <Nukes />
           {!naval && <Beacons />}
         </Suspense>

@@ -65,18 +65,18 @@ function Minimap() {
             ctx.arc(m(sb.x), m(sb.z), 2.5, 0, Math.PI * 2);
             ctx.fill();
           }
-          ctx.fillStyle = "#f472b6";
-          for (const hf of navalFleet.hydrofoils) {
-            const hx = m(hf.x);
-            const hz = m(hf.z);
-            ctx.beginPath();
-            ctx.moveTo(hx, hz - 3);
-            ctx.lineTo(hx + 3, hz);
-            ctx.lineTo(hx, hz + 3);
-            ctx.lineTo(hx - 3, hz);
-            ctx.closePath();
-            ctx.fill();
-          }
+        }
+        ctx.fillStyle = "#f472b6";
+        for (const hf of navalFleet.hydrofoils) {
+          const hx = m(hf.x);
+          const hz = m(hf.z);
+          ctx.beginPath();
+          ctx.moveTo(hx, hz - 3);
+          ctx.lineTo(hx + 3, hz);
+          ctx.lineTo(hx, hz + 3);
+          ctx.lineTo(hx - 3, hz);
+          ctx.closePath();
+          ctx.fill();
         }
         ctx.strokeStyle = "#7dd3fc";
         ctx.lineWidth = 2;
@@ -176,7 +176,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
         </div>
 
-        {naval ? (
+        {navalFleet.hydrofoils.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-pink-400">Hydrofoils · Water & Mach 30 Flight</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -186,11 +186,18 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                   onClick={() => goHydrofoil(i)}
                   className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <div className="font-bold">{hf.name}</div>
+                  <div className="font-bold flex items-center justify-between">
+                    <span>{hf.name}</span>
+                    {hf.pilotBotId !== null && <span className="text-[10px] bg-pink-500/80 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                  </div>
                   <div className="text-[10px] opacity-70">({Math.round(hf.x)}, {Math.round(hf.z)}) · Shift Mach 30</div>
                 </button>
               ))}
             </div>
+          </>
+        )}
+        {naval ? (
+          <>
             <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {navalFleet.vessels.map((v, i) => (
@@ -318,7 +325,7 @@ export function HUD() {
           <p className="mt-2 text-xs text-muted-foreground">
             {naval
               ? "Organic irregular islands, coconut beaches, bridges, ridable ships, Mach 30 hydrofoils & 5 subs."
-              : "Original Neon City with skyscrapers, maglev train, Skyport & Arcade District."}
+              : "Original Neon City with skyscrapers, maglev train, Skyport, Arcade District & 2 Mach 30 hydrofoils."}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
@@ -327,7 +334,7 @@ export function HUD() {
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
             <li>E enter/exit ships, hydrofoils (Shift Mach 30 jet flight), subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
-            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "districts, train & Skyport"})</li>
+            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "hydrofoils, districts, train & Skyport"})</li>
           </ul>
           <button
             onClick={startMatch}

@@ -884,14 +884,111 @@ function CarrierBeacon() {
   );
 }
 
-export function NavalScene() {
-  const carrierRef = useRef<THREE.Group>(null);
-  const vesselRefs = useRef<(THREE.Group | null)[]>([]);
-  const subRefs = useRef<(THREE.Group | null)[]>([]);
+/** Renders hydrofoils, Mach 30 afterburner cones, and hydrofoil/naval missiles across both maps. */
+export function HydrofoilFleet({ water = false }: { water?: boolean }) {
   const hydrofoilRefs = useRef<(THREE.Group | null)[]>([]);
   const foilFlameRefs = useRef<(THREE.Mesh | null)[]>([]);
   const wakeRef = useRef<THREE.InstancedMesh>(null);
   const missileRefs = useRef<(THREE.Group | null)[]>([]);
+  const foilCount = navalFleet.hydrofoils.length;
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    let wakeIdx = 0;
+
+    navalFleet.hydrofoils.forEach((h, i) => {
+      const g = hydrofoilRefs.current[i];
+      if (g) {
+        const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * (water ? 0.12 : 0.04);
+        g.position.set(h.x, h.y + bob, h.z);
+        g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
+      }
+      const fl = foilFlameRefs.current[i];
+      if (fl) {
+        const mach = Math.abs(h.speed) / SPEED_OF_SOUND_NAVAL;
+        const stretch = 0.6 + Math.min(mach, 30) * 0.16;
+        fl.scale.set(1, stretch, 1);
+        (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
+      }
+      if (water && wakeRef.current && !h.airborne && Math.abs(h.speed) > 2) {
+        const wx = h.x + Math.sin(h.yaw) * 9;
+        const wz = h.z + Math.cos(h.yaw) * 9;
+        CHILD_OBJ.position.set(wx, 0.06, wz);
+        CHILD_OBJ.rotation.set(-Math.PI / 2, 0, h.yaw, "YXZ");
+        CHILD_OBJ.scale.set(4.5, 14 + Math.min(Math.abs(h.speed), 140) * 0.12, 1);
+        CHILD_OBJ.updateMatrix();
+        wakeRef.current.setMatrixAt(wakeIdx++, CHILD_OBJ.matrix);
+      }
+    });
+
+    if (wakeRef.current) {
+      wakeRef.current.count = wakeIdx;
+      wakeRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    for (let i = 0; i < MISSILE_POOL; i++) {
+      const g = missileRefs.current[i];
+      const m = navalFleet.missiles[i];
+      if (!g) continue;
+      g.visible = !!m;
+      if (!m) continue;
+      g.position.set(m.x, m.y, m.z);
+      g.rotation.set(0, m.yaw, 0);
+    }
+  });
+
+  return (
+    <group>
+      {water && foilCount > 0 && (
+        <instancedMesh ref={wakeRef} args={[undefined, undefined, foilCount]} frustumCulled={false}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial color="#e0f2fe" transparent opacity={0.3} depthWrite={false} />
+        </instancedMesh>
+      )}
+      {navalFleet.hydrofoils.map((h, i) => (
+        <group
+          key={h.id}
+          ref={(el) => {
+            hydrofoilRefs.current[i] = el;
+          }}
+          position={[h.x, h.y, h.z]}
+          rotation-y={h.yaw}
+        >
+          <HydrofoilMesh
+            foil={h}
+            flameRef={(el) => {
+              foilFlameRefs.current[i] = el;
+            }}
+          />
+        </group>
+      ))}
+      {Array.from({ length: MISSILE_POOL }, (_, i) => (
+        <group
+          key={i}
+          ref={(el) => {
+            missileRefs.current[i] = el;
+          }}
+          visible={false}
+        >
+          <mesh rotation-x={Math.PI / 2}>
+            <capsuleGeometry args={[0.32, 2.2, 4, 8]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.5} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 0, 1.8]} rotation-x={Math.PI / 2}>
+            <coneGeometry args={[0.45, 2.2, 8]} />
+            <meshBasicMaterial color="#fb923c" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function NavalScene() {
+  const carrierRef = useRef<THREE.Group>(null);
+  const vesselRefs = useRef<(THREE.Group | null)[]>([]);
+  const subRefs = useRef<(THREE.Group | null)[]>([]);
+  const wakeRef = useRef<THREE.InstancedMesh>(null);
 
   useEffect(() => {
     useGLTF.preload(CARRIER_URL);
@@ -900,7 +997,7 @@ export function NavalScene() {
     useGLTF.preload(SUB_URL);
   }, []);
 
-  const totalWakes = navalFleet.vessels.length + navalFleet.submarines.length + navalFleet.hydrofoils.length;
+  const totalWakes = navalFleet.vessels.length + navalFleet.submarines.length;
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -968,44 +1065,9 @@ export function NavalScene() {
       }
     });
 
-    navalFleet.hydrofoils.forEach((h, i) => {
-      const g = hydrofoilRefs.current[i];
-      if (g) {
-        const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * 0.12;
-        g.position.set(h.x, h.y + bob, h.z);
-        g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
-      }
-      const fl = foilFlameRefs.current[i];
-      if (fl) {
-        const mach = h.speed / SPEED_OF_SOUND_NAVAL;
-        const stretch = 0.6 + Math.min(mach, 30) * 0.16;
-        fl.scale.set(1, stretch, 1);
-        (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
-      }
-      if (wakeRef.current && !h.airborne && Math.abs(h.speed) > 2) {
-        const wx = h.x + Math.sin(h.yaw) * 9;
-        const wz = h.z + Math.cos(h.yaw) * 9;
-        CHILD_OBJ.position.set(wx, 0.06, wz);
-        CHILD_OBJ.rotation.set(-Math.PI / 2, 0, h.yaw, "YXZ");
-        CHILD_OBJ.scale.set(4.5, 14 + Math.min(Math.abs(h.speed), 140) * 0.12, 1);
-        CHILD_OBJ.updateMatrix();
-        wakeRef.current.setMatrixAt(wakeIdx++, CHILD_OBJ.matrix);
-      }
-    });
-
     if (wakeRef.current) {
       wakeRef.current.count = wakeIdx;
       wakeRef.current.instanceMatrix.needsUpdate = true;
-    }
-
-    for (let i = 0; i < MISSILE_POOL; i++) {
-      const g = missileRefs.current[i];
-      const m = navalFleet.missiles[i];
-      if (!g) continue;
-      g.visible = !!m;
-      if (!m) continue;
-      g.position.set(m.x, m.y, m.z);
-      g.rotation.set(0, m.yaw, 0);
     }
   });
 
@@ -1081,44 +1143,6 @@ export function NavalScene() {
         </group>
       ))}
 
-      {/* Six water + Mach 30 airborne hydrofoils */}
-      {navalFleet.hydrofoils.map((h, i) => (
-        <group
-          key={h.id}
-          ref={(el) => {
-            hydrofoilRefs.current[i] = el;
-          }}
-          position={[h.x, h.y, h.z]}
-          rotation-y={h.yaw}
-        >
-          <HydrofoilMesh
-            foil={h}
-            flameRef={(el) => {
-              foilFlameRefs.current[i] = el;
-            }}
-          />
-        </group>
-      ))}
-
-      {/* Pooled naval missiles */}
-      {Array.from({ length: MISSILE_POOL }, (_, i) => (
-        <group
-          key={i}
-          ref={(el) => {
-            missileRefs.current[i] = el;
-          }}
-          visible={false}
-        >
-          <mesh rotation-x={Math.PI / 2}>
-            <capsuleGeometry args={[0.32, 2.2, 4, 8]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.5} roughness={0.3} />
-          </mesh>
-          <mesh position={[0, 0, 1.8]} rotation-x={Math.PI / 2}>
-            <coneGeometry args={[0.45, 2.2, 8]} />
-            <meshBasicMaterial color="#fb923c" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
     </group>
   );
 }

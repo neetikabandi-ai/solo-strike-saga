@@ -59,7 +59,9 @@ export function Player() {
     const naval = currentMap === "naval";
     if (naval) {
       updateNavalFleet(phase === "menu" ? clock.elapsedTime : runtime.clock, runtime.sub, runtime.vessel);
-      runtime.missileCd -= dt;
+    }
+    runtime.missileCd -= dt;
+    if (naval || navalFleet.missiles.length > 0) {
       const ms = navalFleet.missiles;
       for (let i = ms.length - 1; i >= 0; i--) {
         const m = ms[i]!;
@@ -121,6 +123,15 @@ export function Player() {
         height.current = sb.y;
       } else if (t.hydrofoil !== undefined && navalFleet.hydrofoils[t.hydrofoil]) {
         const hf = navalFleet.hydrofoils[t.hydrofoil]!;
+        if (hf.pilotBotId !== null) {
+          const prevBot = runtime.bots[hf.pilotBotId];
+          if (prevBot && prevBot.vehicle?.kind === "hydrofoil" && prevBot.vehicle.id === hf.id) {
+            prevBot.vehicle = null;
+            prevBot.vehicleTime = 0;
+          }
+          hf.pilotBotId = null;
+        }
+        hf.pilotBotId = null;
         runtime.ridingTrain = -1;
         runtime.hydrofoil = t.hydrofoil;
         look.yaw = hf.yaw;
@@ -530,13 +541,13 @@ export function Player() {
           vy.current = 0;
           set({ phase: "dive", prompt: null });
         } else {
-          const spot = findFree(clampMap(hf.x + 5), clampMap(hf.z), 0.6);
+          const spot = findFree(clampMap(hf.x + 5), clampMap(hf.z), 0.6, gy);
           hf.y = 0.7;
           hf.pitch = 0;
           hf.roll = 0;
           hf.airborne = false;
-          pos.set(spot.x, 0, spot.z);
-          height.current = groundAt(spot.x, spot.z, 4);
+          pos.set(spot.x, gy, spot.z);
+          height.current = groundAt(spot.x, spot.z, gy + 4);
           set({ prompt: null });
         }
       }
@@ -842,13 +853,13 @@ export function Player() {
     }
 
     let nearHydrofoil = -1;
+    for (const hf of navalFleet.hydrofoils) {
+      if (hf.pilotBotId === null && Math.hypot(hf.x - pos.x, hf.z - pos.z) < 9 && Math.abs(hf.y - height.current) < 6) { nearHydrofoil = hf.id; break; }
+    }
     let nearSub = -1;
     let nearVessel = -1;
     let nearMoored = -1;
     if (naval) {
-      for (const hf of navalFleet.hydrofoils) {
-        if (Math.hypot(hf.x - pos.x, hf.z - pos.z) < 9 && Math.abs(hf.y - height.current) < 6) { nearHydrofoil = hf.id; break; }
-      }
       for (const sb of navalFleet.submarines) {
         if (Math.hypot(sb.x - pos.x, sb.z - pos.z) < 9 && height.current < 6) { nearSub = sb.id; break; }
       }

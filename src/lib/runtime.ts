@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { resetNavalFleet } from "./naval";
+import { navalFleet, resetNavalFleet } from "./naval";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
-import { assignStartingCarDrivers, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
+import { assignStartingCarDrivers, assignStartingHydrofoilPilots, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
 export { TRAIN_Y };
@@ -26,7 +26,7 @@ export type Bot = {
   target: number;
   landed: boolean;
   landAt: number;
-  vehicle: null | { kind: "car" | "aircraft"; id: number };
+  vehicle: null | { kind: "car" | "aircraft" | "hydrofoil"; id: number };
   vehicleTime: number;
   healCooldown: number;
   medkits: number;
@@ -121,11 +121,25 @@ export function initRun() {
   runtime.hydrofoil = -1;
   runtime.missileCd = 0;
   runtime.transit = currentMap === "naval" ? [] : makeTransit();
-  resetNavalFleet();
+  resetNavalFleet(currentMap);
+  if (currentMap === "city") {
+    for (const hf of navalFleet.hydrofoils) {
+      const spot = findFree(hf.homeX, hf.homeZ, 3, 0);
+      hf.homeX = spot.x;
+      hf.homeZ = spot.z;
+      hf.x = spot.x;
+      hf.z = spot.z;
+    }
+  }
   runtime.bombs = [];
   runtime.blasts = [];
 
   const startingHelicopters = assignStartingHelicopters(runtime.aircraft);
+  const startingHydrofoils = assignStartingHydrofoilPilots(
+    navalFleet.hydrofoils,
+    11,
+    currentMap === "naval" ? 2 : 1,
+  );
   runtime.bots = Array.from({ length: TOTAL_BOTS }, (_, i) => {
     const jump = b.dur * (0.08 + Math.random() * 0.85);
     busPos(jump / b.dur, TMP);
@@ -156,9 +170,13 @@ export function initRun() {
     const startingCar = startingCarId === undefined
       ? undefined
       : runtime.vehicles.find((vehicle) => vehicle.id === startingCarId);
-    const spawnX = startingAircraft?.x ?? startingCar?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? (startingCar ? 0 : currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0);
-    const spawnZ = startingAircraft?.z ?? startingCar?.z ?? spot.z;
+    const startingHydrofoilId = startingHydrofoils.find((assignment) => assignment.botId === i)?.hydrofoilId;
+    const startingHydrofoil = startingHydrofoilId === undefined
+      ? undefined
+      : navalFleet.hydrofoils.find((hydrofoil) => hydrofoil.id === startingHydrofoilId);
+    const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? spot.x;
+    const spawnY = startingAircraft?.y ?? (startingCar ? 0 : startingHydrofoil?.y ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0));
+    const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? spot.z;
     const name = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     return {
       id: i,
@@ -177,14 +195,16 @@ export function initRun() {
       moving: false,
       aware: false,
       target: -1,
-      landed: !!startingAircraft || !!startingCar,
-      landAt: startingAircraft || startingCar ? 0 : jump + 14 + Math.random() * 6,
+      landed: !!startingAircraft || !!startingCar || !!startingHydrofoil,
+      landAt: startingAircraft || startingCar || startingHydrofoil ? 0 : jump + 14 + Math.random() * 6,
       vehicle: startingAircraft
         ? { kind: "aircraft", id: startingAircraft.id }
         : startingCar
           ? { kind: "car", id: startingCar.id }
-          : null,
-      vehicleTime: startingAircraft || startingCar ? 12 + Math.random() * 16 : 0,
+          : startingHydrofoil
+            ? { kind: "hydrofoil", id: startingHydrofoil.id }
+            : null,
+      vehicleTime: startingAircraft || startingCar || startingHydrofoil ? 14 + Math.random() * 14 : 0,
       healCooldown: Math.random() * 3,
       medkits: 1,
       shieldPotions: 2,
