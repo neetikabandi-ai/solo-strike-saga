@@ -9,10 +9,10 @@ export type BotConsumable = "med" | "shield";
 
 export const BOT_MAX_HEALTH = 250;
 export const BOT_MAX_SHIELD = 100;
-export const BOT_STARTING_CAR_COUNT = 8;
-export const BOT_CAR_BOARD_RANGE = 18;
-export const BOT_AIRCRAFT_BOARD_RANGE = 55;
-export const BOT_HYDROFOIL_BOARD_RANGE = 35;
+export const BOT_STARTING_CAR_COUNT = 28;
+export const BOT_CAR_BOARD_RANGE = 38;
+export const BOT_AIRCRAFT_BOARD_RANGE = 85;
+export const BOT_HYDROFOIL_BOARD_RANGE = 65;
 
 export function assignStartingCarDrivers<T extends { id: number; botDriver: number | null }>(
   vehicles: T[],

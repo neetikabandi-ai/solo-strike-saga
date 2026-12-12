@@ -40,7 +40,7 @@ function Car({ id }: { id: number }) {
   useFrame(() => {
     const v = runtime.vehicles[id];
     if (!g.current || !v) return;
-    g.current.position.set(v.x, 0, v.z);
+    g.current.position.set(v.x, v.y, v.z);
     g.current.rotation.y = v.yaw;
   });
   const wheels: [number, number][] = [[-1, -1.3], [1, -1.3], [-1, 1.3], [1, 1.3]];

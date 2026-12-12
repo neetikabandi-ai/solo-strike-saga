@@ -35,11 +35,12 @@ export type Transit = {
 export type Bomb = { x: number; y: number; z: number; vx: number; vy: number; vz: number };
 export type Blast = { x: number; y: number; z: number; life: number };
 
-export const JET_COUNT = 5;
-export const HELI_COUNT = 10;
-export const STARTING_HELICOPTER_BOTS = 3;
-export const BUS_COUNT = 20;
-export const TAXI_COUNT = 15;
+export const JET_COUNT = 8;
+export const HELI_COUNT = 16;
+export const STARTING_HELICOPTER_BOTS = 8;
+export const STARTING_JET_BOTS = 3;
+export const BUS_COUNT = 28;
+export const TAXI_COUNT = 24;
 export const SPEED_OF_SOUND = 343;
 export const JET_CRUISE_SPEED = 75;
 export const JET_AFTERBURNER_SPEED = 420;
@@ -62,6 +63,9 @@ const JET_SPOTS = [
   [600, -500],
   [640, -500],
   [680, -500],
+  [490, -500],
+  [715, -500],
+  [600, -430],
 ] as const;
 
 const NAVAL_JET_SPOTS = [
@@ -70,6 +74,9 @@ const NAVAL_JET_SPOTS = [
   [-150, -15],
   [-120, -15],
   [-90, -15],
+  [-195, 16],
+  [-145, 16],
+  [-95, 16],
 ] as const;
 
 export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
@@ -94,6 +101,19 @@ export function assignStartingHelicopters(aircraft: Aircraft[], botCount = START
     .slice(0, Math.max(0, botCount))
     .map((a, botId) => {
       a.pilotBotId = botId;
+      return { botId, aircraftId: a.id };
+    });
+}
+
+export function assignStartingJets(aircraft: Aircraft[], firstBotId: number, botCount = STARTING_JET_BOTS) {
+  return aircraft
+    .filter((a) => a.kind === "jet" && a.pilotBotId === null)
+    .slice(0, Math.max(0, botCount))
+    .map((a, idx) => {
+      const botId = firstBotId + idx;
+      a.pilotBotId = botId;
+      a.speed = 42;
+      a.y = Math.max(a.y, 18);
       return { botId, aircraftId: a.id };
     });
 }

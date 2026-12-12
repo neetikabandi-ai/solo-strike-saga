@@ -638,15 +638,26 @@ function buildArchipelago() {
     { x: rigX - 25, z: rigZ + 15, y: 32 }, { x: rigX + 25, z: rigZ + 15, y: 32 },
     { x: -610, z: -95, y: 12 }, { x: 585, z: 150, y: 12 }, { x: -165, z: 470, y: 12 },
     { x: -555, z: 505, y: 12 }, { x: 340, z: -650, y: 12 }, { x: 515, z: 595, y: 12 },
+    { x: -145, z: -405, y: 12 }, { x: -540, z: -480, y: 12 }, { x: -730, z: -680, y: 12 },
+    { x: 740, z: -720, y: 12 }, { x: -740, z: 680, y: 12 }, { x: 750, z: 730, y: 12 },
   ];
   const pads = pois.slice(1).map((poi, i) => ({ x: poi.x + (i % 2 === 0 ? 23 : -23), z: poi.z + 20 }));
-  const vehicleSpots = [
+  const vehicleSpots: { x: number; z: number; yaw: number }[] = [
     { x: -205, z: -18, yaw: 0 }, { x: -170, z: 19, yaw: 1 }, { x: -105, z: -17, yaw: 0 },
     { x: -72, z: 18, yaw: 2 }, { x: -620, z: -80, yaw: 0 }, { x: -600, z: -115, yaw: 1 },
     { x: 570, z: 135, yaw: 0 }, { x: 595, z: 165, yaw: 1 }, { x: -180, z: 450, yaw: 2 },
     { x: -145, z: 490, yaw: 0 }, { x: -570, z: 490, yaw: 2 }, { x: 520, z: 575, yaw: 1 },
     { x: 190, z: 245, yaw: 0 }, { x: 260, z: 465, yaw: 1.5 },
   ];
+  for (let gx = -760; gx <= 760 && vehicleSpots.length < 50; gx += 190) {
+    for (let gz = -760; gz <= 760 && vehicleSpots.length < 50; gz += 190) {
+      if (overlapsChannel(gx, gz, 18, 18)) continue;
+      const h = terrainHeightAt(terrain, gx, gz);
+      if (h < 2.75 || h > 4.2) continue;
+      if (vehicleSpots.some((v) => Math.hypot(v.x - gx, v.z - gz) < 40)) continue;
+      vehicleSpots.push({ x: gx, z: gz, yaw: rnd() * Math.PI * 2 });
+    }
+  }
   const lamps = islands.filter((i) => !i.beach).map(({ x, z }) => ({ x, z }));
   const neon = [] as { x: number; y: number; z: number; w: number; h: number; d: number; color: string }[];
 
@@ -730,6 +741,10 @@ const HYDROFOIL_SPOTS: [number, number, number][] = [
   [375, -310, 1.2],
   [-535, -10, 0],
   [-75, 395, 2.2],
+  [190, 80, -1.2],
+  [540, -10, 2.5],
+  [-615, 220, 0.3],
+  [90, -520, 1.7],
 ];
 
 const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [

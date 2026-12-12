@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
-import { assignStartingHelicopters, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
+import { assignStartingHelicopters, assignStartingJets, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
@@ -34,7 +34,7 @@ export type Bot = {
 };
 
 export type Tracer = { id: number; from: THREE.Vector3; to: THREE.Vector3; life: number; hostile: boolean };
-export type Vehicle = { id: number; x: number; z: number; yaw: number; speed: number; botDriver: number | null };
+export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
 
 const A = ["Jonesy", "Peely", "Fishstick", "Midas", "Raven", "Drift", "Ramirez", "Banshee", "Lynx", "Meowscles", "Brutus", "Skye", "Ruckus", "Aura", "Crystal", "Calamity"];
@@ -108,8 +108,15 @@ export function initRun() {
   runtime.altitude = BUS_ALT;
   runtime.chests = CHEST_SPOTS.map((c, i) => ({ id: i, x: c.x, z: c.z, y: c.y, rot: c.rot, opened: false }));
   runtime.chestVersion++;
-  runtime.vehicles = VEHICLE_SPOTS.map((v, i) => ({ id: i, x: v.x, z: v.z, yaw: v.yaw, speed: 0, botDriver: null }));
-  const startingCarDrivers = assignStartingCarDrivers(runtime.vehicles, 3);
+  runtime.vehicles = VEHICLE_SPOTS.map((v, i) => ({
+    id: i,
+    x: v.x,
+    y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : 0,
+    z: v.z,
+    yaw: v.yaw,
+    speed: 0,
+    botDriver: null,
+  }));
   runtime.driving = -1;
   runtime.ridingTrain = -1;
   runtime.aircraft = makeAircraft(currentMap);
@@ -135,11 +142,16 @@ export function initRun() {
   runtime.blasts = [];
 
   const startingHelicopters = assignStartingHelicopters(runtime.aircraft);
+  const jetStartBot = startingHelicopters.length;
+  const startingJets = assignStartingJets(runtime.aircraft, jetStartBot);
+  const foilStartBot = jetStartBot + startingJets.length;
   const startingHydrofoils = assignStartingHydrofoilPilots(
     navalFleet.hydrofoils,
-    11,
-    currentMap === "naval" ? 2 : 1,
+    foilStartBot,
+    currentMap === "naval" ? 4 : 1,
   );
+  const carStartBot = foilStartBot + startingHydrofoils.length;
+  const startingCarDrivers = assignStartingCarDrivers(runtime.vehicles, carStartBot);
   runtime.bots = Array.from({ length: TOTAL_BOTS }, (_, i) => {
     const jump = b.dur * (0.08 + Math.random() * 0.85);
     busPos(jump / b.dur, TMP);
@@ -162,7 +174,9 @@ export function initRun() {
     const cz = clampMap(tz);
     const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : 0;
     const spot = findFree(cx, cz, 0.8, floorHint);
-    const startingAircraftId = startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId;
+    const startingAircraftId =
+      startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId ??
+      startingJets.find((assignment) => assignment.botId === i)?.aircraftId;
     const startingAircraft = startingAircraftId === undefined
       ? undefined
       : runtime.aircraft.find((aircraft) => aircraft.id === startingAircraftId);
@@ -175,7 +189,7 @@ export function initRun() {
       ? undefined
       : navalFleet.hydrofoils.find((hydrofoil) => hydrofoil.id === startingHydrofoilId);
     const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? (startingCar ? 0 : startingHydrofoil?.y ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0));
+    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0);
     const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? spot.z;
     const name = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     return {
@@ -204,7 +218,7 @@ export function initRun() {
           : startingHydrofoil
             ? { kind: "hydrofoil", id: startingHydrofoil.id }
             : null,
-      vehicleTime: startingAircraft || startingCar || startingHydrofoil ? 14 + Math.random() * 14 : 0,
+      vehicleTime: startingAircraft || startingCar || startingHydrofoil ? 18 + Math.random() * 22 : 0,
       healCooldown: Math.random() * 3,
       medkits: 1,
       shieldPotions: 2,

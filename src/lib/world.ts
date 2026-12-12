@@ -787,10 +787,20 @@ export const PADS: { x: number; z: number }[] = POIS.flatMap((p, i) =>
   }),
 );
 
-/** Vehicle parking spots: one per named location plus a few in the wild. */
+const EXTRA_CITY_VEHICLE_SEEDS: [number, number][] = [
+  [-300, 300], [300, -300], [0, -500], [500, 200], [-500, -150],
+  [-48, -96], [48, -96], [-48, 96], [48, 96], [-144, -144], [144, -144],
+  [-144, 144], [144, 144], [-240, -192], [240, -192], [-240, 192], [240, 192],
+  [-336, -96], [336, -96], [-336, 96], [336, 96], [-432, -192], [432, -192],
+  [-432, 192], [432, 192], [-192, -336], [192, -336], [-192, 336], [192, 336],
+  [-384, -384], [384, -384], [-384, 384], [384, 384], [0, -288], [0, 288],
+  [-288, 0], [288, 0], [560, -360], [-576, 288], [576, 624], [-576, -288],
+];
+
+/** Vehicle parking spots across districts, avenues, and intersections. */
 export const VEHICLE_SPOTS: { x: number; z: number; yaw: number }[] = [
   ...POIS.map((p, i) => ({ ...findFree(clampMap(p.x - 35), clampMap(p.z + 30 + i), 2.2), yaw: i })),
-  ...[[-300, 300], [300, -300], [0, -500], [500, 200], [-500, -150]].map(([x, z], i) => ({ ...findFree(x!, z!, 2.2), yaw: i * 2 })),
+  ...EXTRA_CITY_VEHICLE_SEEDS.map(([x, z], i) => ({ ...findFree(x, z, 2.2), yaw: (i * 1.1) % (Math.PI * 2) })),
 ];
 
 const CITY_DATA = {

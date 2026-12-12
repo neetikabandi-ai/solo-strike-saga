@@ -656,26 +656,30 @@ export function Player() {
       v.yaw -= strafe * 1.9 * steer * dt;
       const nx = clampMap(v.x - Math.sin(v.yaw) * v.speed * dt);
       const nz = clampMap(v.z - Math.cos(v.yaw) * v.speed * dt);
-      if (collides(nx, nz, 1.6)) v.speed *= -0.3;
+      const nextGround = naval ? groundAt(nx, nz, v.y + 4) : 0;
+      if (collides(nx, nz, 1.6, v.y) || (naval && nextGround < 0.7)) v.speed *= -0.3;
       else {
         v.x = nx;
         v.z = nz;
+        v.y = nextGround;
       }
-      pos.set(v.x, 0, v.z);
-      height.current = 0;
+      pos.set(v.x, v.y, v.z);
+      height.current = v.y;
+      runtime.altitude = v.y;
       runtime.view.ads = false;
       const cy = v.yaw + (look.yaw - v.yaw) * 0;
       look.yaw += (v.yaw - look.yaw) * (1 - Math.exp(-3 * dt));
-      cam.position.set(v.x + Math.sin(look.yaw) * 9, 4.2, v.z + Math.cos(look.yaw) * 9);
-      cam.lookAt(v.x - Math.sin(cy) * 4, 1.4, v.z - Math.cos(cy) * 4);
+      cam.position.set(v.x + Math.sin(look.yaw) * 9, v.y + 4.2, v.z + Math.cos(look.yaw) * 9);
+      cam.lookAt(v.x - Math.sin(cy) * 4, v.y + 1.4, v.z - Math.cos(cy) * 4);
       setFov(80 + Math.abs(v.speed) * 0.3);
       const pr = "Press E to exit vehicle";
       if (store.prompt !== pr) set({ prompt: pr });
       if (pressed.has("KeyE")) {
         v.speed = 0;
         runtime.driving = -1;
-        const spot = findFree(v.x + Math.cos(v.yaw) * 2.5, v.z - Math.sin(v.yaw) * 2.5, 0.6);
-        pos.set(spot.x, 0, spot.z);
+        const spot = findFree(v.x + Math.cos(v.yaw) * 2.5, v.z - Math.sin(v.yaw) * 2.5, 0.6, v.y);
+        pos.set(spot.x, v.y, spot.z);
+        height.current = v.y;
         set({ prompt: null });
       }
       pressed.clear();
@@ -835,7 +839,7 @@ export function Player() {
     }
 
     let nearCar = -1;
-    for (const v of runtime.vehicles) if (v.botDriver === null && Math.hypot(v.x - pos.x, v.z - pos.z) < 3.5) nearCar = v.id;
+    for (const v of runtime.vehicles) if (v.botDriver === null && Math.hypot(v.x - pos.x, v.z - pos.z) < 3.5 && Math.abs(v.y - height.current) < 5) nearCar = v.id;
 
     let nearAir = -1;
     for (const a of runtime.aircraft) if (a.pilotBotId === null && Math.hypot(a.x - pos.x, a.z - pos.z) < (a.kind === "jet" ? 7 : 6) && Math.abs(a.y - height.current) < 3.5) nearAir = a.id;

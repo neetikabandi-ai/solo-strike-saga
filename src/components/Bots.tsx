@@ -187,14 +187,47 @@ export function Bots() {
           const r = mapHalf() * (0.25 + Math.random() * 0.65);
           bot.dest.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
           bot.repath = 2.2 + Math.random() * 2.2;
-        } else {
+        } else if (bot.vehicle) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 12 + Math.random() * 25;
+          const r = 55 + Math.random() * 140;
           bot.dest.set(
-            THREE.MathUtils.clamp(bot.pos.x + Math.cos(ang) * r, -mapHalf() + 5, mapHalf() - 5),
+            THREE.MathUtils.clamp(bot.pos.x + Math.cos(ang) * r, -mapHalf() + 12, mapHalf() - 12),
             0,
-            THREE.MathUtils.clamp(bot.pos.z + Math.sin(ang) * r, -mapHalf() + 5, mapHalf() - 5)
+            THREE.MathUtils.clamp(bot.pos.z + Math.sin(ang) * r, -mapHalf() + 12, mapHalf() - 12)
           );
+          bot.repath = 2.0 + Math.random() * 2.0;
+        } else {
+          let seekX = NaN;
+          let seekZ = NaN;
+          if (bot.landed && Math.random() < 0.65) {
+            let bestDist = 150;
+            for (const v of runtime.vehicles) {
+              if (v.botDriver !== null || runtime.driving === v.id || Math.abs(v.y - bot.pos.y) > 5) continue;
+              const d = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
+              if (d < bestDist) { bestDist = d; seekX = v.x; seekZ = v.z; }
+            }
+            for (const hf of navalFleet.hydrofoils) {
+              if (hf.pilotBotId !== null || runtime.hydrofoil === hf.id || Math.abs(hf.y - bot.pos.y) > 6) continue;
+              const d = Math.hypot(hf.x - bot.pos.x, hf.z - bot.pos.z);
+              if (d < bestDist) { bestDist = d; seekX = hf.x; seekZ = hf.z; }
+            }
+            for (const ac of runtime.aircraft) {
+              if (ac.pilotBotId !== null || runtime.piloting === ac.id || Math.abs(ac.y - bot.pos.y) > 5) continue;
+              const d = Math.hypot(ac.x - bot.pos.x, ac.z - bot.pos.z);
+              if (d < bestDist) { bestDist = d; seekX = ac.x; seekZ = ac.z; }
+            }
+          }
+          if (!Number.isNaN(seekX)) {
+            bot.dest.set(seekX, 0, seekZ);
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const r = 12 + Math.random() * 25;
+            bot.dest.set(
+              THREE.MathUtils.clamp(bot.pos.x + Math.cos(ang) * r, -mapHalf() + 5, mapHalf() - 5),
+              0,
+              THREE.MathUtils.clamp(bot.pos.z + Math.sin(ang) * r, -mapHalf() + 5, mapHalf() - 5)
+            );
+          }
         }
       }
 
@@ -361,26 +394,28 @@ export function Bots() {
           bot.vehicleTime -= dt;
           const dx = bot.dest.x - vehicle.x;
           const dz = bot.dest.z - vehicle.z;
-          const distance = Math.hypot(dx, dz);
           const targetYaw = Math.atan2(-dx, -dz);
-          vehicle.yaw = turnToward(vehicle.yaw, targetYaw, 1.4, dt);
-          vehicle.speed += (16 - vehicle.speed) * (1 - Math.exp(-1.4 * dt));
+          vehicle.yaw = turnToward(vehicle.yaw, targetYaw, 1.6, dt);
+          vehicle.speed += (22 - vehicle.speed) * (1 - Math.exp(-1.6 * dt));
           const nx = clampMap(vehicle.x - Math.sin(vehicle.yaw) * vehicle.speed * dt);
           const nz = clampMap(vehicle.z - Math.cos(vehicle.yaw) * vehicle.speed * dt);
-          if (!collides(nx, nz, 1.5, 0)) {
+          const nextGround = currentMap === "naval" ? groundAt(nx, nz, vehicle.y + 4) : 0;
+          const waterBlocked = currentMap === "naval" && nextGround < 0.7;
+          if (!waterBlocked && !collides(nx, nz, 1.5, vehicle.y)) {
             vehicle.x = nx;
             vehicle.z = nz;
+            vehicle.y = nextGround;
           } else {
-            vehicle.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.8;
-            vehicle.speed *= 0.55;
+            vehicle.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.9;
+            vehicle.speed *= 0.5;
           }
-          bot.pos.set(vehicle.x, 0, vehicle.z);
+          bot.pos.set(vehicle.x, vehicle.y, vehicle.z);
           bot.yaw = vehicle.yaw;
           if (bot.vehicleTime <= 0) {
-            const spot = findFree(vehicle.x + Math.cos(vehicle.yaw) * 3, vehicle.z - Math.sin(vehicle.yaw) * 3, 0.8);
+            const spot = findFree(vehicle.x + Math.cos(vehicle.yaw) * 3, vehicle.z - Math.sin(vehicle.yaw) * 3, 0.8, vehicle.y);
             releaseBotVehicle(bot);
             vehicle.speed = 0;
-            bot.pos.set(spot.x, 0, spot.z);
+            bot.pos.set(spot.x, vehicle.y, spot.z);
             bot.repath = 0;
           }
         }
@@ -405,7 +440,7 @@ export function Bots() {
         let boardedHydrofoil = -1;
         let nearestDistance = Infinity;
         for (const aircraft of runtime.aircraft) {
-          if (aircraft.pilotBotId !== null || runtime.piloting === aircraft.id) continue;
+          if (aircraft.pilotBotId !== null || runtime.piloting === aircraft.id || Math.abs(aircraft.y - bot.pos.y) > 6) continue;
           const d = Math.hypot(aircraft.x - bot.pos.x, aircraft.z - bot.pos.z);
           const range = aircraft.kind === "jet" ? BOT_CAR_BOARD_RANGE : BOT_AIRCRAFT_BOARD_RANGE;
           if (canBotBoardVehicle(d, false, range) && d < nearestDistance) {
@@ -416,7 +451,7 @@ export function Bots() {
           }
         }
         for (const vehicle of runtime.vehicles) {
-          if (vehicle.botDriver !== null || runtime.driving === vehicle.id) continue;
+          if (vehicle.botDriver !== null || runtime.driving === vehicle.id || Math.abs(vehicle.y - bot.pos.y) > 5) continue;
           const d = Math.hypot(vehicle.x - bot.pos.x, vehicle.z - bot.pos.z);
           if (canBotBoardVehicle(d, false, BOT_CAR_BOARD_RANGE) && d < nearestDistance) {
             nearestDistance = d;
@@ -439,7 +474,7 @@ export function Bots() {
           const hydrofoil = navalFleet.hydrofoils[boardedHydrofoil];
           if (hydrofoil) {
             bot.vehicle = { kind: "hydrofoil", id: hydrofoil.id };
-            bot.vehicleTime = 14 + Math.random() * 14;
+            bot.vehicleTime = 18 + Math.random() * 20;
             hydrofoil.pilotBotId = bot.id;
             hydrofoil.speed = Math.max(hydrofoil.speed, 25);
             bot.pos.set(hydrofoil.x, hydrofoil.y, hydrofoil.z);
@@ -459,9 +494,9 @@ export function Bots() {
           const vehicle = runtime.vehicles[boardedCar];
           if (vehicle) {
             bot.vehicle = { kind: "car", id: vehicle.id };
-            bot.vehicleTime = 12 + Math.random() * 18;
+            bot.vehicleTime = 18 + Math.random() * 22;
             vehicle.botDriver = bot.id;
-            bot.pos.set(vehicle.x, 0, vehicle.z);
+            bot.pos.set(vehicle.x, vehicle.y, vehicle.z);
             bot.yaw = vehicle.yaw;
           }
         }

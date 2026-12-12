@@ -3,7 +3,7 @@ import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type Ma
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { useGameStore } from "../store/useGameStore";
+import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   useGameStore.getState().setMap(id);
@@ -309,7 +309,7 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="max-w-md rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
-          <p className="mt-2 text-muted-foreground">Solo vs 99 bots. Stay in the zone. Be the last one standing.</p>
+          <p className="mt-2 text-muted-foreground">Solo vs {TOTAL_BOTS} bots. Stay in the zone. Be the last one standing.</p>
 
           <div className="mt-5 grid grid-cols-2 gap-2">
             <button
