@@ -15,6 +15,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 export function Ground() {
   const mapId = useGameStore((s) => s.mapId);
+  const oceanRef = useRef<THREE.MeshStandardMaterial>(null);
   const tex = useMemo(() => {
     const t = makeGroundTexture();
     t.repeat.set(160, 160);
@@ -22,12 +23,20 @@ export function Ground() {
   }, []);
   useEffect(() => () => tex.dispose(), [tex]);
 
+  useFrame(({ clock }) => {
+    if (mapId !== "naval" || !oceanRef.current) return;
+    const wave = Math.sin(clock.elapsedTime * 0.65) * 0.025;
+    oceanRef.current.color.setHSL(0.56, 0.72, 0.24 + wave);
+  });
+
   if (mapId === "naval") {
     return (
-      <mesh rotation-x={-Math.PI / 2} position-y={-0.3} receiveShadow>
-        <planeGeometry args={[6000, 6000]} />
-        <meshStandardMaterial color="#0b2447" roughness={0.18} metalness={0.55} />
-      </mesh>
+      <group>
+        <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow>
+          <planeGeometry args={[6000, 6000]} />
+          <meshStandardMaterial ref={oceanRef} color="#0c4a6e" roughness={0.18} metalness={0.55} />
+        </mesh>
+      </group>
     );
   }
 
@@ -51,9 +60,9 @@ export function Structures() {
   const concrete = useMemo(() => makeConcreteTexture(), []);
   const windows = useMemo(() => makeWindowTexture(), []);
   useEffect(() => () => { concrete.dispose(); windows.dispose(); }, [concrete, windows]);
-  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower"), [mapId]);
-  const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
-  const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
+  const solids = useMemo(() => OBSTACLES.filter((b) => b.kind !== "rock" && b.kind !== "tower"), []);
+  const towers = useMemo(() => OBSTACLES.filter((b) => b.kind === "tower"), []);
+  const rocks = useMemo(() => OBSTACLES.filter((b) => b.kind === "rock"), []);
   const solidRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
@@ -73,8 +82,14 @@ export function Structures() {
       towerRef.current?.setColorAt(i, C.set(b.color).offsetHSL(0, 0, 0.1));
     });
     rocks.forEach((b, i) => {
-      M.compose(P.set(b.x, b.h * 0.35, b.z), Q.setFromAxisAngle(UP, i), S.set(b.w * 0.6, b.h * 0.7, b.d * 0.6));
-      rockRef.current?.setMatrixAt(i, M);
+      if (mapId === "naval") {
+        M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
+        rockRef.current?.setMatrixAt(i, M);
+        rockRef.current?.setColorAt(i, C.set(b.color));
+      } else {
+        M.compose(P.set(b.x, b.h * 0.35, b.z), Q.setFromAxisAngle(UP, i), S.set(b.w * 0.6, b.h * 0.7, b.d * 0.6));
+        rockRef.current?.setMatrixAt(i, M);
+      }
     });
     NEON.forEach((n, i) => {
       M.compose(P.set(n.x, n.y, n.z), Q.identity(), S.set(n.w, n.h, n.d));
@@ -82,9 +97,10 @@ export function Structures() {
       neonRef.current?.setColorAt(i, C.set(n.color).multiplyScalar(2.2));
     });
     LAMPS.forEach((l, i) => {
-      M.compose(P.set(l.x, 3.5, l.z), Q.identity(), S.set(1, 1, 1));
+      const baseY = mapId === "naval" ? 3 : 0;
+      M.compose(P.set(l.x, baseY + 3.5, l.z), Q.identity(), S.set(1, 1, 1));
       lampRef.current?.setMatrixAt(i, M);
-      M.compose(P.set(l.x, 7.1, l.z), Q.identity(), S.set(1, 1, 1));
+      M.compose(P.set(l.x, baseY + 7.1, l.z), Q.identity(), S.set(1, 1, 1));
       bulbRef.current?.setMatrixAt(i, M);
     });
     for (const r of [solidRef, towerRef, rockRef, neonRef, lampRef, bulbRef]) {
@@ -93,7 +109,7 @@ export function Structures() {
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [mapId, solids, towers, rocks]);
+  }, [solids, towers, rocks, mapId]);
 
   return (
     <group>
@@ -103,25 +119,38 @@ export function Structures() {
       </instancedMesh>
       <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow receiveShadow>
         <boxGeometry />
-        <meshStandardMaterial map={windows} emissiveMap={windows} emissive="#ffd9a0" emissiveIntensity={0.9} roughness={0.4} metalness={0.4} />
+        <meshStandardMaterial
+          map={windows}
+          emissiveMap={windows}
+          emissive={mapId === "naval" ? "#b7d5e8" : "#ffd9a0"}
+          emissiveIntensity={mapId === "naval" ? 0.2 : 0.9}
+          roughness={0.4}
+          metalness={0.4}
+        />
       </instancedMesh>
-      <instancedMesh ref={neonRef} args={[undefined, undefined, NEON.length]}>
-        <boxGeometry />
-        <meshBasicMaterial toneMapped={false} />
-      </instancedMesh>
-      <instancedMesh ref={lampRef} args={[undefined, undefined, LAMPS.length]}>
-        <cylinderGeometry args={[0.08, 0.12, 7, 6]} />
-        <meshStandardMaterial color="#222733" />
-      </instancedMesh>
-      <instancedMesh ref={bulbRef} args={[undefined, undefined, LAMPS.length]}>
-        <sphereGeometry args={[0.3, 8, 8]} />
-        <meshBasicMaterial color={[3, 2.4, 1.6]} toneMapped={false} />
-      </instancedMesh>
+      {NEON.length > 0 && (
+        <instancedMesh ref={neonRef} args={[undefined, undefined, NEON.length]}>
+          <boxGeometry />
+          <meshBasicMaterial toneMapped={false} />
+        </instancedMesh>
+      )}
+      {LAMPS.length > 0 && (
+        <>
+          <instancedMesh ref={lampRef} args={[undefined, undefined, LAMPS.length]}>
+            <cylinderGeometry args={[0.08, 0.12, 7, 6]} />
+            <meshStandardMaterial color="#222733" />
+          </instancedMesh>
+          <instancedMesh ref={bulbRef} args={[undefined, undefined, LAMPS.length]}>
+            <sphereGeometry args={[0.3, 8, 8]} />
+            <meshBasicMaterial color={[3, 2.4, 1.6]} toneMapped={false} />
+          </instancedMesh>
+        </>
+      )}
       <instancedMesh ref={rockRef} args={[undefined, undefined, rocks.length]} castShadow receiveShadow>
-        <dodecahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#565b66" roughness={1} flatShading />
+        {mapId === "naval" ? <boxGeometry /> : <dodecahedronGeometry args={[1, 0]} />}
+        <meshStandardMaterial color={mapId === "naval" ? "#ffffff" : "#565b66"} roughness={0.92} flatShading={mapId !== "naval"} />
       </instancedMesh>
-      <Trees />
+      {mapId === "city" && <Trees />}
       <Chests />
     </group>
   );

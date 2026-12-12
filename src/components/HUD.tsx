@@ -30,27 +30,24 @@ function Minimap() {
         const naval = st.mapId === "naval";
         const half = naval ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
         const m = (v: number) => ((v + half) / (half * 2)) * S;
-        const sc = S / (half * 2);
-        ctx.fillStyle = naval ? "#0a1d38" : "#141827";
+        ctx.fillStyle = naval ? "#0b2540" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (naval) {
-          ctx.fillStyle = "#4b6463";
-          for (const isl of ARCHIPELAGO_WORLD.islands) {
-            ctx.fillRect(m(isl.x - isl.w / 2), m(isl.z - isl.d / 2), isl.w * sc, isl.d * sc);
+          ctx.fillStyle = "#3f5f63";
+          for (const island of ARCHIPELAGO_WORLD.islands) {
+            ctx.fillRect(
+              m(island.x - island.w / 2),
+              m(island.z - island.d / 2),
+              (island.w / (half * 2)) * S,
+              (island.d / (half * 2)) * S,
+            );
           }
-          // Fleet Carrier
-          ctx.fillStyle = "#94a3b8";
-          ctx.fillRect(m(-145 - 95), m(-28), 190 * sc, 56 * sc);
-          // Moving vessels
+          ctx.fillStyle = "#64748b";
+          ctx.fillRect(m(-240), m(-28), (190 / (half * 2)) * S, (56 / (half * 2)) * S);
           for (const v of navalFleet.vessels) {
-            ctx.save();
-            ctx.translate(m(v.x), m(v.z));
-            ctx.rotate(-v.yaw);
-            ctx.fillStyle = v.kind === "liner" ? "#f8fafc" : "#38bdf8";
-            ctx.fillRect(-(v.deckW * sc) / 2, -(v.deckL * sc) / 2, Math.max(3, v.deckW * sc), Math.max(5, v.deckL * sc));
-            ctx.restore();
+            ctx.fillStyle = v.kind === "liner" ? "#38bdf8" : "#cbd5e1";
+            ctx.fillRect(m(v.x) - 2.5, m(v.z) - 2.5, 5, 5);
           }
-          // Submarines
           ctx.fillStyle = "#22d3ee";
           for (const sb of navalFleet.submarines) {
             ctx.beginPath();
@@ -61,14 +58,16 @@ function Minimap() {
         ctx.strokeStyle = "#7dd3fc";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(m(st.zoneX), m(st.zoneZ), st.zoneRadius * sc, 0, Math.PI * 2);
+        ctx.arc(m(st.zoneX), m(st.zoneZ), (st.zoneRadius / (half * 2)) * S, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = "#facc15";
         for (const pd of PADS) ctx.fillRect(m(pd.x) - 1.5, m(pd.z) - 1.5, 3, 3);
         ctx.fillStyle = "#f97316";
         for (const v of runtime.vehicles) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
-        for (const v of runtime.transit) { ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047"; ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3); }
-        ctx.fillStyle = "#f43f5e";
+        for (const v of runtime.transit) {
+          ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
+          ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
+        }
         for (const a of runtime.aircraft) {
           ctx.fillStyle = a.kind === "heli" ? "#34d399" : "#f43f5e";
           if (a.kind === "heli") {
@@ -111,7 +110,7 @@ const STRUCTURES = [
 ];
 
 function TeleportMenu({ onClose }: { onClose: () => void }) {
-  const mapId = useGameStore((s) => s.mapId);
+  const naval = useGameStore((s) => s.mapId === "naval");
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
     runtime.teleport = ride ? { x, z, train, ride } : { x, z, train };
     onClose();
@@ -146,41 +145,35 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-background/70">
       <div className="max-h-[90vh] w-[min(720px,94vw)] overflow-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-xl">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-2xl font-black tracking-widest">TELEPORT</h2>
+          <h2 className="text-2xl font-black tracking-widest">TELEPORT · {naval ? "ARCHIPELAGO" : "NEON CITY"}</h2>
           <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
         </div>
 
-        {mapId === "naval" ? (
+        {naval ? (
           <>
-            <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Live Naval Fleet</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {navalFleet.vessels.map((vessel) => (
+              {navalFleet.vessels.map((v, i) => (
                 <button
-                  key={vessel.id}
-                  onClick={() => goVessel(vessel.id)}
+                  key={v.id}
+                  onClick={() => goVessel(i)}
                   className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <div className="font-bold flex items-center justify-between">
-                    <span>{vessel.name}</span>
-                    <span className="text-xs bg-primary text-primary-foreground px-1.5 py-0.5 rounded">LIVE</span>
-                  </div>
-                  <div className="text-[10px] opacity-70">({Math.round(vessel.x)}, {Math.round(vessel.z)})</div>
+                  <div className="font-bold">{v.name}</div>
+                  <div className="text-[10px] opacity-70">({Math.round(v.x)}, {Math.round(v.z)}) · Deck</div>
                 </button>
               ))}
             </div>
-            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Supersonic Missile Submarines</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Missile Submarines (Supersonic)</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {navalFleet.submarines.map((sub) => (
+              {navalFleet.submarines.map((sb, i) => (
                 <button
-                  key={sub.id}
-                  onClick={() => goSub(sub.id)}
+                  key={sb.id}
+                  onClick={() => goSub(i)}
                   className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <div className="font-bold flex items-center justify-between">
-                    <span>{sub.name}</span>
-                    <span className="text-xs bg-sky-500 text-white px-1.5 py-0.5 rounded">SUB</span>
-                  </div>
-                  <div className="text-[10px] opacity-70">({Math.round(sub.x)}, {Math.round(sub.z)})</div>
+                  <div className="font-bold">{sb.name}</div>
+                  <div className="text-[10px] opacity-70">({Math.round(sb.x)}, {Math.round(sb.z)}) · Pilot</div>
                 </button>
               ))}
             </div>
@@ -188,7 +181,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground text-cyan-400">Live Transports</h3>
-            <div className="mb-5 grid grid-cols-1 sm:grid-cols-2">
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               <Btn d={{ name: "Train Roof", x: 0, z: 0 }} train={true} />
               <button onClick={() => go(0, 0, false, "bus")} className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm font-bold">Nearest Bus</button>
               <button onClick={() => go(0, 0, false, "taxi")} className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm font-bold">Nearest Taxi</button>
@@ -196,9 +189,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </>
         )}
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">
-          {mapId === "naval" ? "Aircraft · Carrier jets and helipad helicopters" : "Aircraft · Skyport jets and rooftop helicopters"}
-        </h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Aircraft · Jets and Helicopters</h3>
         <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {runtime.aircraft.map((aircraft, i) => (
             <button
@@ -212,12 +203,9 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">
-          {mapId === "naval" ? "Archipelago Islands & Carrier" : "Districts"}
-        </h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : "Districts"}</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{POIS.map((d) => <Btn key={d.name} d={d} />)}</div>
-
-        {mapId === "city" && (
+        {!naval && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Structures</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{STRUCTURES.map((d) => <Btn key={d.name} d={d} />)}</div>
@@ -256,48 +244,56 @@ export function HUD() {
   }, [tp]);
 
   if (s.phase === "menu") {
+    const naval = s.mapId === "naval";
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="max-w-md rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
           <p className="mt-2 text-muted-foreground">Solo vs 99 bots. Stay in the zone. Be the last one standing.</p>
+
           <div className="mt-5 grid grid-cols-2 gap-2">
             <button
+              type="button"
               onClick={() => selectMap("city")}
-              className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
-                s.mapId === "city"
-                  ? "border-cyan-400 bg-cyan-500/20 text-foreground ring-1 ring-cyan-400"
-                  : "border-border bg-secondary/70 text-muted-foreground hover:bg-secondary"
+              className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
+                !naval
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
               }`}
             >
-              <div className="text-sm font-bold">Neon City</div>
-              <div className="text-[11px] opacity-80">Neon night · Maglev &amp; Skyport</div>
+              Neon City
             </button>
             <button
+              type="button"
               onClick={() => selectMap("naval")}
-              className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
-                s.mapId === "naval"
-                  ? "border-sky-400 bg-sky-500/20 text-foreground ring-1 ring-sky-400"
-                  : "border-border bg-secondary/70 text-muted-foreground hover:bg-secondary"
+              className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
+                naval
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
               }`}
             >
-              <div className="text-sm font-bold">Archipelago</div>
-              <div className="text-[11px] opacity-80">The sea · Carrier, ships &amp; subs</div>
+              Archipelago
             </button>
           </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {naval
+              ? "Aircraft carrier, moving pool liner, 2 corvettes, islands & 5 missile submarines."
+              : "Original Neon City with skyscrapers, maglev train, Skyport & Arcade District."}
+          </p>
+
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
-            <li>E enter/exit car, train, or missile submarine · Yellow pads launch you into the sky</li>
-            <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Helicopter: WASD, Shift/C altitude · Space drop nuke</li>
-            <li>M teleport menu · {s.mapId === "naval" ? "Board moving ships & 420 m/s subs" : "Ride the maglev train roof"}</li>
+            <li>E enter/exit car, train, or missile submarine · Yellow pads launch you</li>
+            <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
+            <li>M teleport menu ({naval ? "ships, subs, carrier & islands" : "districts, train & Skyport"})</li>
           </ul>
           <button
             onClick={startMatch}
             className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
           >
-            DROP IN
+            DROP IN · {naval ? "ARCHIPELAGO" : "NEON CITY"}
           </button>
         </div>
       </div>
