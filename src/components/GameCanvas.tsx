@@ -30,9 +30,13 @@ export function GameCanvas() {
 
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0">
-      <Canvas shadows dpr={[1, 1.5]} camera={{ position: [0, 10, 14], fov: 70, far: 2500, near: 0.05 }}>
+      <Canvas
+        shadows
+        dpr={naval ? [1, 1.25] : [1, 1.5]}
+        camera={{ position: [0, 10, 14], fov: 70, far: naval ? 1600 : 2500, near: 0.05 }}
+      >
         <color attach="background" args={[naval ? "#8ecae6" : "#070a14"]} />
-        <fog attach="fog" args={[naval ? "#b8dce8" : "#1a0f2e", naval ? 220 : 40, naval ? 1600 : 260]} />
+        <fog attach="fog" args={[naval ? "#b8dce8" : "#1a0f2e", naval ? 200 : 40, naval ? 1050 : 260]} />
         <hemisphereLight args={[naval ? "#dbeafe" : "#6d5bd0", naval ? "#0f4c5c" : "#0b1024", naval ? 1.15 : 0.9]} />
         <ambientLight intensity={naval ? 0.5 : 0.35} color={naval ? "#e0f2fe" : "#8fa3ff"} />
         <directionalLight
@@ -40,8 +44,8 @@ export function GameCanvas() {
           intensity={naval ? 1.4 : 0.8}
           color={naval ? "#fff7ed" : "#9fb4ff"}
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
+          shadow-mapSize-width={naval ? 1024 : 2048}
+          shadow-mapSize-height={naval ? 1024 : 2048}
           shadow-camera-left={-120}
           shadow-camera-right={120}
           shadow-camera-top={120}

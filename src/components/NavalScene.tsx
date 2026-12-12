@@ -1,12 +1,12 @@
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import corvetteAsset from "../assets/models/corvette.glb.asset.json";
 import subAsset from "../assets/models/missile-submarine.glb.asset.json";
 import carrierAsset from "../assets/models/naval-carrier.glb.asset.json";
 import linerAsset from "../assets/models/pool-liner.glb.asset.json";
-import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet, type NavalLounger, type NavalPalm } from "../lib/naval";
+import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet } from "../lib/naval";
 
 const CARRIER_URL = carrierAsset.url;
 const LINER_URL = linerAsset.url;
@@ -16,6 +16,12 @@ const SUB_URL = subAsset.url;
 const CARRIER_POS: [number, number, number] = [-145, 0, 0];
 const MISSILE_POOL = 20;
 const BEAM_H = 480;
+
+const PARENT_OBJ = new THREE.Object3D();
+const CHILD_OBJ = new THREE.Object3D();
+const OUT_MAT = new THREE.Matrix4();
+const TILT_MAT = new THREE.Matrix4();
+const TMP_COLOR = new THREE.Color();
 
 type BoundaryProps = { fallback: ReactNode; children: ReactNode };
 type BoundaryState = { failed: boolean };
@@ -53,8 +59,8 @@ function NormalizedGlb({
     const clone = scene.clone(true);
     clone.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
       }
     });
     root.add(clone);
@@ -64,7 +70,6 @@ function NormalizedGlb({
     const rawSize = new THREE.Vector3();
     rawBox.getSize(rawSize);
 
-    // Align the model's longest horizontal axis with the gameplay axis.
     if (lengthAxis === "x" && rawSize.z > rawSize.x) {
       clone.rotation.y = Math.PI / 2;
     } else if (lengthAxis === "z" && rawSize.x > rawSize.z) {
@@ -122,15 +127,15 @@ function ShipModel({
 function CarrierFallback() {
   return (
     <group>
-      <mesh position={[0, 8, 0]} castShadow receiveShadow>
+      <mesh position={[0, 8, 0]}>
         <boxGeometry args={[186, 16, 42]} />
         <meshStandardMaterial color="#4e585d" roughness={0.7} metalness={0.35} />
       </mesh>
-      <mesh position={[0, 16.2, 0]} receiveShadow>
+      <mesh position={[0, 16.2, 0]}>
         <boxGeometry args={[192, 0.8, 54]} />
         <meshStandardMaterial color="#374046" roughness={0.85} />
       </mesh>
-      <mesh position={[28, 25, -18]} castShadow>
+      <mesh position={[28, 25, -18]}>
         <boxGeometry args={[28, 17, 10]} />
         <meshStandardMaterial color="#5f6b70" roughness={0.65} />
       </mesh>
@@ -141,7 +146,7 @@ function CarrierFallback() {
 function LinerFallback() {
   return (
     <group>
-      <mesh position={[0, 3.8, 0]} castShadow receiveShadow>
+      <mesh position={[0, 3.8, 0]}>
         <boxGeometry args={[18, 7.6, 84]} />
         <meshStandardMaterial color="#dce4ea" roughness={0.45} metalness={0.2} />
       </mesh>
@@ -149,7 +154,7 @@ function LinerFallback() {
         <boxGeometry args={[11, 0.35, 32]} />
         <meshStandardMaterial color="#0ea5e9" emissive="#0284c7" emissiveIntensity={0.45} roughness={0.15} />
       </mesh>
-      <mesh position={[0, 11.5, 22]} castShadow>
+      <mesh position={[0, 11.5, 22]}>
         <boxGeometry args={[14, 7.5, 24]} />
         <meshStandardMaterial color="#f1f5f9" roughness={0.4} />
       </mesh>
@@ -160,11 +165,11 @@ function LinerFallback() {
 function CorvetteFallback() {
   return (
     <group>
-      <mesh position={[0, 2.3, 0]} castShadow receiveShadow>
+      <mesh position={[0, 2.3, 0]}>
         <boxGeometry args={[10, 4.6, 42]} />
         <meshStandardMaterial color="#5d6a70" roughness={0.55} metalness={0.4} />
       </mesh>
-      <mesh position={[0, 6.1, -3]} castShadow>
+      <mesh position={[0, 6.1, -3]}>
         <boxGeometry args={[7, 3.6, 15]} />
         <meshStandardMaterial color="#4a565b" roughness={0.5} metalness={0.45} />
       </mesh>
@@ -175,11 +180,11 @@ function CorvetteFallback() {
 function SubmarineFallback() {
   return (
     <group>
-      <mesh position={[0, 0.2, 0]} rotation-x={Math.PI / 2} castShadow>
+      <mesh position={[0, 0.2, 0]} rotation-x={Math.PI / 2}>
         <capsuleGeometry args={[2.1, 22, 6, 12]} />
         <meshStandardMaterial color="#1f2937" roughness={0.45} metalness={0.5} />
       </mesh>
-      <mesh position={[0, 3.1, -2]} castShadow>
+      <mesh position={[0, 3.1, -2]}>
         <boxGeometry args={[2.2, 3.2, 6.5]} />
         <meshStandardMaterial color="#273444" roughness={0.5} metalness={0.45} />
       </mesh>
@@ -187,148 +192,242 @@ function SubmarineFallback() {
   );
 }
 
-function CoconutTree({ palm }: { palm: NavalPalm }) {
-  const fronds = [0, 1, 2, 3, 4, 5, 6, 7];
-  return (
-    <group position={[palm.x, palm.y, palm.z]} rotation-y={palm.rot} scale={palm.scale}>
-      {/* Segmented curved coconut palm trunk */}
-      <mesh position={[0, 1.3, 0.1]} rotation-x={0.07} castShadow>
-        <cylinderGeometry args={[0.28, 0.42, 2.7, 7]} />
-        <meshStandardMaterial color="#7a5230" roughness={0.95} />
-      </mesh>
-      <mesh position={[0, 3.7, 0.35]} rotation-x={0.14} castShadow>
-        <cylinderGeometry args={[0.22, 0.29, 2.6, 7]} />
-        <meshStandardMaterial color="#875d39" roughness={0.95} />
-      </mesh>
-      <mesh position={[0, 5.9, 0.72]} rotation-x={0.2} castShadow>
-        <cylinderGeometry args={[0.16, 0.22, 2.2, 7]} />
-        <meshStandardMaterial color="#6e4829" roughness={0.95} />
-      </mesh>
+const FRONDS_PER_PALM = 7;
 
-      {/* Coconut cluster & arching palm fronds */}
-      <group position={[0, 6.95, 0.92]}>
-        {[
-          [-0.24, -0.25, 0.18],
-          [0.24, -0.22, 0.12],
-          [0, -0.28, -0.24],
-        ].map(([cx, cy, cz], ci) => (
-          <mesh key={ci} position={[cx!, cy!, cz!]} castShadow>
-            <sphereGeometry args={[0.24, 8, 8]} />
-            <meshStandardMaterial color="#4a2e16" roughness={0.85} />
-          </mesh>
-        ))}
+/** Batches all island coconut trees into 4 instanced draw calls for high FPS. */
+function InstancedCoconutTrees() {
+  const palms = ARCHIPELAGO_WORLD.palms;
+  const trunkRef = useRef<THREE.InstancedMesh>(null);
+  const nutRef = useRef<THREE.InstancedMesh>(null);
+  const frondInnerRef = useRef<THREE.InstancedMesh>(null);
+  const frondOuterRef = useRef<THREE.InstancedMesh>(null);
 
-        {fronds.map((f) => {
-          const angle = (f / fronds.length) * Math.PI * 2;
-          return (
-            <group key={f} rotation-y={angle}>
-              <mesh position={[0, 0.15, 1.45]} rotation-x={0.28} castShadow>
-                <boxGeometry args={[0.62, 0.08, 2.9]} />
-                <meshStandardMaterial color={f % 2 === 0 ? "#2e7d32" : "#388e3c"} roughness={0.75} />
-              </mesh>
-              <mesh position={[0, -0.45, 3.15]} rotation-x={0.72} castShadow>
-                <boxGeometry args={[0.45, 0.06, 1.75]} />
-                <meshStandardMaterial color="#1b5e20" roughness={0.8} />
-              </mesh>
-            </group>
-          );
-        })}
-      </group>
-    </group>
-  );
-}
+  useLayoutEffect(() => {
+    const trunkSegs: [number, number, number, number, number][] = [
+      [0, 1.3, 0.1, 0.07, 1.0],
+      [0, 3.7, 0.35, 0.14, 0.85],
+      [0, 5.9, 0.72, 0.2, 0.72],
+    ];
+    const nuts: [number, number, number][] = [
+      [-0.24, 6.7, 1.1],
+      [0.24, 6.73, 1.04],
+      [0, 6.67, 0.68],
+    ];
 
-function SunbathingBed({ lounger }: { lounger: NavalLounger }) {
-  return (
-    <group position={[lounger.x, lounger.y, lounger.z]} rotation-y={lounger.yaw}>
-      {/* Teak wood lounge frame */}
-      <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
-        <boxGeometry args={[1.05, 0.14, 2.25]} />
-        <meshStandardMaterial color="#8c6239" roughness={0.8} />
-      </mesh>
-      {[-0.45, 0.45].map((lx) =>
-        [-0.9, 0.9].map((lz) => (
-          <mesh key={`${lx}-${lz}`} position={[lx, 0.12, lz]}>
-            <boxGeometry args={[0.09, 0.24, 0.09]} />
-            <meshStandardMaterial color="#6e4b2a" roughness={0.85} />
-          </mesh>
-        )),
-      )}
-      {/* Cushion mattress & raised backrest */}
-      <mesh position={[0, 0.39, 0.22]} castShadow>
-        <boxGeometry args={[0.92, 0.12, 1.6]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
-      </mesh>
-      <mesh position={[0, 0.62, -0.78]} rotation-x={-0.55} castShadow>
-        <boxGeometry args={[0.92, 0.12, 0.72]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
-      </mesh>
-      {/* Beach towel */}
-      <mesh position={[0, 0.46, 0.34]}>
-        <boxGeometry args={[0.78, 0.03, 1.05]} />
-        <meshStandardMaterial color={lounger.color} roughness={0.9} />
-      </mesh>
-      {/* Side table & umbrella */}
-      {lounger.umbrella && (
-        <group position={[1.05, 0, -0.4]}>
-          <mesh position={[0, 0.3, 0]}>
-            <cylinderGeometry args={[0.32, 0.32, 0.06, 10]} />
-            <meshStandardMaterial color="#a47549" roughness={0.75} />
-          </mesh>
-          <mesh position={[0, 1.3, 0]} castShadow>
-            <cylinderGeometry args={[0.05, 0.05, 2.6, 8]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.4} roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 2.55, 0]} castShadow>
-            <coneGeometry args={[1.65, 0.58, 12]} />
-            <meshStandardMaterial color={lounger.color} roughness={0.7} side={THREE.DoubleSide} />
-          </mesh>
-        </group>
-      )}
-    </group>
-  );
-}
+    let ti = 0;
+    let ni = 0;
+    let fi = 0;
 
-function IslandShallows() {
-  const foamRefs = useRef<(THREE.Mesh | null)[]>([]);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    foamRefs.current.forEach((m, i) => {
-      if (!m) return;
-      const pulse = 1 + Math.sin(t * 1.4 + i * 0.7) * 0.025;
-      m.scale.set(pulse, pulse, 1);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(t * 1.8 + i) * 0.08;
-    });
-  });
+    for (const palm of palms) {
+      PARENT_OBJ.position.set(palm.x, palm.y, palm.z);
+      PARENT_OBJ.rotation.set(0, palm.rot, 0);
+      PARENT_OBJ.scale.setScalar(palm.scale);
+      PARENT_OBJ.updateMatrix();
+
+      for (const [tx, ty, tz, rx, s] of trunkSegs) {
+        CHILD_OBJ.position.set(tx, ty, tz);
+        CHILD_OBJ.rotation.set(rx, 0, 0);
+        CHILD_OBJ.scale.set(s, 1, s);
+        CHILD_OBJ.updateMatrix();
+        OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+        trunkRef.current?.setMatrixAt(ti++, OUT_MAT);
+      }
+
+      for (const [cx, cy, cz] of nuts) {
+        CHILD_OBJ.position.set(cx, cy, cz);
+        CHILD_OBJ.rotation.set(0, 0, 0);
+        CHILD_OBJ.scale.setScalar(1);
+        CHILD_OBJ.updateMatrix();
+        OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+        nutRef.current?.setMatrixAt(ni++, OUT_MAT);
+      }
+
+      for (let f = 0; f < FRONDS_PER_PALM; f++) {
+        const ang = (f / FRONDS_PER_PALM) * Math.PI * 2;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+
+        CHILD_OBJ.position.set(s * 1.45, 7.1, 0.92 + c * 1.45);
+        CHILD_OBJ.rotation.set(0, ang, 0);
+        CHILD_OBJ.scale.setScalar(1);
+        CHILD_OBJ.updateMatrix();
+        // Tilt frond outward along its local Z axis
+        TILT_MAT.makeRotationX(0.28);
+        CHILD_OBJ.matrix.multiply(TILT_MAT);
+        OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+        frondInnerRef.current?.setMatrixAt(fi, OUT_MAT);
+        frondInnerRef.current?.setColorAt(fi, TMP_COLOR.set(f % 2 === 0 ? "#2e7d32" : "#388e3c"));
+
+        CHILD_OBJ.position.set(s * 3.15, 6.5, 0.92 + c * 3.15);
+        CHILD_OBJ.rotation.set(0, ang, 0);
+        CHILD_OBJ.scale.setScalar(1);
+        CHILD_OBJ.updateMatrix();
+        TILT_MAT.makeRotationX(0.72);
+        CHILD_OBJ.matrix.multiply(TILT_MAT);
+        OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+        frondOuterRef.current?.setMatrixAt(fi, OUT_MAT);
+        fi++;
+      }
+    }
+
+    for (const r of [trunkRef, nutRef, frondInnerRef, frondOuterRef]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [palms]);
+
+  if (!palms.length) return null;
 
   return (
     <group>
-      {ARCHIPELAGO_WORLD.islands.map((isl, i) => (
-        <group key={isl.name} position={[isl.x, 0, isl.z]}>
-          {/* Turquoise shallow reef shelf around each island */}
-          <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
-            <planeGeometry args={[isl.w + (isl.beach ? 44 : 26), isl.d + (isl.beach ? 44 : 26)]} />
-            <meshBasicMaterial
-              color={isl.beach ? "#2dd4bf" : "#0ea5e9"}
-              transparent
-              opacity={isl.beach ? 0.36 : 0.24}
-              depthWrite={false}
-            />
-          </mesh>
-          {/* Animated surf foam edge */}
-          <mesh
-            ref={(el) => {
-              foamRefs.current[i] = el;
-            }}
-            rotation-x={-Math.PI / 2}
-            position-y={0.08}
-          >
-            <planeGeometry args={[isl.w + (isl.beach ? 24 : 12), isl.d + (isl.beach ? 24 : 12)]} />
-            <meshBasicMaterial color="#e0f2fe" transparent opacity={0.28} depthWrite={false} />
-          </mesh>
-        </group>
-      ))}
+      <instancedMesh ref={trunkRef} args={[undefined, undefined, palms.length * 3]}>
+        <cylinderGeometry args={[0.25, 0.36, 2.7, 6]} />
+        <meshStandardMaterial color="#7a5230" roughness={0.95} />
+      </instancedMesh>
+      <instancedMesh ref={nutRef} args={[undefined, undefined, palms.length * 3]}>
+        <sphereGeometry args={[0.24, 6, 6]} />
+        <meshStandardMaterial color="#4a2e16" roughness={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={frondInnerRef} args={[undefined, undefined, palms.length * FRONDS_PER_PALM]}>
+        <boxGeometry args={[0.62, 0.08, 2.9]} />
+        <meshStandardMaterial roughness={0.75} />
+      </instancedMesh>
+      <instancedMesh ref={frondOuterRef} args={[undefined, undefined, palms.length * FRONDS_PER_PALM]}>
+        <boxGeometry args={[0.45, 0.06, 1.75]} />
+        <meshStandardMaterial color="#1b5e20" roughness={0.8} />
+      </instancedMesh>
     </group>
+  );
+}
+
+/** Batches all beach sunbathing beds & umbrellas into 6 instanced draw calls. */
+function InstancedBeachLoungers() {
+  const loungers = ARCHIPELAGO_WORLD.loungers;
+  const umbrellas = useMemo(() => loungers.filter((l) => l.umbrella), [loungers]);
+  const frameRef = useRef<THREE.InstancedMesh>(null);
+  const cushionRef = useRef<THREE.InstancedMesh>(null);
+  const backRef = useRef<THREE.InstancedMesh>(null);
+  const towelRef = useRef<THREE.InstancedMesh>(null);
+  const poleRef = useRef<THREE.InstancedMesh>(null);
+  const canopyRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    loungers.forEach((l, i) => {
+      PARENT_OBJ.position.set(l.x, l.y, l.z);
+      PARENT_OBJ.rotation.set(0, l.yaw, 0);
+      PARENT_OBJ.scale.setScalar(1);
+      PARENT_OBJ.updateMatrix();
+
+      const place = (mesh: THREE.InstancedMesh | null, x: number, y: number, z: number, rx = 0) => {
+        if (!mesh) return;
+        CHILD_OBJ.position.set(x, y, z);
+        CHILD_OBJ.rotation.set(rx, 0, 0);
+        CHILD_OBJ.scale.setScalar(1);
+        CHILD_OBJ.updateMatrix();
+        OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+        mesh.setMatrixAt(i, OUT_MAT);
+      };
+
+      place(frameRef.current, 0, 0.28, 0);
+      place(cushionRef.current, 0, 0.39, 0.22);
+      place(backRef.current, 0, 0.62, -0.78, -0.55);
+      place(towelRef.current, 0, 0.46, 0.34);
+      towelRef.current?.setColorAt(i, TMP_COLOR.set(l.color));
+    });
+
+    umbrellas.forEach((l, i) => {
+      PARENT_OBJ.position.set(l.x, l.y, l.z);
+      PARENT_OBJ.rotation.set(0, l.yaw, 0);
+      PARENT_OBJ.scale.setScalar(1);
+      PARENT_OBJ.updateMatrix();
+
+      CHILD_OBJ.position.set(1.05, 1.3, -0.4);
+      CHILD_OBJ.rotation.set(0, 0, 0);
+      CHILD_OBJ.scale.setScalar(1);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      poleRef.current?.setMatrixAt(i, OUT_MAT);
+
+      CHILD_OBJ.position.set(1.05, 2.55, -0.4);
+      CHILD_OBJ.updateMatrix();
+      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+      canopyRef.current?.setMatrixAt(i, OUT_MAT);
+      canopyRef.current?.setColorAt(i, TMP_COLOR.set(l.color));
+    });
+
+    for (const r of [frameRef, cushionRef, backRef, towelRef, poleRef, canopyRef]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [loungers, umbrellas]);
+
+  if (!loungers.length) return null;
+
+  return (
+    <group>
+      <instancedMesh ref={frameRef} args={[undefined, undefined, loungers.length]}>
+        <boxGeometry args={[1.05, 0.14, 2.25]} />
+        <meshStandardMaterial color="#8c6239" roughness={0.8} />
+      </instancedMesh>
+      <instancedMesh ref={cushionRef} args={[undefined, undefined, loungers.length]}>
+        <boxGeometry args={[0.92, 0.12, 1.6]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
+      </instancedMesh>
+      <instancedMesh ref={backRef} args={[undefined, undefined, loungers.length]}>
+        <boxGeometry args={[0.92, 0.12, 0.72]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.65} />
+      </instancedMesh>
+      <instancedMesh ref={towelRef} args={[undefined, undefined, loungers.length]}>
+        <boxGeometry args={[0.78, 0.03, 1.05]} />
+        <meshStandardMaterial roughness={0.9} />
+      </instancedMesh>
+      {umbrellas.length > 0 && (
+        <>
+          <instancedMesh ref={poleRef} args={[undefined, undefined, umbrellas.length]}>
+            <cylinderGeometry args={[0.05, 0.05, 2.6, 6]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.4} roughness={0.5} />
+          </instancedMesh>
+          <instancedMesh ref={canopyRef} args={[undefined, undefined, umbrellas.length]}>
+            <coneGeometry args={[1.65, 0.58, 10]} />
+            <meshStandardMaterial roughness={0.7} side={THREE.DoubleSide} />
+          </instancedMesh>
+        </>
+      )}
+    </group>
+  );
+}
+
+/** Static single-draw-call coastal turquoise shallows (no per-frame wave overdraw). */
+function IslandShallows() {
+  const islands = ARCHIPELAGO_WORLD.islands;
+  const shelfRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    islands.forEach((isl, i) => {
+      const pad = isl.beach ? 34 : 18;
+      CHILD_OBJ.position.set(isl.x, 0.04, isl.z);
+      CHILD_OBJ.rotation.set(-Math.PI / 2, 0, 0);
+      CHILD_OBJ.scale.set(isl.w + pad, isl.d + pad, 1);
+      CHILD_OBJ.updateMatrix();
+      shelfRef.current?.setMatrixAt(i, CHILD_OBJ.matrix);
+      shelfRef.current?.setColorAt(i, TMP_COLOR.set(isl.beach ? "#2dd4bf" : "#0ea5e9"));
+    });
+    if (shelfRef.current) {
+      shelfRef.current.instanceMatrix.needsUpdate = true;
+      if (shelfRef.current.instanceColor) shelfRef.current.instanceColor.needsUpdate = true;
+      shelfRef.current.computeBoundingSphere();
+    }
+  }, [islands]);
+
+  return (
+    <instancedMesh ref={shelfRef} args={[undefined, undefined, islands.length]}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial transparent opacity={0.28} depthWrite={false} />
+    </instancedMesh>
   );
 }
 
@@ -355,11 +454,9 @@ function CarrierBeacon() {
 export function NavalScene() {
   const carrierRef = useRef<THREE.Group>(null);
   const vesselRefs = useRef<(THREE.Group | null)[]>([]);
-  const vesselWakes = useRef<(THREE.Mesh | null)[]>([]);
   const subRefs = useRef<(THREE.Group | null)[]>([]);
-  const subWakes = useRef<(THREE.Mesh | null)[]>([]);
+  const wakeRef = useRef<THREE.InstancedMesh>(null);
   const missileRefs = useRef<(THREE.Group | null)[]>([]);
-  const poolShimmerRef = useRef<THREE.Mesh>(null);
 
   useEffect(() => {
     useGLTF.preload(CARRIER_URL);
@@ -367,6 +464,8 @@ export function NavalScene() {
     useGLTF.preload(CORVETTE_URL);
     useGLTF.preload(SUB_URL);
   }, []);
+
+  const totalWakes = navalFleet.vessels.length + navalFleet.submarines.length;
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -384,53 +483,60 @@ export function NavalScene() {
       );
     }
 
-    if (poolShimmerRef.current) {
-      const mat = poolShimmerRef.current.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = 0.35 + Math.sin(t * 2.4) * 0.15;
-    }
+    let wakeIdx = 0;
 
-    // Moving surface fleet: 3 luxury liners + 9 corvettes.
     navalFleet.vessels.forEach((v, i) => {
       const g = vesselRefs.current[i];
-      if (!g) return;
-      const wavePhase = t * 1.15 + i * 1.9;
-      const bob = Math.sin(wavePhase) * (v.kind === "liner" ? 0.28 : 0.36);
-      const roll = Math.sin(wavePhase * 0.8) * (v.kind === "liner" ? 0.014 : 0.028);
-      const pitch = Math.cos(wavePhase * 0.65) * 0.012;
-      g.position.set(v.x, v.y + bob, v.z);
-      g.rotation.set(pitch, v.yaw, roll, "YXZ");
+      if (g) {
+        const wavePhase = t * 1.15 + i * 1.9;
+        const bob = Math.sin(wavePhase) * (v.kind === "liner" ? 0.25 : 0.32);
+        const roll = Math.sin(wavePhase * 0.8) * (v.kind === "liner" ? 0.012 : 0.024);
+        const pitch = Math.cos(wavePhase * 0.65) * 0.01;
+        g.position.set(v.x, v.y + bob, v.z);
+        g.rotation.set(pitch, v.yaw, roll, "YXZ");
+      }
 
-      const wake = vesselWakes.current[i];
-      if (wake) {
-        const stretch = 1 + Math.sin(t * 3.5 + i) * 0.12 + Math.min(v.speed, 30) * 0.03;
-        wake.scale.set(1, 1, stretch);
-        const mat = wake.material as THREE.MeshBasicMaterial;
-        mat.opacity = v.speed > 0.5 ? 0.3 + Math.sin(t * 4 + i) * 0.08 : 0.05;
+      if (wakeRef.current) {
+        const liner = v.kind === "liner";
+        const back = liner ? 54 : 30;
+        const wx = v.x + Math.sin(v.yaw) * back;
+        const wz = v.z + Math.cos(v.yaw) * back;
+        CHILD_OBJ.position.set(wx, 0.06, wz);
+        CHILD_OBJ.rotation.set(-Math.PI / 2, 0, v.yaw, "YXZ");
+        CHILD_OBJ.scale.set(liner ? 14 : 7, liner ? 28 : 18, 1);
+        CHILD_OBJ.updateMatrix();
+        wakeRef.current.setMatrixAt(wakeIdx++, CHILD_OBJ.matrix);
       }
     });
 
-    // Five moving / player-pilotable missile submarines.
     navalFleet.submarines.forEach((sb, i) => {
       const g = subRefs.current[i];
-      if (!g) return;
-      const fast = sb.speed > 90;
-      const supersonic = sb.speed >= NAVAL_SUBSONIC_SPEED * 0.8;
-      const phase = t * (fast ? 3.2 : 1.0) + i * 1.3;
-      const bob = Math.sin(phase) * (fast ? 0.12 : 0.25);
-      const roll = Math.sin(phase * 0.7) * 0.018;
-      const pitch = Math.cos(phase * 0.6) * (fast ? 0.008 : 0.016);
-      g.position.set(sb.x, sb.y + bob, sb.z);
-      g.rotation.set(pitch, sb.yaw, roll, "YXZ");
+      if (g) {
+        const fast = sb.speed > 90;
+        const phase = t * (fast ? 3.2 : 1.0) + i * 1.3;
+        const bob = Math.sin(phase) * (fast ? 0.12 : 0.22);
+        const roll = Math.sin(phase * 0.7) * 0.016;
+        const pitch = Math.cos(phase * 0.6) * (fast ? 0.008 : 0.014);
+        g.position.set(sb.x, sb.y + bob, sb.z);
+        g.rotation.set(pitch, sb.yaw, roll, "YXZ");
+      }
 
-      const wake = subWakes.current[i];
-      if (wake) {
-        const len = 1 + Math.min(sb.speed, NAVAL_SUBSONIC_SPEED) * 0.012;
-        wake.scale.set(fast ? 1.4 : 1, 1, len);
-        const mat = wake.material as THREE.MeshBasicMaterial;
-        mat.color.set(supersonic ? "#67e8f9" : "#e0f2fe");
-        mat.opacity = sb.speed > 1 ? (supersonic ? 0.62 : 0.32) : 0.04;
+      if (wakeRef.current) {
+        const wx = sb.x + Math.sin(sb.yaw) * 20;
+        const wz = sb.z + Math.cos(sb.yaw) * 20;
+        const len = 14 + Math.min(sb.speed, NAVAL_SUBSONIC_SPEED) * 0.06;
+        CHILD_OBJ.position.set(wx, 0.06, wz);
+        CHILD_OBJ.rotation.set(-Math.PI / 2, 0, sb.yaw, "YXZ");
+        CHILD_OBJ.scale.set(sb.speed > 90 ? 7.5 : 5, len, 1);
+        CHILD_OBJ.updateMatrix();
+        wakeRef.current.setMatrixAt(wakeIdx++, CHILD_OBJ.matrix);
       }
     });
+
+    if (wakeRef.current) {
+      wakeRef.current.count = wakeIdx;
+      wakeRef.current.instanceMatrix.needsUpdate = true;
+    }
 
     for (let i = 0; i < MISSILE_POOL; i++) {
       const g = missileRefs.current[i];
@@ -446,14 +552,14 @@ export function NavalScene() {
   return (
     <group>
       <IslandShallows />
+      <InstancedCoconutTrees />
+      <InstancedBeachLoungers />
 
-      {/* Coconut trees and sunbathing beds across beach islands */}
-      {ARCHIPELAGO_WORLD.palms.map((palm, i) => (
-        <CoconutTree key={`palm-${i}`} palm={palm} />
-      ))}
-      {ARCHIPELAGO_WORLD.loungers.map((lounger, i) => (
-        <SunbathingBed key={`bed-${i}`} lounger={lounger} />
-      ))}
+      {/* Single batched draw call for all moving ship & sub wakes */}
+      <instancedMesh ref={wakeRef} args={[undefined, undefined, Math.max(1, totalWakes)]} frustumCulled={false}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial color="#e0f2fe" transparent opacity={0.28} depthWrite={false} />
+      </instancedMesh>
 
       {/* Fixed hero aircraft carrier aligned with the walkable flight deck */}
       <group ref={carrierRef} position={CARRIER_POS}>
@@ -484,35 +590,6 @@ export function NavalScene() {
               yOffset={liner ? -2.2 : -1.5}
               fallback={liner ? <LinerFallback /> : <CorvetteFallback />}
             />
-            {liner && i === 0 && (
-              <mesh ref={poolShimmerRef} rotation-x={-Math.PI / 2} position={[0, 8.08, -6]}>
-                <planeGeometry args={[10.5, 28]} />
-                <meshStandardMaterial
-                  color="#22d3ee"
-                  emissive="#0ea5e9"
-                  emissiveIntensity={0.4}
-                  roughness={0.1}
-                  metalness={0.25}
-                  transparent
-                  opacity={0.78}
-                />
-              </mesh>
-            )}
-            <mesh
-              ref={(el) => {
-                vesselWakes.current[i] = el;
-              }}
-              rotation-x={-Math.PI / 2}
-              position={[0, 0.08, liner ? 54 : 30]}
-            >
-              <planeGeometry args={[liner ? 15 : 8, liner ? 32 : 20]} />
-              <meshBasicMaterial
-                color="#e0f2fe"
-                transparent
-                opacity={0.3}
-                depthWrite={false}
-              />
-            </mesh>
           </group>
         );
       })}
@@ -532,21 +609,6 @@ export function NavalScene() {
             yOffset={-1.2}
             fallback={<SubmarineFallback />}
           />
-          <mesh
-            ref={(el) => {
-              subWakes.current[i] = el;
-            }}
-            rotation-x={-Math.PI / 2}
-            position={[0, -0.55, 22]}
-          >
-            <planeGeometry args={[5.5, 18]} />
-            <meshBasicMaterial
-              color="#e0f2fe"
-              transparent
-              opacity={0.32}
-              depthWrite={false}
-            />
-          </mesh>
         </group>
       ))}
 

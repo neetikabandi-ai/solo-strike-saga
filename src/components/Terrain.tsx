@@ -1,7 +1,6 @@
 import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
-import { Water } from "three/examples/jsm/objects/Water.js";
 import { runtime } from "../lib/runtime";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES } from "../lib/world";
 import {
@@ -39,89 +38,74 @@ function NavalWaterFallback() {
   }, [colorMap, normalMap]);
 
   useFrame((_, dt) => {
-    normalMap.offset.x = (normalMap.offset.x + dt * 0.035) % 1;
-    normalMap.offset.y = (normalMap.offset.y + dt * 0.022) % 1;
-    colorMap.offset.x = (colorMap.offset.x - dt * 0.012) % 1;
-    colorMap.offset.y = (colorMap.offset.y + dt * 0.016) % 1;
+    normalMap.offset.x = (normalMap.offset.x + dt * 0.028) % 1;
+    normalMap.offset.y = (normalMap.offset.y + dt * 0.018) % 1;
+    colorMap.offset.x = (colorMap.offset.x - dt * 0.01) % 1;
+    colorMap.offset.y = (colorMap.offset.y + dt * 0.012) % 1;
   });
 
   return (
-    <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow>
+    <mesh rotation-x={-Math.PI / 2} position-y={0}>
       <planeGeometry args={[6000, 6000]} />
       <meshStandardMaterial
         map={colorMap}
         normalMap={normalMap}
-        normalScale={new THREE.Vector2(0.85, 0.85)}
+        normalScale={new THREE.Vector2(0.8, 0.8)}
         color="#38bdf8"
-        roughness={0.12}
-        metalness={0.38}
+        roughness={0.14}
+        metalness={0.4}
       />
     </mesh>
   );
 }
 
-function ReflectiveOcean() {
+/** Single-pass textured ocean using the downloaded water pack (avoids full-scene planar reflection RTT lag). */
+function FastTexturedOcean() {
   const rawNormals = useLoader(THREE.TextureLoader, "/textures/waternormals.jpg");
-  const surfaceTex = useLoader(THREE.TextureLoader, "/textures/water.jpg");
+  const rawSurface = useLoader(THREE.TextureLoader, "/textures/water.jpg");
 
-  const { water, waterGeo } = useMemo(() => {
-    const normals = rawNormals.clone();
-    normals.wrapS = THREE.RepeatWrapping;
-    normals.wrapT = THREE.RepeatWrapping;
-    normals.needsUpdate = true;
+  const { normalMap, colorMap } = useMemo(() => {
+    const n = rawNormals.clone();
+    n.wrapS = THREE.RepeatWrapping;
+    n.wrapT = THREE.RepeatWrapping;
+    n.repeat.set(140, 140);
+    n.needsUpdate = true;
 
-    const geo = new THREE.PlaneGeometry(6000, 6000);
-    const w = new Water(geo, {
-      textureWidth: 512,
-      textureHeight: 512,
-      waterNormals: normals,
-      sunDirection: new THREE.Vector3(160, 220, 120).normalize(),
-      sunColor: 0xfff7ed,
-      waterColor: 0x0b5f82,
-      distortionScale: 3.4,
-      fog: true,
-    });
-    w.rotation.x = -Math.PI / 2;
-    w.position.y = 0;
-    const mat = w.material as THREE.ShaderMaterial;
-    const sizeUniform = mat.uniforms["size"];
-    if (sizeUniform) sizeUniform.value = 3.0;
-    return { water: w, waterGeo: geo };
-  }, [rawNormals]);
+    const c = rawSurface.clone();
+    c.wrapS = THREE.RepeatWrapping;
+    c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(95, 95);
+    c.colorSpace = THREE.SRGBColorSpace;
+    c.needsUpdate = true;
 
-  const causticTex = useMemo(() => {
-    const t = surfaceTex.clone();
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(110, 110);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.needsUpdate = true;
-    return t;
-  }, [surfaceTex]);
+    return { normalMap: n, colorMap: c };
+  }, [rawNormals, rawSurface]);
 
   useEffect(() => () => {
-    waterGeo.dispose();
-    (water.material as THREE.Material).dispose();
-    causticTex.dispose();
-  }, [water, waterGeo, causticTex]);
+    normalMap.dispose();
+    colorMap.dispose();
+  }, [normalMap, colorMap]);
 
   useFrame((_, dt) => {
-    const mat = water.material as THREE.ShaderMaterial;
-    const timeUniform = mat.uniforms["time"];
-    if (timeUniform) timeUniform.value += dt * 0.55;
-    causticTex.offset.x = (causticTex.offset.x + dt * 0.014) % 1;
-    causticTex.offset.y = (causticTex.offset.y + dt * 0.009) % 1;
+    normalMap.offset.x = (normalMap.offset.x + dt * 0.025) % 1;
+    normalMap.offset.y = (normalMap.offset.y + dt * 0.017) % 1;
+    colorMap.offset.x = (colorMap.offset.x - dt * 0.008) % 1;
+    colorMap.offset.y = (colorMap.offset.y + dt * 0.011) % 1;
   });
 
   return (
-    <group>
-      {/* Textured sunlit seabed just below the reflective surface */}
-      <mesh rotation-x={-Math.PI / 2} position-y={-0.35} receiveShadow>
-        <planeGeometry args={[6000, 6000]} />
-        <meshStandardMaterial map={causticTex} color="#0e7490" roughness={0.65} />
-      </mesh>
-      <primitive object={water} />
-    </group>
+    <mesh rotation-x={-Math.PI / 2} position-y={0}>
+      <planeGeometry args={[6000, 6000]} />
+      <meshStandardMaterial
+        map={colorMap}
+        normalMap={normalMap}
+        normalScale={new THREE.Vector2(0.85, 0.85)}
+        color="#0e7490"
+        roughness={0.12}
+        metalness={0.45}
+        envMapIntensity={1.25}
+      />
+    </mesh>
   );
 }
 
@@ -138,7 +122,7 @@ export function Ground() {
     return (
       <WaterErrorBoundary fallback={<NavalWaterFallback />}>
         <Suspense fallback={<NavalWaterFallback />}>
-          <ReflectiveOcean />
+          <FastTexturedOcean />
         </Suspense>
       </WaterErrorBoundary>
     );
@@ -217,11 +201,11 @@ export function Structures() {
 
   return (
     <group>
-      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} receiveShadow>
+      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} receiveShadow={mapId === "city"}>
         <boxGeometry />
         <meshStandardMaterial map={concrete} roughness={0.8} />
       </instancedMesh>
-      <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow receiveShadow>
+      <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
         <boxGeometry />
         <meshStandardMaterial
           map={windows}
@@ -250,7 +234,7 @@ export function Structures() {
           </instancedMesh>
         </>
       )}
-      <instancedMesh ref={rockRef} args={[undefined, undefined, rocks.length]} castShadow receiveShadow>
+      <instancedMesh ref={rockRef} args={[undefined, undefined, rocks.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
         {mapId === "naval" ? <boxGeometry /> : <dodecahedronGeometry args={[1, 0]} />}
         <meshStandardMaterial color={mapId === "naval" ? "#ffffff" : "#565b66"} roughness={0.92} flatShading={mapId !== "naval"} />
       </instancedMesh>
