@@ -2,7 +2,7 @@ import { useGLTF } from "@react-three/drei";
 import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+
 import corvetteAsset from "../assets/models/corvette.glb.asset.json";
 import subAsset from "../assets/models/missile-submarine.glb.asset.json";
 import carrierAsset from "../assets/models/naval-carrier.glb.asset.json";
@@ -14,7 +14,7 @@ import {
   SPEED_OF_SOUND_NAVAL,
   type NavalHydrofoil,
   type NavalMooredShip,
-  type NavalOrganicIsland,
+  type NavalTerrain,
 } from "../lib/naval";
 import { runtime } from "../lib/runtime";
 import { useGameStore } from "../store/useGameStore";
@@ -203,222 +203,119 @@ function SubmarineFallback() {
   );
 }
 
-function makeIslandBandGeo(
-  isl: NavalOrganicIsland,
-  innerScale: number,
-  outerScale: number,
-  innerOff: number,
-  outerOff: number,
-  innerY: number,
-  outerY: number,
-  uvScale = 24,
-): THREE.BufferGeometry {
-  const n = isl.radii.length;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
+/** Builds one seamless, zero-z-fighting continuous landmass mesh with biome vertex colors & world UVs. */
+function buildContinuousTerrainGeo(terrain: NavalTerrain): THREE.BufferGeometry {
+  const { cols, half, step, heights, biome } = terrain;
+  const vertCount = cols * cols;
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
 
-  for (let i = 0; i < n; i++) {
-    const th = (i / n) * Math.PI * 2;
-    const cs = Math.cos(th);
-    const sn = Math.sin(th);
-    const rBase = isl.radii[i]!;
-    const rOut = Math.max(1, rBase * outerScale + outerOff);
-    const rIn = Math.max(0.5, rBase * innerScale + innerOff);
+  const sandCol = new THREE.Color("#f4dda8");
+  const deepSandCol = new THREE.Color("#e4c587");
+  const grassCol = new THREE.Color("#6aa451");
+  const lushHillCol = new THREE.Color("#568f42");
+  const rockCol = new THREE.Color("#959e9a");
+  const padCol = new THREE.Color("#bcc4c0");
+  const col = new THREE.Color();
 
-    const ox = isl.x + cs * rOut;
-    const oz = isl.z + sn * rOut;
-    const ix = isl.x + cs * rIn;
-    const iz = isl.z + sn * rIn;
+  for (let iz = 0; iz < cols; iz++) {
+    const z = -half + iz * step;
+    for (let ix = 0; ix < cols; ix++) {
+      const x = -half + ix * step;
+      const i = iz * cols + ix;
+      const h = heights[i]!;
+      const b = biome[i]!;
 
-    positions.push(ox, outerY, oz);
-    uvs.push(ox / uvScale, oz / uvScale);
-    positions.push(ix, innerY, iz);
-    uvs.push(ix / uvScale, iz / uvScale);
-  }
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = h;
+      positions[i * 3 + 2] = z;
 
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    const a0 = i * 2;
-    const b0 = i * 2 + 1;
-    const a1 = j * 2;
-    const b1 = j * 2 + 1;
-    // CCW upward-facing (+Y) winding
-    indices.push(a0, b0, a1);
-    indices.push(b0, b1, a1);
-  }
+      uvs[i * 2] = x / 18;
+      uvs[i * 2 + 1] = z / 18;
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function makeIslandCapGeo(isl: NavalOrganicIsland, scale: number, off: number, rimY: number, centerY: number, uvScale = 22): THREE.BufferGeometry {
-  const n = isl.radii.length;
-  const positions: number[] = [isl.x, centerY, isl.z];
-  const uvs: number[] = [isl.x / uvScale, isl.z / uvScale];
-  const indices: number[] = [];
-
-  for (let i = 0; i < n; i++) {
-    const th = (i / n) * Math.PI * 2;
-    const r = Math.max(1, isl.radii[i]! * scale + off);
-    const wx = isl.x + Math.cos(th) * r;
-    const wz = isl.z + Math.sin(th) * r;
-    positions.push(wx, rimY, wz);
-    uvs.push(wx / uvScale, wz / uvScale);
-  }
-
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    indices.push(0, 1 + j, 1 + i);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function buildMergedOrganicGeos(islands: NavalOrganicIsland[]) {
-  const shoreRockGeos: THREE.BufferGeometry[] = [];
-  const beachSandGeos: THREE.BufferGeometry[] = [];
-  const topGrassGeos: THREE.BufferGeometry[] = [];
-  const topConcreteGeos: THREE.BufferGeometry[] = [];
-
-  for (const isl of islands) {
-    if (isl.beach) {
-      // Sloped underwater sand shelf -> sandy shoreline -> beach shoulder -> lush grass interior
-      beachSandGeos.push(makeIslandBandGeo(isl, 1, 1, -isl.slopeWidth, 2.5, isl.top, -0.75, 20));
-      beachSandGeos.push(makeIslandBandGeo(isl, 0.66, 1, -isl.slopeWidth * 0.66, -isl.slopeWidth, isl.top + 0.12, isl.top, 20));
-      topGrassGeos.push(makeIslandCapGeo(isl, 0.66, -isl.slopeWidth * 0.66, isl.top + 0.12, isl.top + 0.35, 20));
-    } else {
-      // Sloped rocky cliff edge -> sandy/rocky ledge -> grassy or concrete island plateau
-      shoreRockGeos.push(makeIslandBandGeo(isl, 1, 1, -isl.slopeWidth, 2.5, isl.top, -0.85, 18));
-      const useGrass = isl.id % 2 === 0;
-      if (useGrass) {
-        beachSandGeos.push(makeIslandBandGeo(isl, 0.78, 1, -isl.slopeWidth * 0.78, -isl.slopeWidth, isl.top + 0.06, isl.top, 20));
-        topGrassGeos.push(makeIslandCapGeo(isl, 0.78, -isl.slopeWidth * 0.78, isl.top + 0.06, isl.top + 0.45, 20));
+      if (b === 2) {
+        col.copy(h < 2.5 ? rockCol : padCol);
+      } else if (b === 1 || h < 2.05) {
+        const t = THREE.MathUtils.clamp((h + 0.5) / 3.5, 0, 1);
+        col.copy(deepSandCol).lerp(sandCol, t);
       } else {
-        topConcreteGeos.push(makeIslandCapGeo(isl, 1, -isl.slopeWidth, isl.top, isl.top + 0.05, 22));
+        const hillMix = THREE.MathUtils.clamp((h - 3.0) / 1.6, 0, 1);
+        const shade = 0.5 + 0.5 * Math.sin(x * 0.025 + z * 0.019);
+        col.copy(grassCol).lerp(lushHillCol, Math.min(1, hillMix * 0.7 + shade * 0.35));
+      }
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let iz = 0; iz < cols - 1; iz++) {
+    for (let ix = 0; ix < cols - 1; ix++) {
+      const i00 = iz * cols + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + cols;
+      const i11 = i01 + 1;
+      const h00 = heights[i00]!;
+      const h10 = heights[i10]!;
+      const h01 = heights[i01]!;
+      const h11 = heights[i11]!;
+      if (h00 <= -1.25 && h10 <= -1.25 && h01 <= -1.25 && h11 <= -1.25) continue;
+
+      // Split along the diagonal with smoother contour continuity (CCW +Y verified)
+      if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
+        indices.push(i00, i01, i11);
+        indices.push(i00, i11, i10);
+      } else {
+        indices.push(i00, i01, i10);
+        indices.push(i10, i01, i11);
       }
     }
   }
 
-  const mergeOrNull = (list: THREE.BufferGeometry[]) => {
-    if (!list.length) return null;
-    const merged = mergeGeometries(list, false);
-    list.forEach((g) => g.dispose());
-    return merged;
-  };
-
-  return {
-    rockGeo: mergeOrNull(shoreRockGeos),
-    sandGeo: mergeOrNull(beachSandGeos),
-    grassGeo: mergeOrNull(topGrassGeos),
-    concreteGeo: mergeOrNull(topConcreteGeos),
-  };
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
-/** Renders all curved irregular organic islands merged into 4 static textured meshes. */
-function OrganicIslandsMesh() {
-  const islands = ARCHIPELAGO_WORLD.organicIslands;
-  const [rawSand, rawGrass, rawRock, rawConcrete] = useLoader(THREE.TextureLoader, [
-    "/textures/sand.jpg",
-    "/textures/grass.jpg",
-    "/textures/rock.jpg",
-    "/textures/concrete.jpg",
-  ]);
-
-  const maps = useMemo(() => {
-    const prep = (src: THREE.Texture) => {
-      const c = src.clone();
-      c.wrapS = THREE.RepeatWrapping;
-      c.wrapT = THREE.RepeatWrapping;
-      c.colorSpace = THREE.SRGBColorSpace;
-      c.needsUpdate = true;
-      return c;
-    };
-    return {
-      sand: prep(rawSand),
-      grass: prep(rawGrass),
-      rock: prep(rawRock),
-      concrete: prep(rawConcrete),
-    };
-  }, [rawSand, rawGrass, rawRock, rawConcrete]);
-
-  const geos = useMemo(() => buildMergedOrganicGeos(islands), [islands]);
+function ContinuousIslandsMesh() {
+  const terrain = ARCHIPELAGO_WORLD.terrain;
+  const rawConcrete = useLoader(THREE.TextureLoader, "/textures/concrete.jpg");
+  const detailMap = useMemo(() => {
+    const c = rawConcrete.clone();
+    c.wrapS = THREE.RepeatWrapping;
+    c.wrapT = THREE.RepeatWrapping;
+    c.colorSpace = THREE.SRGBColorSpace;
+    c.needsUpdate = true;
+    return c;
+  }, [rawConcrete]);
+  const geo = useMemo(() => buildContinuousTerrainGeo(terrain), [terrain]);
 
   useEffect(() => () => {
-    Object.values(maps).forEach((m) => m.dispose());
-    geos.rockGeo?.dispose();
-    geos.sandGeo?.dispose();
-    geos.grassGeo?.dispose();
-    geos.concreteGeo?.dispose();
-  }, [maps, geos]);
+    detailMap.dispose();
+    geo.dispose();
+  }, [detailMap, geo]);
 
   return (
-    <group>
-      {geos.rockGeo && (
-        <mesh geometry={geos.rockGeo}>
-          <meshStandardMaterial map={maps.rock} color="#9ca3af" roughness={0.95} />
-        </mesh>
-      )}
-      {geos.sandGeo && (
-        <mesh geometry={geos.sandGeo}>
-          <meshStandardMaterial map={maps.sand} roughness={0.92} />
-        </mesh>
-      )}
-      {geos.grassGeo && (
-        <mesh geometry={geos.grassGeo}>
-          <meshStandardMaterial map={maps.grass} roughness={0.88} />
-        </mesh>
-      )}
-      {geos.concreteGeo && (
-        <mesh geometry={geos.concreteGeo}>
-          <meshStandardMaterial map={maps.concrete} color="#d4d8dc" roughness={0.85} />
-        </mesh>
-      )}
-    </group>
+    <mesh geometry={geo}>
+      <meshStandardMaterial map={detailMap} vertexColors roughness={0.92} metalness={0.02} />
+    </mesh>
   );
 }
 
-function OrganicIslandsFallback() {
-  const islands = ARCHIPELAGO_WORLD.organicIslands;
-  const geos = useMemo(() => buildMergedOrganicGeos(islands), [islands]);
-  useEffect(() => () => {
-    geos.rockGeo?.dispose();
-    geos.sandGeo?.dispose();
-    geos.grassGeo?.dispose();
-    geos.concreteGeo?.dispose();
-  }, [geos]);
+function ContinuousIslandsFallback() {
+  const terrain = ARCHIPELAGO_WORLD.terrain;
+  const geo = useMemo(() => buildContinuousTerrainGeo(terrain), [terrain]);
+  useEffect(() => () => geo.dispose(), [geo]);
   return (
-    <group>
-      {geos.rockGeo && (
-        <mesh geometry={geos.rockGeo}>
-          <meshStandardMaterial color="#6e7775" roughness={0.95} />
-        </mesh>
-      )}
-      {geos.sandGeo && (
-        <mesh geometry={geos.sandGeo}>
-          <meshStandardMaterial color="#e6cc8f" roughness={0.92} />
-        </mesh>
-      )}
-      {geos.grassGeo && (
-        <mesh geometry={geos.grassGeo}>
-          <meshStandardMaterial color="#5c8a56" roughness={0.88} />
-        </mesh>
-      )}
-      {geos.concreteGeo && (
-        <mesh geometry={geos.concreteGeo}>
-          <meshStandardMaterial color="#8a8b80" roughness={0.85} />
-        </mesh>
-      )}
-    </group>
+    <mesh geometry={geo}>
+      <meshStandardMaterial vertexColors roughness={0.92} />
+    </mesh>
   );
 }
 
@@ -1073,9 +970,9 @@ export function NavalScene() {
 
   return (
     <group>
-      <ModelBoundary fallback={<OrganicIslandsFallback />}>
-        <Suspense fallback={<OrganicIslandsFallback />}>
-          <OrganicIslandsMesh />
+      <ModelBoundary fallback={<ContinuousIslandsFallback />}>
+        <Suspense fallback={<ContinuousIslandsFallback />}>
+          <ContinuousIslandsMesh />
         </Suspense>
       </ModelBoundary>
 

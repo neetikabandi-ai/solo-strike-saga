@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ARCHIPELAGO_WORLD, navalFleet, type MapId } from "../lib/naval";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
@@ -19,6 +19,33 @@ export function startMatch() {
 
 function Minimap() {
   const ref = useRef<HTMLCanvasElement>(null);
+  const terrainMapCanvas = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const S = 160;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const cctx = canvas.getContext("2d");
+    if (!cctx) return null;
+    const t = ARCHIPELAGO_WORLD.terrain;
+    const half = ARCHIPELAGO_WORLD.size / 2;
+    for (let py = 0; py < S; py++) {
+      const wz = (py / S) * (half * 2) - half;
+      for (let px = 0; px < S; px++) {
+        const wx = (px / S) * (half * 2) - half;
+        const h = terrainHeightAt(t, wx, wz);
+        if (h <= 0.05) {
+          cctx.fillStyle = "#38bdf8";
+        } else {
+          const b = terrainBiomeAt(t, wx, wz);
+          cctx.fillStyle = b === 2 ? "#7a8784" : b === 1 || h < 2.0 ? "#e6cc8f" : "#4a7d52";
+        }
+        cctx.fillRect(px, py, 1, 1);
+      }
+    }
+    return canvas;
+  }, []);
+
   useEffect(() => {
     let id = 0;
     const draw = () => {
@@ -34,21 +61,7 @@ function Minimap() {
         ctx.fillStyle = naval ? "#38bdf8" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (naval) {
-          for (const isl of ARCHIPELAGO_WORLD.organicIslands) {
-            ctx.fillStyle = isl.beach ? "#e6cc8f" : "#3f5f63";
-            ctx.beginPath();
-            const n = isl.radii.length;
-            for (let k = 0; k < n; k++) {
-              const ang = (k / n) * Math.PI * 2;
-              const r = isl.radii[k]!;
-              const px = m(isl.x + Math.cos(ang) * r);
-              const pz = m(isl.z + Math.sin(ang) * r);
-              if (k === 0) ctx.moveTo(px, pz);
-              else ctx.lineTo(px, pz);
-            }
-            ctx.closePath();
-            ctx.fill();
-          }
+          if (terrainMapCanvas) ctx.drawImage(terrainMapCanvas, 0, 0);
           ctx.fillStyle = "#94a3b8";
           for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
             ctx.fillRect(m(ms.x - ms.w / 2), m(ms.z - ms.d / 2), Math.max(2, ms.w * sc), Math.max(2, ms.d * sc));
@@ -117,7 +130,7 @@ function Minimap() {
     };
     draw();
     return () => cancelAnimationFrame(id);
-  }, []);
+  }, [terrainMapCanvas]);
   return <canvas ref={ref} width={160} height={160} className="rounded border-2 border-foreground/40" />;
 }
 

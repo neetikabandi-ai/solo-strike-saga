@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ARCHIPELAGO_WORLD, islandHeightAt, type MapId, type NavalMat } from "./naval";
+import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
   x: number;
@@ -620,7 +620,7 @@ function near(x: number, z: number, r: number, fn: (b: Box) => boolean | void) {
 
 export const STEP = 0.65;
 
-/** Blocks if a box or organic island cliff overlaps the body column [y+STEP, y+1.8]. */
+/** Blocks if a box or continuous island cliff overlaps the body column [y+STEP, y+1.8]. */
 export function collides(x: number, z: number, radius: number, y = 0): boolean {
   if (near(x, z, radius, (b) =>
     Math.abs(x - b.x) < b.w / 2 + radius &&
@@ -629,9 +629,15 @@ export function collides(x: number, z: number, radius: number, y = 0): boolean {
     b.y0 < y + 1.8,
   )) return true;
   if (currentMap === "naval") {
-    for (const isl of ARCHIPELAGO_WORLD.organicIslands) {
-      if (Math.abs(x - isl.x) > isl.maxR + radius || Math.abs(z - isl.z) > isl.maxR + radius) continue;
-      if (isl.top > y + STEP && islandHeightAt(isl, x, z, radius) > y + STEP) return true;
+    const t = ARCHIPELAGO_WORLD.terrain;
+    if (terrainHeightAt(t, x, z) > y + STEP) return true;
+    if (radius >= 0.4) {
+      if (
+        terrainHeightAt(t, x + radius, z) > y + STEP ||
+        terrainHeightAt(t, x - radius, z) > y + STEP ||
+        terrainHeightAt(t, x, z + radius) > y + STEP ||
+        terrainHeightAt(t, x, z - radius) > y + STEP
+      ) return true;
     }
   }
   return false;
@@ -647,10 +653,15 @@ export function groundAt(x: number, z: number, y: number, radius = 0.3): number 
     }
   });
   if (currentMap === "naval") {
-    for (const isl of ARCHIPELAGO_WORLD.organicIslands) {
-      if (Math.abs(x - isl.x) > isl.maxR + radius || Math.abs(z - isl.z) > isl.maxR + radius) continue;
-      const h = islandHeightAt(isl, x, z, radius * 0.5);
-      if (h <= y + STEP && h > g) g = h;
+    const t = ARCHIPELAGO_WORLD.terrain;
+    const hCenter = terrainHeightAt(t, x, z);
+    if (hCenter <= y + STEP && hCenter > g) g = hCenter;
+    if (radius > 0.8) {
+      const r = radius * 0.6;
+      for (const [sx, sz] of [[x + r, z], [x - r, z], [x, z + r], [x, z - r]] as const) {
+        const hs = terrainHeightAt(t, sx, sz);
+        if (hs <= y + STEP && hs > g) g = hs;
+      }
     }
   }
   return g;
@@ -743,18 +754,13 @@ export function rayBlocked(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: n
       }
   }
   if (currentMap === "naval") {
-    for (const isl of ARCHIPELAGO_WORLD.organicIslands) {
-      if (!rayBox(origin, dir, maxDist, isl.x - isl.maxR, isl.x + isl.maxR, 0, isl.top, isl.z - isl.maxR, isl.z + isl.maxR)) continue;
-      const tNear = Math.max(0, Math.hypot(isl.x - origin.x, isl.z - origin.z) - isl.maxR - 2);
-      const tFar = Math.min(maxDist, tNear + isl.maxR * 2 + 4);
-      const steps = Math.max(4, Math.ceil((tFar - tNear) / 4));
-      const dtRay = Math.max(2, (tFar - tNear) / steps);
-      for (let t = tNear; t <= tFar; t += dtRay) {
-        const px = origin.x + dir.x * t;
-        const py = origin.y + dir.y * t;
-        const pz = origin.z + dir.z * t;
-        if (py >= 0 && py <= isl.top && py <= islandHeightAt(isl, px, pz, 0.05)) return true;
-      }
+    const terrain = ARCHIPELAGO_WORLD.terrain;
+    for (let t = 4; t <= maxDist; t += 8) {
+      const py = origin.y + dir.y * t;
+      if (py < 0 || py > 5) continue;
+      const px = origin.x + dir.x * t;
+      const pz = origin.z + dir.z * t;
+      if (py <= terrainHeightAt(terrain, px, pz)) return true;
     }
   }
   return false;
