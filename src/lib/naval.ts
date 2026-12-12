@@ -741,10 +741,10 @@ const HYDROFOIL_SPOTS: [number, number, number][] = [
   [375, -310, 1.2],
   [-535, -10, 0],
   [-75, 395, 2.2],
-  [190, 80, -1.2],
-  [540, -10, 2.5],
-  [-615, 220, 0.3],
-  [90, -520, 1.7],
+  [190, 260, -1.2],
+  [585, 110, 2.5],
+  [-580, -60, 0.3],
+  [-145, -365, 1.7],
 ];
 
 const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [
@@ -766,7 +766,7 @@ export function resetNavalFleet(mapId: MapId = "naval") {
       homeZ: z,
       homeYaw: yaw,
       x,
-      y: 0.7,
+      y: 0.85,
       z,
       yaw,
       pitch: 0,

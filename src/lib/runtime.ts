@@ -129,14 +129,15 @@ export function initRun() {
   runtime.missileCd = 0;
   runtime.transit = currentMap === "naval" ? [] : makeTransit();
   resetNavalFleet(currentMap);
-  if (currentMap === "city") {
-    for (const hf of navalFleet.hydrofoils) {
+  for (const hf of navalFleet.hydrofoils) {
+    if (currentMap === "city") {
       const spot = findFree(hf.homeX, hf.homeZ, 3, 0);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;
       hf.x = spot.x;
       hf.z = spot.z;
     }
+    hf.y = (currentMap === "naval" ? groundAt(hf.x, hf.z, 25) : 0) + 0.85;
   }
   runtime.bombs = [];
   runtime.blasts = [];

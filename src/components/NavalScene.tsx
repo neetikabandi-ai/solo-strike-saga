@@ -807,7 +807,7 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
         fl.scale.set(1, stretch, 1);
         (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
       }
-      if (water && wakeRef.current && !h.airborne && Math.abs(h.speed) > 2) {
+      if (water && wakeRef.current && !h.airborne && h.y < 1.35 && Math.abs(h.speed) > 2) {
         const wx = h.x + Math.sin(h.yaw) * 9;
         const wz = h.z + Math.cos(h.yaw) * 9;
         CHILD_OBJ.position.set(wx, 0.06, wz);

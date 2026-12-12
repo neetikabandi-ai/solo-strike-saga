@@ -452,8 +452,10 @@ export function Player() {
       hf.yaw -= strafe * (afterburner ? 1.05 : 1.35) * dt;
       look.yaw = hf.yaw;
 
+      const curGround = groundAt(hf.x, hf.z, hf.y + 1.5, 1.2);
+      const agl = hf.y - curGround;
       const takingOff = afterburner && hf.speed > 95;
-      const inAir = hf.y > 1.35 || takingOff;
+      const inAir = agl > 1.85 || takingOff;
       hf.airborne = inAir;
 
       if (inAir) {
@@ -469,7 +471,7 @@ export function Player() {
         const lift = afterburner ? Math.max(14, Math.sin(hf.pitch) * Math.min(hf.speed, 260)) : Math.sin(hf.pitch) * Math.min(Math.abs(hf.speed), 180) - 9;
         let ny = hf.y + lift * dt;
 
-        // Wrap across the ocean airspace when flying at Mach 30 so edge clamping doesn't stall the craft
+        // Wrap across the airspace when flying at Mach 30 so edge clamping doesn't stall the craft
         const edge = 1080;
         if (ny > 14) {
           if (nx > edge) nx -= edge * 2;
@@ -481,10 +483,10 @@ export function Player() {
           nz = clampMap(nz);
         }
 
-        const seaFloor = Math.max(0.7, groundAt(clampMap(nx), clampMap(nz), ny + 1, 1.5));
-        if (ny <= seaFloor) {
-          ny = seaFloor;
-          if (seaFloor <= 1.2) {
+        const hoverFloor = groundAt(clampMap(nx), clampMap(nz), ny + 1, 1.5) + 0.85;
+        if (ny <= hoverFloor) {
+          ny = hoverFloor;
+          if (!afterburner) {
             hf.pitch = 0;
             hf.airborne = false;
           }
@@ -493,18 +495,21 @@ export function Player() {
         hf.y = Math.min(ny, 650);
         hf.z = nz;
       } else {
-        hf.pitch *= Math.exp(-8 * dt);
         hf.roll += (-strafe * 0.25 - hf.roll) * (1 - Math.exp(-8 * dt));
         let nx = clampMap(hf.x - Math.sin(hf.yaw) * hf.speed * dt);
         let nz = clampMap(hf.z - Math.cos(hf.yaw) * hf.speed * dt);
-        if (collides(nx, nz, 2.2, 0.4) || groundAt(nx, nz, 3, 1.8) > 1.4) {
+        let nextGround = groundAt(nx, nz, Math.max(curGround + 2.2, hf.y + 1.2), 1.2);
+        if (collides(nx, nz, 2.0, Math.max(0.45, nextGround + 0.55))) {
           nx = hf.x;
           nz = hf.z;
+          nextGround = curGround;
           hf.speed *= 0.25;
         }
+        const slopePitch = THREE.MathUtils.clamp((nextGround - curGround) * 0.25, -0.32, 0.32);
+        hf.pitch += (slopePitch - hf.pitch) * (1 - Math.exp(-10 * dt));
         hf.x = nx;
-        hf.y = 0.7;
         hf.z = nz;
+        hf.y += (nextGround + 0.85 - hf.y) * (1 - Math.exp(-14 * dt));
       }
 
       pos.set(hf.x, hf.y, hf.z);
@@ -524,7 +529,7 @@ export function Player() {
         hf.z - Math.cos(hf.yaw) * 28,
       );
       setFov(hf.speed > 180 ? Math.min(118, 86 + mach * 1.1) : 78 + Math.min(Math.abs(hf.speed), 140) * 0.06);
-      const modeLabel = hf.airborne ? (mach >= 1 ? `JET FLIGHT · MACH ${mach.toFixed(1)}` : "AIRBORNE") : "HYDROFOIL";
+      const modeLabel = hf.airborne ? (mach >= 1 ? `JET FLIGHT · MACH ${mach.toFixed(1)}` : "AIRBORNE") : "HOVER";
       const pr = `${hf.name} (${modeLabel}) · ${Math.round(hf.speed)}/${HYDROFOIL_MACH30_SPEED} m/s · Shift afterburn Mach 30 flight · SPACE/click fire · E exit`;
       if (store.prompt !== pr) set({ prompt: pr });
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
@@ -542,7 +547,7 @@ export function Player() {
           set({ phase: "dive", prompt: null });
         } else {
           const spot = findFree(clampMap(hf.x + 5), clampMap(hf.z), 0.6, gy);
-          hf.y = 0.7;
+          hf.y = gy + 0.85;
           hf.pitch = 0;
           hf.roll = 0;
           hf.airborne = false;

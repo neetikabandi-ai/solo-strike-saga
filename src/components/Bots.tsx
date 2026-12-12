@@ -289,11 +289,13 @@ export function Bots() {
           const distance = Math.hypot(dx, dz);
           const targetYaw = Math.atan2(-dx, -dz);
 
+          const curGround = groundAt(hf.x, hf.z, hf.y + 1.5, 1.2);
+          const agl = hf.y - curGround;
+
           const probeX = clampMap(hf.x - Math.sin(hf.yaw) * 18);
           const probeZ = clampMap(hf.z - Math.cos(hf.yaw) * 18);
-          const blockedAhead =
-            collides(probeX, probeZ, 2.4, 0.4) ||
-            (currentMap === "naval" && groundAt(probeX, probeZ, 3, 2) > 1.4);
+          const probeGround = groundAt(probeX, probeZ, Math.max(curGround + 2.5, hf.y + 1.5), 1.2);
+          const blockedAhead = collides(probeX, probeZ, 2.2, Math.max(0.45, probeGround + 0.55));
 
           const wantsShift =
             !returning &&
@@ -306,11 +308,12 @@ export function Bots() {
           const yawVel = (hf.yaw - prevYaw) / Math.max(dt, 0.001);
 
           const takingOff = wantsShift && hf.speed > 95;
-          const inAir = hf.y > 1.35 || takingOff;
+          const inAir = agl > 1.85 || takingOff;
           hf.airborne = inAir;
 
           if (inAir) {
-            const targetAlt = returning ? 0.7 : wantsShift ? 55 + (bot.id % 5) * 14 : 28;
+            const homeGround = groundAt(hf.homeX, hf.homeZ, 25) + 0.85;
+            const targetAlt = returning ? homeGround : wantsShift ? 55 + (bot.id % 5) * 14 : 28;
             const altErr = targetAlt - hf.y;
             const targetPitch = returning
               ? THREE.MathUtils.clamp(altErr * 0.015, -0.55, 0.25)
@@ -322,7 +325,7 @@ export function Bots() {
             let nx = hf.x - Math.sin(hf.yaw) * cpH * hf.speed * dt;
             let nz = hf.z - Math.cos(hf.yaw) * cpH * hf.speed * dt;
             const climb = wantsShift
-              ? (hf.y < 14 ? Math.max(18, Math.sin(hf.pitch) * 120) : Math.sin(hf.pitch) * Math.min(Math.abs(hf.speed), 240))
+              ? (agl < 14 ? Math.max(18, Math.sin(hf.pitch) * 120) : Math.sin(hf.pitch) * Math.min(Math.abs(hf.speed), 240))
               : THREE.MathUtils.clamp(altErr * 1.4, -22, 24);
             let ny = hf.y + climb * dt;
 
@@ -337,10 +340,10 @@ export function Bots() {
               nz = clampMap(nz);
             }
 
-            const floorY = Math.max(0.7, groundAt(clampMap(nx), clampMap(nz), ny + 1, 1.5));
+            const floorY = groundAt(clampMap(nx), clampMap(nz), ny + 1, 1.5) + 0.85;
             if (ny <= floorY) {
               ny = floorY;
-              if (floorY <= 1.2) {
+              if (!wantsShift) {
                 hf.pitch = 0;
                 hf.airborne = false;
               }
@@ -349,33 +352,37 @@ export function Bots() {
             hf.y = Math.min(ny, 650);
             hf.z = nz;
           } else {
-            hf.pitch *= Math.exp(-8 * dt);
             hf.roll += (THREE.MathUtils.clamp(-yawVel * 0.2, -0.35, 0.35) - hf.roll) * (1 - Math.exp(-7 * dt));
             let nx = clampMap(hf.x - Math.sin(hf.yaw) * hf.speed * dt);
             let nz = clampMap(hf.z - Math.cos(hf.yaw) * hf.speed * dt);
-            if (collides(nx, nz, 2.2, 0.4) || (currentMap === "naval" && groundAt(nx, nz, 3, 1.8) > 1.4)) {
+            let nextGround = groundAt(nx, nz, Math.max(curGround + 2.2, hf.y + 1.2), 1.2);
+            if (collides(nx, nz, 2.0, Math.max(0.45, nextGround + 0.55))) {
               nx = hf.x;
               nz = hf.z;
+              nextGround = curGround;
               hf.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.9;
               hf.speed *= 0.4;
             }
+            const slopePitch = THREE.MathUtils.clamp((nextGround - curGround) * 0.25, -0.3, 0.3);
+            hf.pitch += (slopePitch - hf.pitch) * (1 - Math.exp(-10 * dt));
             hf.x = nx;
-            hf.y = 0.7;
             hf.z = nz;
+            hf.y += (nextGround + 0.85 - hf.y) * (1 - Math.exp(-14 * dt));
           }
 
           bot.pos.set(hf.x, hf.y, hf.z);
           bot.yaw = hf.yaw;
 
           const returnDist = Math.hypot(hf.homeX - hf.x, hf.homeZ - hf.z);
-          if (returning && ((returnDist < 34 && hf.y < 6) || bot.vehicleTime < -8)) {
+          const returnAgl = hf.y - groundAt(clampMap(hf.x), clampMap(hf.z), hf.y + 1.5, 1.2);
+          if (returning && ((returnDist < 34 && returnAgl < 4) || bot.vehicleTime < -8)) {
             const cx = clampMap(hf.x);
             const cz = clampMap(hf.z);
             const landedY = groundAt(cx, cz, 40);
             const spot = findFree(cx, cz, 0.8, landedY);
             hf.x = cx;
             hf.z = cz;
-            hf.y = 0.7;
+            hf.y = landedY + 0.85;
             hf.pitch = 0;
             hf.roll = 0;
             hf.speed = 0;
