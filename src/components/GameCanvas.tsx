@@ -12,13 +12,16 @@ import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
 import { AirportAircraft, GliderAvatar, LaunchPads, MaglevTrain, Vehicles } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
+import { NavalFleet } from "./NavalFleet";
 import { Zone } from "./Zone";
 import { ZoneController } from "./ZoneController";
+import { useGameStore } from "../store/useGameStore";
 
 initRun();
 
 export function GameCanvas() {
   const wrap = useRef<HTMLDivElement>(null);
+  const mapId = useGameStore((s) => s.mapId);
   useEffect(() => {
     if (!wrap.current) return;
     return installInput(wrap.current);
@@ -27,8 +30,8 @@ export function GameCanvas() {
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0">
       <Canvas shadows dpr={[1, 1.5]} camera={{ position: [0, 10, 14], fov: 70, far: 2500, near: 0.05 }}>
-        <color attach="background" args={["#070a14"]} />
-        <fog attach="fog" args={["#1a0f2e", 40, 260]} />
+        <color attach="background" args={[mapId === "naval" ? "#0b1b34" : "#070a14"]} />
+        <fog attach="fog" args={mapId === "naval" ? ["#0f2442", 140, 720] : ["#1a0f2e", 40, 260]} />
         <hemisphereLight args={["#6d5bd0", "#0b1024", 0.9]} />
         <ambientLight intensity={0.35} color="#8fa3ff" />
         <directionalLight
@@ -50,20 +53,21 @@ export function GameCanvas() {
         </Environment>
         <Suspense fallback={null}>
           <Ground />
-          <Structures />
+          <Structures key={`structures-${mapId}`} />
           <Player />
           <Bots />
           <ViewModel />
           <BattleBus />
-          <LaunchPads />
-          <Vehicles />
+          <LaunchPads key={`pads-${mapId}`} />
+          <Vehicles key={`vehicles-${mapId}`} />
           <GliderAvatar />
-          <MaglevTrain />
-          <AirportAircraft />
-          <Aircraft />
-          <TransitFleet />
+          {mapId === "city" && <MaglevTrain />}
+          {mapId === "city" && <AirportAircraft />}
+          {mapId === "naval" && <NavalFleet />}
+          <Aircraft key={`aircraft-${mapId}`} />
+          <TransitFleet key={`transit-${mapId}`} />
           <Nukes />
-          <Beacons />
+          <Beacons key={`beacons-${mapId}`} />
         </Suspense>
         <Zone />
         <ZoneController />

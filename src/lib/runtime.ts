@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { resetNavalFleet } from "./naval";
-import { CHEST_SPOTS, currentMap, clampMap, findFree, LOOP, POIS, TRAIN_Y, VEHICLE_SPOTS } from "./world";
+import { CHEST_SPOTS, currentMap, clampMap, findFree, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, makeAircraft, makeTransit, type Aircraft, type Blast, type Bomb, type Transit } from "./fleet";
 import { assignStartingCarDrivers, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
-import { TOTAL_BOTS } from "../store/useGameStore";
+import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
 export { TRAIN_Y };
 
@@ -84,6 +84,7 @@ export function busPos(t: number, out: THREE.Vector3) {
 const TMP = new THREE.Vector3();
 
 export function initRun() {
+  setWorldMap(useGameStore.getState().mapId);
   const a = Math.random() * Math.PI * 2;
   const off = (Math.random() - 0.5) * 500;
   const px = -Math.sin(a) * off;
@@ -108,7 +109,7 @@ export function initRun() {
   const startingCarDrivers = assignStartingCarDrivers(runtime.vehicles, 3);
   runtime.driving = -1;
   runtime.ridingTrain = -1;
-  runtime.aircraft = makeAircraft();
+  runtime.aircraft = makeAircraft(currentMap);
   runtime.piloting = -1;
   runtime.riding = -1;
   runtime.sub = -1;

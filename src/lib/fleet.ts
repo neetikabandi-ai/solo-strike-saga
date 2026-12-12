@@ -1,4 +1,5 @@
 import { CELL_W, mulberry32, TOWER_TOPS } from "./world";
+import type { MapId } from "./naval";
 
 /** Player-flyable aircraft. Parked until mounted. */
 export type Aircraft = {
@@ -63,10 +64,21 @@ const JET_SPOTS = [
   [680, -500],
 ] as const;
 
-export function makeAircraft(): Aircraft[] {
+const NAVAL_JET_SPOTS = [
+  [-210, -15],
+  [-180, -15],
+  [-150, -15],
+  [-120, -15],
+  [-90, -15],
+] as const;
+
+export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
   const list: Aircraft[] = [];
-  JET_SPOTS.forEach(([x, z], i) => {
-    const home = { x, y: 0.4, z, yaw: Math.PI / 2 };
+  const jets = mapId === "naval" ? NAVAL_JET_SPOTS : JET_SPOTS;
+  const jetY = mapId === "naval" ? 16.8 : 0.4;
+  const jetYaw = mapId === "naval" ? -Math.PI / 2 : Math.PI / 2;
+  jets.forEach(([x, z], i) => {
+    const home = { x, y: jetY, z, yaw: jetYaw };
     list.push({ id: i, kind: "jet", pilotBotId: null, ...home, pitch: 0, speed: 0, home });
   });
   TOWER_TOPS.slice(0, HELI_COUNT).forEach((t, i) => {

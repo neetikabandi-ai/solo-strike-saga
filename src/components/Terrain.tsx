@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { runtime } from "../lib/runtime";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES } from "../lib/world";
 import { makeConcreteTexture, makeGroundTexture, makeWindowTexture } from "../lib/textures";
+import { useGameStore } from "../store/useGameStore";
 
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -13,12 +14,22 @@ const C = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function Ground() {
+  const mapId = useGameStore((s) => s.mapId);
   const tex = useMemo(() => {
     const t = makeGroundTexture();
     t.repeat.set(160, 160);
     return t;
   }, []);
   useEffect(() => () => tex.dispose(), [tex]);
+
+  if (mapId === "naval") {
+    return (
+      <mesh rotation-x={-Math.PI / 2} position-y={-0.3} receiveShadow>
+        <planeGeometry args={[6000, 6000]} />
+        <meshStandardMaterial color="#0b2447" roughness={0.18} metalness={0.55} />
+      </mesh>
+    );
+  }
 
   return (
     <group>
@@ -36,12 +47,13 @@ export function Ground() {
 }
 
 export function Structures() {
+  const mapId = useGameStore((s) => s.mapId);
   const concrete = useMemo(() => makeConcreteTexture(), []);
   const windows = useMemo(() => makeWindowTexture(), []);
   useEffect(() => () => { concrete.dispose(); windows.dispose(); }, [concrete, windows]);
-  const solids = useMemo(() => OBSTACLES.filter((b) => b.kind !== "rock" && b.kind !== "tower"), []);
-  const towers = useMemo(() => OBSTACLES.filter((b) => b.kind === "tower"), []);
-  const rocks = useMemo(() => OBSTACLES.filter((b) => b.kind === "rock"), []);
+  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower"), [mapId]);
+  const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
+  const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
   const solidRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
@@ -81,7 +93,7 @@ export function Structures() {
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [solids, towers, rocks]);
+  }, [mapId, solids, towers, rocks]);
 
   return (
     <group>

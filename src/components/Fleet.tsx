@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { NUKE_RADIUS } from "../lib/fleet";
 import { runtime, trainCars } from "../lib/runtime";
 import { POIS, TOWER_TOPS } from "../lib/world";
+import { useGameStore } from "../store/useGameStore";
 
 function FighterJet() {
   return (
@@ -197,6 +198,7 @@ function Beam({ x, y, z, color, width = 2.2 }: { x: number; y: number; z: number
 }
 
 export function Beacons() {
+  const mapId = useGameStore((s) => s.mapId);
   const train = useRef<THREE.Group>(null);
   useFrame(() => {
     const c = trainCars[1]!;
@@ -206,9 +208,11 @@ export function Beacons() {
     <>
       {POIS.map((p, i) => <Beam key={p.name} x={p.x} y={0} z={p.z} color={DISTRICT_COLORS[i % DISTRICT_COLORS.length]!} width={3} />)}
       {TOWER_TOPS.map((t, i) => <Beam key={i} x={t.x} y={t.y} z={t.z} color="#fde68a" width={1.4} />)}
-      <group ref={train}>
-        <Beam x={0} y={0} z={0} color="#10f0a0" width={2.6} />
-      </group>
+      {mapId === "city" && (
+        <group ref={train}>
+          <Beam x={0} y={0} z={0} color="#10f0a0" width={2.6} />
+        </group>
+      )}
     </>
   );
 }

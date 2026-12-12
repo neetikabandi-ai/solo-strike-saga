@@ -13,6 +13,7 @@ export type Box = {
   kind: "building" | "wall" | "rock" | "floor" | "step" | "tower";
   color: string;
   g: number;
+  visual?: boolean;
 };
 
 /** Visual-only neon trim. */
@@ -551,6 +552,33 @@ const GROUPS = WORLD.groups;
 const CELL = 24;
 const GRID = new Map<number, Box[]>();
 const key = (cx: number, cz: number) => cx * 100003 + cz;
+const NAVAL_GROUPS: Group[] = (() => {
+  const byG = new Map<number, Box[]>();
+  for (const b of ARCHIPELAGO_WORLD.boxes) {
+    let arr = byG.get(b.g);
+    if (!arr) byG.set(b.g, (arr = []));
+    arr.push(b as Box);
+  }
+  const out: Group[] = [];
+  for (const items of byG.values()) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, top = 0;
+    for (const b of items) {
+      minX = Math.min(minX, b.x - b.w / 2);
+      maxX = Math.max(maxX, b.x + b.w / 2);
+      minZ = Math.min(minZ, b.z - b.d / 2);
+      maxZ = Math.max(maxZ, b.z + b.d / 2);
+      top = Math.max(top, b.y0 + b.h);
+    }
+    out.push({ minX: minX - 0.2, maxX: maxX + 0.2, minZ: minZ - 0.2, maxZ: maxZ + 0.2, top, items });
+  }
+  return out;
+})();
+export let currentMap: MapId = "city";
+let activeGroups: Group[] = GROUPS;
+const GCELL = 48;
+const GGRID = new Map<number, number[]>();
+let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length));
+let stampId = 0;
 function rebuildGrid() {
   GRID.clear();
   for (const b of OBSTACLES) {
@@ -564,6 +592,18 @@ function rebuildGrid() {
         arr.push(b);
       }
   }
+  activeGroups = currentMap === "naval" ? NAVAL_GROUPS : GROUPS;
+  if (STAMP.length < activeGroups.length) STAMP = new Uint32Array(activeGroups.length);
+  GGRID.clear();
+  activeGroups.forEach((g, idx) => {
+    for (let cx = Math.floor(g.minX / GCELL); cx <= Math.floor(g.maxX / GCELL); cx++)
+      for (let cz = Math.floor(g.minZ / GCELL); cz <= Math.floor(g.maxZ / GCELL); cz++) {
+        const k = key(cx, cz);
+        let a = GGRID.get(k);
+        if (!a) GGRID.set(k, (a = []));
+        a.push(idx);
+      }
+  });
 }
 rebuildGrid();
 function near(x: number, z: number, r: number, fn: (b: Box) => boolean | void) {
@@ -618,8 +658,13 @@ export function findFree(x: number, z: number, r = 0.8): { x: number; z: number 
   return { x, z };
 }
 
+export function mapHalf() {
+  return currentMap === "naval" ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
+}
+
 export function clampMap(v: number) {
-  return THREE.MathUtils.clamp(v, -MAP_HALF + 3, MAP_HALF - 3);
+  const h = mapHalf();
+  return THREE.MathUtils.clamp(v, -h + 3, h - 3);
 }
 
 /** Slide-along-walls resolution, axis by axis. */
@@ -653,20 +698,7 @@ function rayBox(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, minX
   return t1 >= 0 && t0 <= maxDist;
 }
 
-// group-level spatial hash for ray queries
-const GCELL = 48;
-const GGRID = new Map<number, number[]>();
-GROUPS.forEach((g, idx) => {
-  for (let cx = Math.floor(g.minX / GCELL); cx <= Math.floor(g.maxX / GCELL); cx++)
-    for (let cz = Math.floor(g.minZ / GCELL); cz <= Math.floor(g.maxZ / GCELL); cz++) {
-      const k = key(cx, cz);
-      let a = GGRID.get(k);
-      if (!a) GGRID.set(k, (a = []));
-      a.push(idx);
-    }
-});
-const STAMP = new Uint32Array(GROUPS.length);
-let stampId = 0;
+
 
 /** Ray vs boxes (grid + per-building broadphase) — bullets and line of sight. */
 export function rayBlocked(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): boolean {
@@ -687,7 +719,7 @@ export function rayBlocked(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: n
         for (const idx of arr) {
           if (STAMP[idx] === stampId) continue;
           STAMP[idx] = stampId;
-          const g = GROUPS[idx]!;
+          const g = activeGroups[idx]!;
           if (!rayBox(origin, dir, maxDist, g.minX, g.maxX, 0, g.top, g.minZ, g.maxZ)) continue;
           for (const b of g.items) {
             if (rayBox(origin, dir, maxDist, b.x - b.w / 2, b.x + b.w / 2, b.y0, b.y0 + b.h, b.z - b.d / 2, b.z + b.d / 2)) return true;
@@ -735,7 +767,6 @@ const NAVAL_DATA = {
   tops: ARCHIPELAGO_WORLD.tops, pois: ARCHIPELAGO_WORLD.pois, neon: ARCHIPELAGO_WORLD.neon, lamps: ARCHIPELAGO_WORLD.lamps,
 };
 const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
-export let currentMap: MapId = "city";
 /** Swap every shared world table in place so all importers see the chosen map. */
 export function setWorldMap(id: MapId) {
   if (id === currentMap) return;

@@ -519,7 +519,7 @@ export function Player() {
         break;
       }
     }
-    const car = carUnder(pos.x, pos.z);
+    const car = !naval ? carUnder(pos.x, pos.z) : -1;
     if (car >= 0 && height.current >= TRAIN_ROOF - 1.5 && height.current <= TRAIN_ROOF + 1.1 && vy.current <= 0) {
       floor = Math.max(floor, TRAIN_ROOF);
       const pc = prevCars[car]!, nc = trainCars[car]!;
@@ -608,7 +608,7 @@ export function Player() {
     if (height.current < 2) for (const v of runtime.transit) if (Math.hypot(v.x - pos.x, v.z - pos.z) < (v.kind === "bus" ? 6 : 4)) nearRide = v.id;
 
     let nearTrainCar = -1;
-    for (let i = 0; i < trainCars.length; i++) {
+    if (!naval) for (let i = 0; i < trainCars.length; i++) {
       const tc = trainCars[i]!;
       const d = Math.hypot(tc.x - pos.x, tc.z - pos.z);
       if (d < 4.5 && Math.abs(height.current - TRAIN_Y) < 4.5) {

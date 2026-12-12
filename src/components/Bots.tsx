@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { addTracer, hurtBot, runtime, type Bot } from "../lib/runtime";
-import { clampMap, collides, findFree, groundAt, MAP_HALF, moveWithCollision, rayBlocked } from "../lib/world";
+import { clampMap, collides, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable } from "../lib/botActions";
 import { useGameStore } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
@@ -182,9 +182,9 @@ export function Bots() {
           const ang = Math.random() * Math.PI * 2;
           const r = 12 + Math.random() * 25;
           bot.dest.set(
-            THREE.MathUtils.clamp(bot.pos.x + Math.cos(ang) * r, -MAP_HALF + 5, MAP_HALF - 5),
+            THREE.MathUtils.clamp(bot.pos.x + Math.cos(ang) * r, -mapHalf() + 5, mapHalf() - 5),
             0,
-            THREE.MathUtils.clamp(bot.pos.z + Math.sin(ang) * r, -MAP_HALF + 5, MAP_HALF - 5)
+            THREE.MathUtils.clamp(bot.pos.z + Math.sin(ang) * r, -mapHalf() + 5, mapHalf() - 5)
           );
         }
       }
