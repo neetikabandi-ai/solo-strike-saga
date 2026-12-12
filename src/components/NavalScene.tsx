@@ -1,12 +1,14 @@
 import { useGLTF } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import corvetteAsset from "../assets/models/corvette.glb.asset.json";
 import subAsset from "../assets/models/missile-submarine.glb.asset.json";
 import carrierAsset from "../assets/models/naval-carrier.glb.asset.json";
 import linerAsset from "../assets/models/pool-liner.glb.asset.json";
-import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet } from "../lib/naval";
+import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet, type NavalMooredShip } from "../lib/naval";
+import { runtime } from "../lib/runtime";
+import { useGameStore } from "../store/useGameStore";
 
 const CARRIER_URL = carrierAsset.url;
 const LINER_URL = linerAsset.url;
@@ -192,9 +194,76 @@ function SubmarineFallback() {
   );
 }
 
-/** Renders all moored harbor ships (hulls, superstructures, cabins, funnels) in 4 batched draw calls. */
+function applyMooredShipTransform(
+  s: NavalMooredShip,
+  i: number,
+  hullRef: React.RefObject<THREE.InstancedMesh | null>,
+  deckRef: React.RefObject<THREE.InstancedMesh | null>,
+  bridgeRef: React.RefObject<THREE.InstancedMesh | null>,
+  stackRef: React.RefObject<THREE.InstancedMesh | null>,
+) {
+  const length = Math.max(s.w, s.d);
+  const beam = Math.min(s.w, s.d);
+
+  PARENT_OBJ.position.set(s.x, 0, s.z);
+  PARENT_OBJ.rotation.set(0, s.yaw, 0);
+  PARENT_OBJ.scale.setScalar(1);
+  PARENT_OBJ.updateMatrix();
+
+  CHILD_OBJ.position.set(0, s.deckY / 2 - 0.3, 0);
+  CHILD_OBJ.rotation.set(0, 0, 0);
+  CHILD_OBJ.scale.set(beam, s.deckY - 0.2, length);
+  CHILD_OBJ.updateMatrix();
+  OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+  hullRef.current?.setMatrixAt(i, OUT_MAT);
+
+  CHILD_OBJ.position.set(0, s.deckY - 0.1, 0);
+  CHILD_OBJ.scale.set(beam * 0.94, 0.24, length * 0.95);
+  CHILD_OBJ.updateMatrix();
+  OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+  deckRef.current?.setMatrixAt(i, OUT_MAT);
+
+  CHILD_OBJ.position.set(0, s.deckY + 2.8, length * 0.28);
+  CHILD_OBJ.scale.set(beam * 0.65, 5.4, length * 0.22);
+  CHILD_OBJ.updateMatrix();
+  OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+  bridgeRef.current?.setMatrixAt(i, OUT_MAT);
+
+  CHILD_OBJ.position.set(0, s.deckY + 6.4, length * 0.31);
+  CHILD_OBJ.scale.set(beam * 0.2, 2.4, beam * 0.2);
+  CHILD_OBJ.updateMatrix();
+  OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
+  stackRef.current?.setMatrixAt(i, OUT_MAT);
+}
+
+/** Textured, ridable moored ships rendered in 4 batched instanced draw calls. */
 function InstancedMooredShips() {
   const ships = ARCHIPELAGO_WORLD.mooredShips;
+  const runSeed = useGameStore((s) => s.runSeed);
+  const [rawMetal, rawWood] = useLoader(THREE.TextureLoader, ["/textures/metal.jpg", "/textures/wood.jpg"]);
+
+  const { metalMap, woodMap } = useMemo(() => {
+    const m = rawMetal.clone();
+    m.wrapS = THREE.RepeatWrapping;
+    m.wrapT = THREE.RepeatWrapping;
+    m.repeat.set(2, 2);
+    m.colorSpace = THREE.SRGBColorSpace;
+    m.needsUpdate = true;
+
+    const w = rawWood.clone();
+    w.wrapS = THREE.RepeatWrapping;
+    w.wrapT = THREE.RepeatWrapping;
+    w.repeat.set(2, 4);
+    w.colorSpace = THREE.SRGBColorSpace;
+    w.needsUpdate = true;
+    return { metalMap: m, woodMap: w };
+  }, [rawMetal, rawWood]);
+
+  useEffect(() => () => {
+    metalMap.dispose();
+    woodMap.dispose();
+  }, [metalMap, woodMap]);
+
   const hullRef = useRef<THREE.InstancedMesh>(null);
   const deckRef = useRef<THREE.InstancedMesh>(null);
   const bridgeRef = useRef<THREE.InstancedMesh>(null);
@@ -202,75 +271,91 @@ function InstancedMooredShips() {
 
   useLayoutEffect(() => {
     ships.forEach((s, i) => {
-      const length = s.alongX ? s.w : s.d;
-      const beam = s.alongX ? s.d : s.w;
-      const yaw = s.alongX ? Math.PI / 2 : 0;
-
-      PARENT_OBJ.position.set(s.x, 0, s.z);
-      PARENT_OBJ.rotation.set(0, yaw, 0);
-      PARENT_OBJ.scale.setScalar(1);
-      PARENT_OBJ.updateMatrix();
-
-      // Hull
-      CHILD_OBJ.position.set(0, s.deckY / 2 - 0.3, 0);
-      CHILD_OBJ.rotation.set(0, 0, 0);
-      CHILD_OBJ.scale.set(beam, s.deckY - 0.2, length);
-      CHILD_OBJ.updateMatrix();
-      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
-      hullRef.current?.setMatrixAt(i, OUT_MAT);
+      applyMooredShipTransform(s, i, hullRef, deckRef, bridgeRef, stackRef);
       hullRef.current?.setColorAt(i, TMP_COLOR.set(s.color));
-
-      // Main deck surface
-      CHILD_OBJ.position.set(0, s.deckY - 0.1, 0);
-      CHILD_OBJ.scale.set(beam * 0.94, 0.24, length * 0.95);
-      CHILD_OBJ.updateMatrix();
-      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
-      deckRef.current?.setMatrixAt(i, OUT_MAT);
-
-      // Bridge / wheelhouse near stern
-      CHILD_OBJ.position.set(0, s.deckY + 2.8, length * 0.28);
-      CHILD_OBJ.scale.set(beam * 0.65, 5.4, length * 0.22);
-      CHILD_OBJ.updateMatrix();
-      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
-      bridgeRef.current?.setMatrixAt(i, OUT_MAT);
-
-      // Smokestack funnel
-      CHILD_OBJ.position.set(0, s.deckY + 6.4, length * 0.31);
-      CHILD_OBJ.scale.set(beam * 0.2, 2.4, beam * 0.2);
-      CHILD_OBJ.updateMatrix();
-      OUT_MAT.multiplyMatrices(PARENT_OBJ.matrix, CHILD_OBJ.matrix);
-      stackRef.current?.setMatrixAt(i, OUT_MAT);
     });
-
     for (const r of [hullRef, deckRef, bridgeRef, stackRef]) {
       if (!r.current) continue;
       r.current.instanceMatrix.needsUpdate = true;
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [ships]);
+  }, [ships, runSeed]);
+
+  // Update the currently piloted moored ship live in place (zero per-frame overhead otherwise)
+  useFrame(() => {
+    const idx = runtime.mooredShip;
+    if (idx < 0) return;
+    const s = ships[idx];
+    if (!s) return;
+    applyMooredShipTransform(s, idx, hullRef, deckRef, bridgeRef, stackRef);
+    for (const r of [hullRef, deckRef, bridgeRef, stackRef]) {
+      if (r.current) r.current.instanceMatrix.needsUpdate = true;
+    }
+  });
 
   if (!ships.length) return null;
 
   return (
     <group>
-      <instancedMesh ref={hullRef} args={[undefined, undefined, ships.length]}>
+      <instancedMesh ref={hullRef} args={[undefined, undefined, ships.length]} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.65} metalness={0.25} />
+        <meshStandardMaterial map={metalMap} roughness={0.62} metalness={0.28} />
       </instancedMesh>
-      <instancedMesh ref={deckRef} args={[undefined, undefined, ships.length]}>
+      <instancedMesh ref={deckRef} args={[undefined, undefined, ships.length]} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#94a3b8" roughness={0.75} />
+        <meshStandardMaterial map={woodMap} roughness={0.8} />
       </instancedMesh>
-      <instancedMesh ref={bridgeRef} args={[undefined, undefined, ships.length]}>
+      <instancedMesh ref={bridgeRef} args={[undefined, undefined, ships.length]} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
       </instancedMesh>
-      <instancedMesh ref={stackRef} args={[undefined, undefined, ships.length]}>
+      <instancedMesh ref={stackRef} args={[undefined, undefined, ships.length]} frustumCulled={false}>
         <cylinderGeometry args={[0.45, 0.55, 1, 8]} />
         <meshStandardMaterial color="#ea580c" roughness={0.6} />
       </instancedMesh>
     </group>
+  );
+}
+
+/** Organic jagged coastal boulders around irregular island shorelines using rock.jpg. */
+function InstancedCoastBoulders() {
+  const boulders = ARCHIPELAGO_WORLD.boulders;
+  const rawRock = useLoader(THREE.TextureLoader, "/textures/rock.jpg");
+  const rockMap = useMemo(() => {
+    const r = rawRock.clone();
+    r.wrapS = THREE.RepeatWrapping;
+    r.wrapT = THREE.RepeatWrapping;
+    r.repeat.set(2, 2);
+    r.colorSpace = THREE.SRGBColorSpace;
+    r.needsUpdate = true;
+    return r;
+  }, [rawRock]);
+
+  useEffect(() => () => rockMap.dispose(), [rockMap]);
+
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    boulders.forEach((b, i) => {
+      CHILD_OBJ.position.set(b.x, b.y, b.z);
+      CHILD_OBJ.rotation.set(0, b.ry, b.rz);
+      CHILD_OBJ.scale.set(b.sx, b.sy, b.sz);
+      CHILD_OBJ.updateMatrix();
+      ref.current?.setMatrixAt(i, CHILD_OBJ.matrix);
+    });
+    if (ref.current) {
+      ref.current.instanceMatrix.needsUpdate = true;
+      ref.current.computeBoundingSphere();
+    }
+  }, [boulders]);
+
+  if (!boulders.length) return null;
+
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, boulders.length]}>
+      <dodecahedronGeometry args={[1, 0]} />
+      <meshStandardMaterial map={rockMap} color="#9ca3af" roughness={0.95} flatShading />
+    </instancedMesh>
   );
 }
 
@@ -279,6 +364,18 @@ const FRONDS_PER_PALM = 7;
 /** Batches all island coconut trees into 4 instanced draw calls for high FPS. */
 function InstancedCoconutTrees() {
   const palms = ARCHIPELAGO_WORLD.palms;
+  const rawWood = useLoader(THREE.TextureLoader, "/textures/wood.jpg");
+  const barkMap = useMemo(() => {
+    const w = rawWood.clone();
+    w.wrapS = THREE.RepeatWrapping;
+    w.wrapT = THREE.RepeatWrapping;
+    w.repeat.set(1, 2);
+    w.colorSpace = THREE.SRGBColorSpace;
+    w.needsUpdate = true;
+    return w;
+  }, [rawWood]);
+  useEffect(() => () => barkMap.dispose(), [barkMap]);
+
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const nutRef = useRef<THREE.InstancedMesh>(null);
   const frondInnerRef = useRef<THREE.InstancedMesh>(null);
@@ -365,7 +462,7 @@ function InstancedCoconutTrees() {
     <group>
       <instancedMesh ref={trunkRef} args={[undefined, undefined, palms.length * 3]}>
         <cylinderGeometry args={[0.25, 0.36, 2.7, 6]} />
-        <meshStandardMaterial color="#7a5230" roughness={0.95} />
+        <meshStandardMaterial map={barkMap} color="#9c7248" roughness={0.95} />
       </instancedMesh>
       <instancedMesh ref={nutRef} args={[undefined, undefined, palms.length * 3]}>
         <sphereGeometry args={[0.24, 6, 6]} />
@@ -633,9 +730,12 @@ export function NavalScene() {
   return (
     <group>
       <IslandShallows />
-      <InstancedCoconutTrees />
+      <Suspense fallback={null}>
+        <InstancedCoastBoulders />
+        <InstancedCoconutTrees />
+        <InstancedMooredShips />
+      </Suspense>
       <InstancedBeachLoungers />
-      <InstancedMooredShips />
 
       {/* Single batched draw call for all moving ship & sub wakes */}
       <instancedMesh ref={wakeRef} args={[undefined, undefined, Math.max(1, totalWakes)]} frustumCulled={false}>

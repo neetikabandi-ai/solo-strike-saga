@@ -61,6 +61,8 @@ export const runtime = {
   ridingTrain: -1,
   teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number },
   sub: -1,
+  vessel: -1,
+  mooredShip: -1,
   missileCd: 0,
   aircraft: makeAircraft() as Aircraft[],
   piloting: -1,
@@ -113,6 +115,8 @@ export function initRun() {
   runtime.piloting = -1;
   runtime.riding = -1;
   runtime.sub = -1;
+  runtime.vessel = -1;
+  runtime.mooredShip = -1;
   runtime.missileCd = 0;
   runtime.transit = currentMap === "naval" ? [] : makeTransit();
   resetNavalFleet();

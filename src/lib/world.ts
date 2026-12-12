@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ARCHIPELAGO_WORLD, type MapId } from "./naval";
+import { ARCHIPELAGO_WORLD, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
   x: number;
@@ -14,6 +14,7 @@ export type Box = {
   color: string;
   g: number;
   visual?: boolean;
+  mat?: NavalMat;
 };
 
 /** Visual-only neon trim. */

@@ -6,7 +6,7 @@ import { addTracer, BUS_ALT, busPos, carUnder, hurtBot, runtime, trainCars, TRAI
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
-import { makeNavalMissile, navalFleet, updateNavalFleet, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
+import { ARCHIPELAGO_WORLD, makeNavalMissile, makeVesselShot, navalFleet, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
 import { currentMap } from "../lib/world";
 import { STORM_DPS, useGameStore } from "../store/useGameStore";
 
@@ -58,7 +58,7 @@ export function Player() {
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
     const naval = currentMap === "naval";
     if (naval) {
-      updateNavalFleet(phase === "menu" ? clock.elapsedTime : runtime.clock, runtime.sub);
+      updateNavalFleet(phase === "menu" ? clock.elapsedTime : runtime.clock, runtime.sub, runtime.vessel);
       runtime.missileCd -= dt;
       const ms = navalFleet.missiles;
       for (let i = ms.length - 1; i >= 0; i--) {
@@ -87,6 +87,8 @@ export function Player() {
       runtime.piloting = -1;
       runtime.riding = -1;
       runtime.sub = -1;
+      runtime.vessel = -1;
+      runtime.mooredShip = -1;
 
       if (t.ride) {
         let best = -1, bd = Infinity;
@@ -120,6 +122,8 @@ export function Player() {
         const v = navalFleet.vessels[t.vessel]!;
         runtime.ridingTrain = -1;
         runtime.sub = -1;
+      runtime.vessel = -1;
+      runtime.mooredShip = -1;
         height.current = v.y + v.deckY;
         pos.set(v.x, height.current, v.z);
         look.yaw = v.yaw;
@@ -322,10 +326,96 @@ export function Player() {
       }
       if (pressed.has("KeyE")) {
         runtime.sub = -1;
+      runtime.vessel = -1;
+      runtime.mooredShip = -1;
         sb.speed = 0;
         const spot = findFree(sb.x + 6, sb.z, 0.6);
         pos.set(spot.x, 0, spot.z);
         height.current = groundAt(spot.x, spot.z, 4);
+        set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
+    // ---- piloting a surface ship (liner / corvette) --------------
+    if (runtime.vessel >= 0 && navalFleet.vessels[runtime.vessel]) {
+      const v = navalFleet.vessels[runtime.vessel]!;
+      v.speed = updateShipSpeed(v.speed, fwd, k.has("ShiftLeft"), dt, v.kind === "liner");
+      v.yaw -= strafe * (v.kind === "liner" ? 0.45 : 0.78) * dt;
+      look.yaw = v.yaw;
+      let nx = clampMap(v.x - Math.sin(v.yaw) * v.speed * dt);
+      let nz = clampMap(v.z - Math.cos(v.yaw) * v.speed * dt);
+      if (collides(nx, nz, v.deckW * 0.42, 0.5) || groundAt(nx, nz, 4, v.deckW * 0.35) > 1.5) {
+        nx = v.x;
+        nz = v.z;
+        v.speed *= 0.25;
+      }
+      v.x = nx;
+      v.z = nz;
+      pos.set(v.x, v.y + v.deckY, v.z);
+      height.current = v.y + v.deckY;
+      runtime.altitude = height.current;
+      runtime.view.ads = false;
+      const back = v.deckL * 0.65 + 16;
+      cam.position.set(v.x + Math.sin(v.yaw) * back, v.deckY + 12 - AIM.y * 12, v.z + Math.cos(v.yaw) * back);
+      cam.lookAt(v.x - Math.sin(v.yaw) * 20, v.deckY + 2 + AIM.y * 16, v.z - Math.cos(v.yaw) * 20);
+      setFov(78 + Math.min(Math.abs(v.speed), 70) * 0.12);
+      const pr = `${v.name} · ${Math.round(v.speed)} m/s · W/S throttle · A/D steer · Shift boost · SPACE/click fire · E step on deck`;
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+        runtime.missileCd = 0.55;
+        navalFleet.missiles.push(makeVesselShot({ x: v.x, z: v.z, yaw: v.yaw, deckY: v.deckY }, Date.now() + Math.random()));
+      }
+      if (pressed.has("KeyE")) {
+        runtime.vessel = -1;
+        v.speed = 0;
+        pos.set(v.x, v.y + v.deckY, v.z);
+        height.current = v.y + v.deckY;
+        set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
+    // ---- piloting a moored harbor ship ---------------------------
+    if (runtime.mooredShip >= 0 && ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]) {
+      const ms = ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]!;
+      const len = Math.max(ms.w, ms.d);
+      const beam = Math.min(ms.w, ms.d);
+      ms.speed = updateShipSpeed(ms.speed, fwd, k.has("ShiftLeft"), dt, false);
+      ms.yaw -= strafe * 0.78 * dt;
+      look.yaw = ms.yaw;
+      let nx = clampMap(ms.x - Math.sin(ms.yaw) * ms.speed * dt);
+      let nz = clampMap(ms.z - Math.cos(ms.yaw) * ms.speed * dt);
+      if (collides(nx, nz, beam * 0.4, 0.5) || groundAt(nx, nz, 4, beam * 0.35) > 1.5) {
+        nx = ms.x;
+        nz = ms.z;
+        ms.speed *= 0.25;
+      }
+      ms.x = nx;
+      ms.z = nz;
+      pos.set(ms.x, ms.deckY, ms.z);
+      height.current = ms.deckY;
+      runtime.altitude = ms.deckY;
+      runtime.view.ads = false;
+      const back = len * 0.65 + 14;
+      cam.position.set(ms.x + Math.sin(ms.yaw) * back, ms.deckY + 10 - AIM.y * 10, ms.z + Math.cos(ms.yaw) * back);
+      cam.lookAt(ms.x - Math.sin(ms.yaw) * 18, ms.deckY + 2 + AIM.y * 14, ms.z - Math.cos(ms.yaw) * 18);
+      setFov(78 + Math.min(Math.abs(ms.speed), 70) * 0.12);
+      const pr = `${ms.name} · ${Math.round(ms.speed)} m/s · W/S throttle · A/D steer · Shift boost · SPACE/click fire · E step on deck`;
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+        runtime.missileCd = 0.55;
+        navalFleet.missiles.push(makeVesselShot(ms, Date.now() + Math.random()));
+      }
+      if (pressed.has("KeyE")) {
+        runtime.mooredShip = -1;
+        ms.speed = 0;
+        pos.set(ms.x, ms.deckY, ms.z);
+        height.current = ms.deckY;
         set({ prompt: null });
       }
       pressed.clear();
@@ -518,6 +608,18 @@ export function Player() {
         }
         break;
       }
+      for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
+        if (height.current < ms.deckY - 1.5 || height.current > ms.deckY + 1.1) continue;
+        const len = Math.max(ms.w, ms.d);
+        const beam = Math.min(ms.w, ms.d);
+        const dx = pos.x - ms.x, dz = pos.z - ms.z;
+        const c = Math.cos(ms.yaw), sn = Math.sin(ms.yaw);
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+        if (Math.abs(lx) <= beam / 2 && Math.abs(lz) <= len / 2) {
+          floor = Math.max(floor, ms.deckY);
+          break;
+        }
+      }
     }
     const car = !naval ? carUnder(pos.x, pos.z) : -1;
     if (car >= 0 && height.current >= TRAIN_ROOF - 1.5 && height.current <= TRAIN_ROOF + 1.1 && vy.current <= 0) {
@@ -618,11 +720,43 @@ export function Player() {
     }
 
     let nearSub = -1;
-    if (naval) for (const sb of navalFleet.submarines) if (Math.hypot(sb.x - pos.x, sb.z - pos.z) < 9 && height.current < 6) { nearSub = sb.id; break; }
+    let nearVessel = -1;
+    let nearMoored = -1;
+    if (naval) {
+      for (const sb of navalFleet.submarines) {
+        if (Math.hypot(sb.x - pos.x, sb.z - pos.z) < 9 && height.current < 6) { nearSub = sb.id; break; }
+      }
+      for (const v of navalFleet.vessels) {
+        const dx = pos.x - v.x, dz = pos.z - v.z;
+        const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+        if (Math.abs(lx) <= v.deckW / 2 + 6 && Math.abs(lz) <= v.deckL / 2 + 7 && height.current <= v.y + v.deckY + 4) {
+          nearVessel = v.id;
+          break;
+        }
+      }
+      if (nearVessel < 0) {
+        for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
+          const len = Math.max(ms.w, ms.d);
+          const beam = Math.min(ms.w, ms.d);
+          const dx = pos.x - ms.x, dz = pos.z - ms.z;
+          const c = Math.cos(ms.yaw), sn = Math.sin(ms.yaw);
+          const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+          if (Math.abs(lx) <= beam / 2 + 5 && Math.abs(lz) <= len / 2 + 6 && height.current <= ms.deckY + 4) {
+            nearMoored = ms.id;
+            break;
+          }
+        }
+      }
+    }
     const prompt = near 
       ? "Press F to open chest" 
       : nearSub >= 0
         ? "Press E to pilot missile submarine"
+      : nearVessel >= 0
+        ? `Press E to ride ${navalFleet.vessels[nearVessel]!.name}`
+      : nearMoored >= 0
+        ? `Press E to ride ${ARCHIPELAGO_WORLD.mooredShips[nearMoored]!.name}`
       : nearTrainCar >= 0 
         ? "Press E to board train" 
         : nearAir >= 0
@@ -638,6 +772,14 @@ export function Player() {
     if (nearSub >= 0 && pressed.has("KeyE")) {
       cancelActions();
       runtime.sub = nearSub;
+      set({ prompt: null });
+    } else if (nearVessel >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      runtime.vessel = nearVessel;
+      set({ prompt: null });
+    } else if (nearMoored >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      runtime.mooredShip = nearMoored;
       set({ prompt: null });
     } else if (nearAir >= 0 && pressed.has("KeyE")) {
       cancelActions();

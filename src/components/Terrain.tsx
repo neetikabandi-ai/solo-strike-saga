@@ -2,7 +2,7 @@ import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { runtime } from "../lib/runtime";
-import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES } from "../lib/world";
+import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES, type Box } from "../lib/world";
 import {
   makeConcreteTexture,
   makeGroundTexture,
@@ -19,7 +19,7 @@ const S = new THREE.Vector3();
 const C = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
 
-class WaterErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+class AssetBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state: { failed: boolean } = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -116,11 +116,11 @@ export function Ground() {
 
   if (mapId === "naval") {
     return (
-      <WaterErrorBoundary fallback={<NavalWaterFallback />}>
+      <AssetBoundary fallback={<NavalWaterFallback />}>
         <Suspense fallback={<NavalWaterFallback />}>
           <FastTexturedOcean />
         </Suspense>
-      </WaterErrorBoundary>
+      </AssetBoundary>
     );
   }
 
@@ -139,8 +139,182 @@ export function Ground() {
   );
 }
 
-export function Structures() {
-  const mapId = useGameStore((s) => s.mapId);
+function populateBoxInstances(ref: React.RefObject<THREE.InstancedMesh | null>, items: Box[], tintOffset = false) {
+  const mesh = ref.current;
+  if (!mesh) return;
+  items.forEach((b, i) => {
+    M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
+    mesh.setMatrixAt(i, M);
+    C.set(b.color);
+    if (tintOffset) C.offsetHSL(0, 0, 0.1);
+    mesh.setColorAt(i, C);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+}
+
+function prepStaticTex(src: THREE.Texture, repeat: number, srgb = true) {
+  const c = src.clone();
+  c.wrapS = THREE.RepeatWrapping;
+  c.wrapT = THREE.RepeatWrapping;
+  c.repeat.set(repeat, repeat);
+  if (srgb) c.colorSpace = THREE.SRGBColorSpace;
+  c.needsUpdate = true;
+  return c;
+}
+
+/** Realistic static-textured instanced world geometry for the Archipelago map. */
+function NavalTexturedStructures() {
+  const [rawSand, rawGrass, rawRock, rawWood, rawWoodBump, rawMetal, rawConcrete] = useLoader(THREE.TextureLoader, [
+    "/textures/sand.jpg",
+    "/textures/grass.jpg",
+    "/textures/rock.jpg",
+    "/textures/wood.jpg",
+    "/textures/wood_bump.jpg",
+    "/textures/metal.jpg",
+    "/textures/concrete.jpg",
+  ]);
+  const windows = useMemo(() => makeWindowTexture(), []);
+
+  const mats = useMemo(() => ({
+    sand: prepStaticTex(rawSand, 3),
+    grass: prepStaticTex(rawGrass, 3),
+    rock: prepStaticTex(rawRock, 2),
+    wood: prepStaticTex(rawWood, 2),
+    woodBump: prepStaticTex(rawWoodBump, 2, false),
+    metal: prepStaticTex(rawMetal, 2),
+    concrete: prepStaticTex(rawConcrete, 3),
+  }), [rawSand, rawGrass, rawRock, rawWood, rawWoodBump, rawMetal, rawConcrete]);
+
+  useEffect(() => () => {
+    windows.dispose();
+    Object.values(mats).forEach((t) => t.dispose());
+  }, [windows, mats]);
+
+  const groups = useMemo(() => {
+    const visible = OBSTACLES.filter((b) => b.visual !== false);
+    const sand: Box[] = [];
+    const grass: Box[] = [];
+    const wood: Box[] = [];
+    const metal: Box[] = [];
+    const concrete: Box[] = [];
+    const rock: Box[] = [];
+    const tower: Box[] = [];
+
+    for (const b of visible) {
+      if (b.kind === "tower") tower.push(b);
+      else if (b.kind === "rock" || b.mat === "rock") rock.push(b);
+      else if (b.mat === "sand") sand.push(b);
+      else if (b.mat === "grass") grass.push(b);
+      else if (b.mat === "wood") wood.push(b);
+      else if (b.mat === "metal") metal.push(b);
+      else concrete.push(b);
+    }
+    return { sand, grass, wood, metal, concrete, rock, tower };
+  }, []);
+
+  const sandRef = useRef<THREE.InstancedMesh>(null);
+  const grassRef = useRef<THREE.InstancedMesh>(null);
+  const woodRef = useRef<THREE.InstancedMesh>(null);
+  const metalRef = useRef<THREE.InstancedMesh>(null);
+  const concreteRef = useRef<THREE.InstancedMesh>(null);
+  const rockRef = useRef<THREE.InstancedMesh>(null);
+  const towerRef = useRef<THREE.InstancedMesh>(null);
+  const lampRef = useRef<THREE.InstancedMesh>(null);
+  const bulbRef = useRef<THREE.InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    populateBoxInstances(sandRef, groups.sand);
+    populateBoxInstances(grassRef, groups.grass);
+    populateBoxInstances(woodRef, groups.wood);
+    populateBoxInstances(metalRef, groups.metal);
+    populateBoxInstances(concreteRef, groups.concrete);
+    populateBoxInstances(rockRef, groups.rock);
+    populateBoxInstances(towerRef, groups.tower, true);
+
+    LAMPS.forEach((l, i) => {
+      M.compose(P.set(l.x, 6.5, l.z), Q.identity(), S.set(1, 1, 1));
+      lampRef.current?.setMatrixAt(i, M);
+      M.compose(P.set(l.x, 10.1, l.z), Q.identity(), S.set(1, 1, 1));
+      bulbRef.current?.setMatrixAt(i, M);
+    });
+    for (const r of [lampRef, bulbRef]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [groups]);
+
+  return (
+    <group>
+      {groups.sand.length > 0 && (
+        <instancedMesh ref={sandRef} args={[undefined, undefined, groups.sand.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.sand} roughness={0.92} metalness={0.02} />
+        </instancedMesh>
+      )}
+      {groups.grass.length > 0 && (
+        <instancedMesh ref={grassRef} args={[undefined, undefined, groups.grass.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.grass} roughness={0.88} metalness={0.02} />
+        </instancedMesh>
+      )}
+      {groups.wood.length > 0 && (
+        <instancedMesh ref={woodRef} args={[undefined, undefined, groups.wood.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.wood} bumpMap={mats.woodBump} bumpScale={0.06} roughness={0.82} />
+        </instancedMesh>
+      )}
+      {groups.metal.length > 0 && (
+        <instancedMesh ref={metalRef} args={[undefined, undefined, groups.metal.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.metal} roughness={0.48} metalness={0.35} />
+        </instancedMesh>
+      )}
+      {groups.concrete.length > 0 && (
+        <instancedMesh ref={concreteRef} args={[undefined, undefined, groups.concrete.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.concrete} roughness={0.85} />
+        </instancedMesh>
+      )}
+      {groups.rock.length > 0 && (
+        <instancedMesh ref={rockRef} args={[undefined, undefined, groups.rock.length]}>
+          <boxGeometry />
+          <meshStandardMaterial map={mats.rock} roughness={0.95} />
+        </instancedMesh>
+      )}
+      {groups.tower.length > 0 && (
+        <instancedMesh ref={towerRef} args={[undefined, undefined, groups.tower.length]}>
+          <boxGeometry />
+          <meshStandardMaterial
+            map={windows}
+            emissiveMap={windows}
+            emissive="#b7d5e8"
+            emissiveIntensity={0.2}
+            roughness={0.4}
+            metalness={0.4}
+          />
+        </instancedMesh>
+      )}
+      {LAMPS.length > 0 && (
+        <>
+          <instancedMesh ref={lampRef} args={[undefined, undefined, LAMPS.length]}>
+            <cylinderGeometry args={[0.08, 0.12, 7, 6]} />
+            <meshStandardMaterial color="#222733" />
+          </instancedMesh>
+          <instancedMesh ref={bulbRef} args={[undefined, undefined, LAMPS.length]}>
+            <sphereGeometry args={[0.3, 8, 8]} />
+            <meshBasicMaterial color={[3, 2.4, 1.6]} toneMapped={false} />
+          </instancedMesh>
+        </>
+      )}
+      <Chests />
+    </group>
+  );
+}
+
+function ProceduralStructures({ mapId }: { mapId: "city" | "naval" }) {
   const concrete = useMemo(() => makeConcreteTexture(), []);
   const windows = useMemo(() => makeWindowTexture(), []);
   useEffect(() => () => { concrete.dispose(); windows.dispose(); }, [concrete, windows]);
@@ -155,16 +329,8 @@ export function Structures() {
   const bulbRef = useRef<THREE.InstancedMesh>(null);
 
   useLayoutEffect(() => {
-    solids.forEach((b, i) => {
-      M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
-      solidRef.current?.setMatrixAt(i, M);
-      solidRef.current?.setColorAt(i, C.set(b.color));
-    });
-    towers.forEach((b, i) => {
-      M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
-      towerRef.current?.setMatrixAt(i, M);
-      towerRef.current?.setColorAt(i, C.set(b.color).offsetHSL(0, 0, 0.1));
-    });
+    populateBoxInstances(solidRef, solids);
+    populateBoxInstances(towerRef, towers, true);
     rocks.forEach((b, i) => {
       if (mapId === "naval") {
         M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
@@ -187,7 +353,7 @@ export function Structures() {
       M.compose(P.set(l.x, baseY + 7.1, l.z), Q.identity(), S.set(1, 1, 1));
       bulbRef.current?.setMatrixAt(i, M);
     });
-    for (const r of [solidRef, towerRef, rockRef, neonRef, lampRef, bulbRef]) {
+    for (const r of [rockRef, neonRef, lampRef, bulbRef]) {
       if (!r.current) continue;
       r.current.instanceMatrix.needsUpdate = true;
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
@@ -238,6 +404,20 @@ export function Structures() {
       <Chests />
     </group>
   );
+}
+
+export function Structures() {
+  const mapId = useGameStore((s) => s.mapId);
+  if (mapId === "naval") {
+    return (
+      <AssetBoundary fallback={<ProceduralStructures mapId="naval" />}>
+        <Suspense fallback={<ProceduralStructures mapId="naval" />}>
+          <NavalTexturedStructures />
+        </Suspense>
+      </AssetBoundary>
+    );
+  }
+  return <ProceduralStructures mapId="city" />;
 }
 
 function Trees() {
