@@ -2,11 +2,20 @@ import { useGLTF } from "@react-three/drei";
 import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import corvetteAsset from "../assets/models/corvette.glb.asset.json";
 import subAsset from "../assets/models/missile-submarine.glb.asset.json";
 import carrierAsset from "../assets/models/naval-carrier.glb.asset.json";
 import linerAsset from "../assets/models/pool-liner.glb.asset.json";
-import { ARCHIPELAGO_WORLD, NAVAL_SUBSONIC_SPEED, navalFleet, type NavalMooredShip } from "../lib/naval";
+import {
+  ARCHIPELAGO_WORLD,
+  NAVAL_SUBSONIC_SPEED,
+  navalFleet,
+  SPEED_OF_SOUND_NAVAL,
+  type NavalHydrofoil,
+  type NavalMooredShip,
+  type NavalOrganicIsland,
+} from "../lib/naval";
 import { runtime } from "../lib/runtime";
 import { useGameStore } from "../store/useGameStore";
 
@@ -16,7 +25,7 @@ const CORVETTE_URL = corvetteAsset.url;
 const SUB_URL = subAsset.url;
 
 const CARRIER_POS: [number, number, number] = [-145, 0, 0];
-const MISSILE_POOL = 20;
+const MISSILE_POOL = 24;
 const BEAM_H = 480;
 
 const PARENT_OBJ = new THREE.Object3D();
@@ -194,6 +203,225 @@ function SubmarineFallback() {
   );
 }
 
+function makeIslandBandGeo(
+  isl: NavalOrganicIsland,
+  innerScale: number,
+  outerScale: number,
+  innerOff: number,
+  outerOff: number,
+  innerY: number,
+  outerY: number,
+  uvScale = 24,
+): THREE.BufferGeometry {
+  const n = isl.radii.length;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const th = (i / n) * Math.PI * 2;
+    const cs = Math.cos(th);
+    const sn = Math.sin(th);
+    const rBase = isl.radii[i]!;
+    const rOut = Math.max(1, rBase * outerScale + outerOff);
+    const rIn = Math.max(0.5, rBase * innerScale + innerOff);
+
+    const ox = isl.x + cs * rOut;
+    const oz = isl.z + sn * rOut;
+    const ix = isl.x + cs * rIn;
+    const iz = isl.z + sn * rIn;
+
+    positions.push(ox, outerY, oz);
+    uvs.push(ox / uvScale, oz / uvScale);
+    positions.push(ix, innerY, iz);
+    uvs.push(ix / uvScale, iz / uvScale);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a0 = i * 2;
+    const b0 = i * 2 + 1;
+    const a1 = j * 2;
+    const b1 = j * 2 + 1;
+    // CCW upward-facing (+Y) winding
+    indices.push(a0, b0, a1);
+    indices.push(b0, b1, a1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeIslandCapGeo(isl: NavalOrganicIsland, scale: number, off: number, rimY: number, centerY: number, uvScale = 22): THREE.BufferGeometry {
+  const n = isl.radii.length;
+  const positions: number[] = [isl.x, centerY, isl.z];
+  const uvs: number[] = [isl.x / uvScale, isl.z / uvScale];
+  const indices: number[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const th = (i / n) * Math.PI * 2;
+    const r = Math.max(1, isl.radii[i]! * scale + off);
+    const wx = isl.x + Math.cos(th) * r;
+    const wz = isl.z + Math.sin(th) * r;
+    positions.push(wx, rimY, wz);
+    uvs.push(wx / uvScale, wz / uvScale);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    indices.push(0, 1 + j, 1 + i);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildMergedOrganicGeos(islands: NavalOrganicIsland[]) {
+  const shoreRockGeos: THREE.BufferGeometry[] = [];
+  const beachSandGeos: THREE.BufferGeometry[] = [];
+  const topGrassGeos: THREE.BufferGeometry[] = [];
+  const topConcreteGeos: THREE.BufferGeometry[] = [];
+
+  for (const isl of islands) {
+    if (isl.beach) {
+      // Sloped underwater sand shelf -> sandy shoreline -> beach shoulder -> lush grass interior
+      beachSandGeos.push(makeIslandBandGeo(isl, 1, 1, -isl.slopeWidth, 2.5, isl.top, -0.75, 20));
+      beachSandGeos.push(makeIslandBandGeo(isl, 0.66, 1, -isl.slopeWidth * 0.66, -isl.slopeWidth, isl.top + 0.12, isl.top, 20));
+      topGrassGeos.push(makeIslandCapGeo(isl, 0.66, -isl.slopeWidth * 0.66, isl.top + 0.12, isl.top + 0.35, 20));
+    } else {
+      // Sloped rocky cliff edge -> sandy/rocky ledge -> grassy or concrete island plateau
+      shoreRockGeos.push(makeIslandBandGeo(isl, 1, 1, -isl.slopeWidth, 2.5, isl.top, -0.85, 18));
+      const useGrass = isl.id % 2 === 0;
+      if (useGrass) {
+        beachSandGeos.push(makeIslandBandGeo(isl, 0.78, 1, -isl.slopeWidth * 0.78, -isl.slopeWidth, isl.top + 0.06, isl.top, 20));
+        topGrassGeos.push(makeIslandCapGeo(isl, 0.78, -isl.slopeWidth * 0.78, isl.top + 0.06, isl.top + 0.45, 20));
+      } else {
+        topConcreteGeos.push(makeIslandCapGeo(isl, 1, -isl.slopeWidth, isl.top, isl.top + 0.05, 22));
+      }
+    }
+  }
+
+  const mergeOrNull = (list: THREE.BufferGeometry[]) => {
+    if (!list.length) return null;
+    const merged = mergeGeometries(list, false);
+    list.forEach((g) => g.dispose());
+    return merged;
+  };
+
+  return {
+    rockGeo: mergeOrNull(shoreRockGeos),
+    sandGeo: mergeOrNull(beachSandGeos),
+    grassGeo: mergeOrNull(topGrassGeos),
+    concreteGeo: mergeOrNull(topConcreteGeos),
+  };
+}
+
+/** Renders all curved irregular organic islands merged into 4 static textured meshes. */
+function OrganicIslandsMesh() {
+  const islands = ARCHIPELAGO_WORLD.organicIslands;
+  const [rawSand, rawGrass, rawRock, rawConcrete] = useLoader(THREE.TextureLoader, [
+    "/textures/sand.jpg",
+    "/textures/grass.jpg",
+    "/textures/rock.jpg",
+    "/textures/concrete.jpg",
+  ]);
+
+  const maps = useMemo(() => {
+    const prep = (src: THREE.Texture) => {
+      const c = src.clone();
+      c.wrapS = THREE.RepeatWrapping;
+      c.wrapT = THREE.RepeatWrapping;
+      c.colorSpace = THREE.SRGBColorSpace;
+      c.needsUpdate = true;
+      return c;
+    };
+    return {
+      sand: prep(rawSand),
+      grass: prep(rawGrass),
+      rock: prep(rawRock),
+      concrete: prep(rawConcrete),
+    };
+  }, [rawSand, rawGrass, rawRock, rawConcrete]);
+
+  const geos = useMemo(() => buildMergedOrganicGeos(islands), [islands]);
+
+  useEffect(() => () => {
+    Object.values(maps).forEach((m) => m.dispose());
+    geos.rockGeo?.dispose();
+    geos.sandGeo?.dispose();
+    geos.grassGeo?.dispose();
+    geos.concreteGeo?.dispose();
+  }, [maps, geos]);
+
+  return (
+    <group>
+      {geos.rockGeo && (
+        <mesh geometry={geos.rockGeo}>
+          <meshStandardMaterial map={maps.rock} color="#9ca3af" roughness={0.95} />
+        </mesh>
+      )}
+      {geos.sandGeo && (
+        <mesh geometry={geos.sandGeo}>
+          <meshStandardMaterial map={maps.sand} roughness={0.92} />
+        </mesh>
+      )}
+      {geos.grassGeo && (
+        <mesh geometry={geos.grassGeo}>
+          <meshStandardMaterial map={maps.grass} roughness={0.88} />
+        </mesh>
+      )}
+      {geos.concreteGeo && (
+        <mesh geometry={geos.concreteGeo}>
+          <meshStandardMaterial map={maps.concrete} color="#d4d8dc" roughness={0.85} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function OrganicIslandsFallback() {
+  const islands = ARCHIPELAGO_WORLD.organicIslands;
+  const geos = useMemo(() => buildMergedOrganicGeos(islands), [islands]);
+  useEffect(() => () => {
+    geos.rockGeo?.dispose();
+    geos.sandGeo?.dispose();
+    geos.grassGeo?.dispose();
+    geos.concreteGeo?.dispose();
+  }, [geos]);
+  return (
+    <group>
+      {geos.rockGeo && (
+        <mesh geometry={geos.rockGeo}>
+          <meshStandardMaterial color="#6e7775" roughness={0.95} />
+        </mesh>
+      )}
+      {geos.sandGeo && (
+        <mesh geometry={geos.sandGeo}>
+          <meshStandardMaterial color="#e6cc8f" roughness={0.92} />
+        </mesh>
+      )}
+      {geos.grassGeo && (
+        <mesh geometry={geos.grassGeo}>
+          <meshStandardMaterial color="#5c8a56" roughness={0.88} />
+        </mesh>
+      )}
+      {geos.concreteGeo && (
+        <mesh geometry={geos.concreteGeo}>
+          <meshStandardMaterial color="#8a8b80" roughness={0.85} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
 function applyMooredShipTransform(
   s: NavalMooredShip,
   i: number,
@@ -282,7 +510,6 @@ function InstancedMooredShips() {
     }
   }, [ships, runSeed]);
 
-  // Update the currently piloted moored ship live in place (zero per-frame overhead otherwise)
   useFrame(() => {
     const idx = runtime.mooredShip;
     if (idx < 0) return;
@@ -579,33 +806,61 @@ function InstancedBeachLoungers() {
   );
 }
 
-/** Static single-draw-call coastal turquoise shallows. */
-function IslandShallows() {
-  const islands = ARCHIPELAGO_WORLD.islands;
-  const shelfRef = useRef<THREE.InstancedMesh>(null);
-
-  useLayoutEffect(() => {
-    islands.forEach((isl, i) => {
-      const pad = isl.beach ? 34 : 18;
-      CHILD_OBJ.position.set(isl.x, 0.04, isl.z);
-      CHILD_OBJ.rotation.set(-Math.PI / 2, 0, 0);
-      CHILD_OBJ.scale.set(isl.w + pad, isl.d + pad, 1);
-      CHILD_OBJ.updateMatrix();
-      shelfRef.current?.setMatrixAt(i, CHILD_OBJ.matrix);
-      shelfRef.current?.setColorAt(i, TMP_COLOR.set(isl.beach ? "#5eead4" : "#7dd3fc"));
-    });
-    if (shelfRef.current) {
-      shelfRef.current.instanceMatrix.needsUpdate = true;
-      if (shelfRef.current.instanceColor) shelfRef.current.instanceColor.needsUpdate = true;
-      shelfRef.current.computeBoundingSphere();
-    }
-  }, [islands]);
-
+/** Sleek water + Mach 30 airborne hydrofoil craft. */
+function HydrofoilMesh({
+  foil,
+  flameRef,
+}: {
+  foil: NavalHydrofoil;
+  flameRef: (el: THREE.Mesh | null) => void;
+}) {
   return (
-    <instancedMesh ref={shelfRef} args={[undefined, undefined, islands.length]}>
-      <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial transparent opacity={0.25} depthWrite={false} />
-    </instancedMesh>
+    <group>
+      {/* Twin catamaran/hydrofoil sponson pontoons */}
+      {[-1.55, 1.55].map((px) => (
+        <mesh key={px} position={[px, 0.25, 0.3]} rotation-x={Math.PI / 2}>
+          <capsuleGeometry args={[0.42, 9.2, 4, 8]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.55} roughness={0.3} />
+        </mesh>
+      ))}
+      {/* Submerged foil struts & horizontal hydro-wing */}
+      <mesh position={[0, -0.55, 0.5]}>
+        <boxGeometry args={[4.4, 0.1, 1.3]} />
+        <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.25} />
+      </mesh>
+      {[-1.55, 1.55].map((px) => (
+        <mesh key={`strut-${px}`} position={[px, -0.15, 0.5]}>
+          <boxGeometry args={[0.14, 0.9, 0.7]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.6} roughness={0.3} />
+        </mesh>
+      ))}
+      {/* Aerodynamic needle fuselage & swept delta wings for Mach 30 flight */}
+      <mesh position={[0, 0.9, 0]} rotation-x={Math.PI / 2}>
+        <capsuleGeometry args={[0.75, 8.6, 5, 10]} />
+        <meshStandardMaterial color="#f8fafc" metalness={0.4} roughness={0.28} />
+      </mesh>
+      <mesh position={[0, 0.9, -5.8]} rotation-x={-Math.PI / 2}>
+        <coneGeometry args={[0.75, 2.8, 10]} />
+        <meshStandardMaterial color="#0284c7" metalness={0.45} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, 1.5, -1.6]}>
+        <sphereGeometry args={[0.58, 10, 8]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.12} />
+      </mesh>
+      <mesh position={[0, 0.85, 1.2]}>
+        <boxGeometry args={[8.8, 0.16, 2.8]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.45} roughness={0.3} />
+      </mesh>
+      <mesh position={[0, 2.0, 4.2]}>
+        <boxGeometry args={[0.14, 2.0, 1.4]} />
+        <meshStandardMaterial color="#0ea5e9" metalness={0.45} roughness={0.3} />
+      </mesh>
+      {/* Afterburner plume */}
+      <mesh ref={flameRef} position={[0, 0.9, 5.8]} rotation-x={Math.PI / 2}>
+        <coneGeometry args={[0.55, 2.4, 8]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+    </group>
   );
 }
 
@@ -633,6 +888,8 @@ export function NavalScene() {
   const carrierRef = useRef<THREE.Group>(null);
   const vesselRefs = useRef<(THREE.Group | null)[]>([]);
   const subRefs = useRef<(THREE.Group | null)[]>([]);
+  const hydrofoilRefs = useRef<(THREE.Group | null)[]>([]);
+  const foilFlameRefs = useRef<(THREE.Mesh | null)[]>([]);
   const wakeRef = useRef<THREE.InstancedMesh>(null);
   const missileRefs = useRef<(THREE.Group | null)[]>([]);
 
@@ -643,7 +900,7 @@ export function NavalScene() {
     useGLTF.preload(SUB_URL);
   }, []);
 
-  const totalWakes = navalFleet.vessels.length + navalFleet.submarines.length;
+  const totalWakes = navalFleet.vessels.length + navalFleet.submarines.length + navalFleet.hydrofoils.length;
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -711,6 +968,31 @@ export function NavalScene() {
       }
     });
 
+    navalFleet.hydrofoils.forEach((h, i) => {
+      const g = hydrofoilRefs.current[i];
+      if (g) {
+        const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * 0.12;
+        g.position.set(h.x, h.y + bob, h.z);
+        g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
+      }
+      const fl = foilFlameRefs.current[i];
+      if (fl) {
+        const mach = h.speed / SPEED_OF_SOUND_NAVAL;
+        const stretch = 0.6 + Math.min(mach, 30) * 0.16;
+        fl.scale.set(1, stretch, 1);
+        (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
+      }
+      if (wakeRef.current && !h.airborne && Math.abs(h.speed) > 2) {
+        const wx = h.x + Math.sin(h.yaw) * 9;
+        const wz = h.z + Math.cos(h.yaw) * 9;
+        CHILD_OBJ.position.set(wx, 0.06, wz);
+        CHILD_OBJ.rotation.set(-Math.PI / 2, 0, h.yaw, "YXZ");
+        CHILD_OBJ.scale.set(4.5, 14 + Math.min(Math.abs(h.speed), 140) * 0.12, 1);
+        CHILD_OBJ.updateMatrix();
+        wakeRef.current.setMatrixAt(wakeIdx++, CHILD_OBJ.matrix);
+      }
+    });
+
     if (wakeRef.current) {
       wakeRef.current.count = wakeIdx;
       wakeRef.current.instanceMatrix.needsUpdate = true;
@@ -729,7 +1011,12 @@ export function NavalScene() {
 
   return (
     <group>
-      <IslandShallows />
+      <ModelBoundary fallback={<OrganicIslandsFallback />}>
+        <Suspense fallback={<OrganicIslandsFallback />}>
+          <OrganicIslandsMesh />
+        </Suspense>
+      </ModelBoundary>
+
       <Suspense fallback={null}>
         <InstancedCoastBoulders />
         <InstancedCoconutTrees />
@@ -737,7 +1024,7 @@ export function NavalScene() {
       </Suspense>
       <InstancedBeachLoungers />
 
-      {/* Single batched draw call for all moving ship & sub wakes */}
+      {/* Single batched draw call for all moving ship, sub & hydrofoil wakes */}
       <instancedMesh ref={wakeRef} args={[undefined, undefined, Math.max(1, totalWakes)]} frustumCulled={false}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial color="#e0f2fe" transparent opacity={0.3} depthWrite={false} />
@@ -790,6 +1077,25 @@ export function NavalScene() {
             lengthAxis="z"
             yOffset={-1.2}
             fallback={<SubmarineFallback />}
+          />
+        </group>
+      ))}
+
+      {/* Six water + Mach 30 airborne hydrofoils */}
+      {navalFleet.hydrofoils.map((h, i) => (
+        <group
+          key={h.id}
+          ref={(el) => {
+            hydrofoilRefs.current[i] = el;
+          }}
+          position={[h.x, h.y, h.z]}
+          rotation-y={h.yaw}
+        >
+          <HydrofoilMesh
+            foil={h}
+            flameRef={(el) => {
+              foilFlameRefs.current[i] = el;
+            }}
           />
         </group>
       ))}

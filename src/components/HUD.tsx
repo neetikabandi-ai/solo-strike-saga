@@ -34,13 +34,20 @@ function Minimap() {
         ctx.fillStyle = naval ? "#38bdf8" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (naval) {
-          for (const sec of ARCHIPELAGO_WORLD.sectors) {
-            ctx.fillStyle = sec.beach ? "#e2c888" : "#4b6967";
-            ctx.fillRect(m(sec.x - sec.w / 2), m(sec.z - sec.d / 2), sec.w * sc, sec.d * sc);
-          }
-          for (const island of ARCHIPELAGO_WORLD.islands) {
-            ctx.fillStyle = island.beach ? "#e6cc8f" : "#3f5f63";
-            ctx.fillRect(m(island.x - island.w / 2), m(island.z - island.d / 2), island.w * sc, island.d * sc);
+          for (const isl of ARCHIPELAGO_WORLD.organicIslands) {
+            ctx.fillStyle = isl.beach ? "#e6cc8f" : "#3f5f63";
+            ctx.beginPath();
+            const n = isl.radii.length;
+            for (let k = 0; k < n; k++) {
+              const ang = (k / n) * Math.PI * 2;
+              const r = isl.radii[k]!;
+              const px = m(isl.x + Math.cos(ang) * r);
+              const pz = m(isl.z + Math.sin(ang) * r);
+              if (k === 0) ctx.moveTo(px, pz);
+              else ctx.lineTo(px, pz);
+            }
+            ctx.closePath();
+            ctx.fill();
           }
           ctx.fillStyle = "#94a3b8";
           for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
@@ -56,6 +63,18 @@ function Minimap() {
           for (const sb of navalFleet.submarines) {
             ctx.beginPath();
             ctx.arc(m(sb.x), m(sb.z), 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#f472b6";
+          for (const hf of navalFleet.hydrofoils) {
+            const hx = m(hf.x);
+            const hz = m(hf.z);
+            ctx.beginPath();
+            ctx.moveTo(hx, hz - 3);
+            ctx.lineTo(hx + 3, hz);
+            ctx.lineTo(hx, hz + 3);
+            ctx.lineTo(hx - 3, hz);
+            ctx.closePath();
             ctx.fill();
           }
         }
@@ -131,6 +150,10 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, sub };
     onClose();
   };
+  const goHydrofoil = (hydrofoil: number) => {
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, hydrofoil };
+    onClose();
+  };
 
   const Btn = ({ d, train = false }: { d: { name: string; x: number; z: number }; train?: boolean }) => (
     <button
@@ -155,6 +178,19 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
 
         {naval ? (
           <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-pink-400">Hydrofoils · Water & Mach 30 Flight</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {navalFleet.hydrofoils.map((hf, i) => (
+                <button
+                  key={hf.id}
+                  onClick={() => goHydrofoil(i)}
+                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                >
+                  <div className="font-bold">{hf.name}</div>
+                  <div className="text-[10px] opacity-70">({Math.round(hf.x)}, {Math.round(hf.z)}) · Shift Mach 30</div>
+                </button>
+              ))}
+            </div>
             <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {navalFleet.vessels.map((v, i) => (
@@ -281,7 +317,7 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {naval
-              ? "Dense islands, coconut beaches, bridges, moored fleet, carrier & 5 subs."
+              ? "Organic irregular islands, coconut beaches, bridges, ridable ships, Mach 30 hydrofoils & 5 subs."
               : "Original Neon City with skyscrapers, maglev train, Skyport & Arcade District."}
           </p>
 
@@ -289,9 +325,9 @@ export function HUD() {
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
-            <li>E enter/exit car, train, or missile submarine · Yellow pads launch you</li>
+            <li>E enter/exit ships, hydrofoils (Shift Mach 30 jet flight), subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
-            <li>M teleport menu ({naval ? "ships, subs, carrier & islands" : "districts, train & Skyport"})</li>
+            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "districts, train & Skyport"})</li>
           </ul>
           <button
             onClick={startMatch}

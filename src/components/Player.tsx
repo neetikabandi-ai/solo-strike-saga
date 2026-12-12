@@ -6,7 +6,7 @@ import { addTracer, BUS_ALT, busPos, carUnder, hurtBot, runtime, trainCars, TRAI
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
-import { ARCHIPELAGO_WORLD, makeNavalMissile, makeVesselShot, navalFleet, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
+import { ARCHIPELAGO_WORLD, HYDROFOIL_MACH30_SPEED, makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, SPEED_OF_SOUND_NAVAL, updateHydrofoilSpeed, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
 import { currentMap } from "../lib/world";
 import { STORM_DPS, useGameStore } from "../store/useGameStore";
 
@@ -89,6 +89,7 @@ export function Player() {
       runtime.sub = -1;
       runtime.vessel = -1;
       runtime.mooredShip = -1;
+      runtime.hydrofoil = -1;
 
       if (t.ride) {
         let best = -1, bd = Infinity;
@@ -118,12 +119,20 @@ export function Player() {
         look.yaw = sb.yaw;
         pos.set(sb.x, sb.y, sb.z);
         height.current = sb.y;
+      } else if (t.hydrofoil !== undefined && navalFleet.hydrofoils[t.hydrofoil]) {
+        const hf = navalFleet.hydrofoils[t.hydrofoil]!;
+        runtime.ridingTrain = -1;
+        runtime.hydrofoil = t.hydrofoil;
+        look.yaw = hf.yaw;
+        pos.set(hf.x, hf.y, hf.z);
+        height.current = hf.y;
       } else if (t.vessel !== undefined && navalFleet.vessels[t.vessel]) {
         const v = navalFleet.vessels[t.vessel]!;
         runtime.ridingTrain = -1;
         runtime.sub = -1;
       runtime.vessel = -1;
       runtime.mooredShip = -1;
+      runtime.hydrofoil = -1;
         height.current = v.y + v.deckY;
         pos.set(v.x, height.current, v.z);
         look.yaw = v.yaw;
@@ -328,6 +337,7 @@ export function Player() {
         runtime.sub = -1;
       runtime.vessel = -1;
       runtime.mooredShip = -1;
+      runtime.hydrofoil = -1;
         sb.speed = 0;
         const spot = findFree(sb.x + 6, sb.z, 0.6);
         pos.set(spot.x, 0, spot.z);
@@ -417,6 +427,118 @@ export function Player() {
         pos.set(ms.x, ms.deckY, ms.z);
         height.current = ms.deckY;
         set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
+    // ---- piloting a Mach 30 hydrofoil ----------------------------
+    if (runtime.hydrofoil >= 0 && navalFleet.hydrofoils[runtime.hydrofoil]) {
+      const hf = navalFleet.hydrofoils[runtime.hydrofoil]!;
+      const afterburner = k.has("ShiftLeft") || k.has("ShiftRight");
+      hf.speed = updateHydrofoilSpeed(hf.speed, fwd, afterburner, dt);
+      hf.yaw -= strafe * (afterburner ? 1.05 : 1.35) * dt;
+      look.yaw = hf.yaw;
+
+      const takingOff = afterburner && hf.speed > 95;
+      const inAir = hf.y > 1.35 || takingOff;
+      hf.airborne = inAir;
+
+      if (inAir) {
+        const targetPitch = takingOff
+          ? THREE.MathUtils.clamp(look.pitch + 0.08, -0.85, 0.85)
+          : THREE.MathUtils.clamp(look.pitch, -0.85, 0.65);
+        hf.pitch += (targetPitch - hf.pitch) * (1 - Math.exp(-8 * dt));
+        hf.roll += (-strafe * 0.55 - hf.roll) * (1 - Math.exp(-8 * dt));
+
+        const cpH = Math.cos(hf.pitch);
+        let nx = hf.x - Math.sin(hf.yaw) * cpH * hf.speed * dt;
+        let nz = hf.z - Math.cos(hf.yaw) * cpH * hf.speed * dt;
+        const lift = afterburner ? Math.max(14, Math.sin(hf.pitch) * Math.min(hf.speed, 260)) : Math.sin(hf.pitch) * Math.min(Math.abs(hf.speed), 180) - 9;
+        let ny = hf.y + lift * dt;
+
+        // Wrap across the ocean airspace when flying at Mach 30 so edge clamping doesn't stall the craft
+        const edge = 1080;
+        if (ny > 14) {
+          if (nx > edge) nx -= edge * 2;
+          else if (nx < -edge) nx += edge * 2;
+          if (nz > edge) nz -= edge * 2;
+          else if (nz < -edge) nz += edge * 2;
+        } else {
+          nx = clampMap(nx);
+          nz = clampMap(nz);
+        }
+
+        const seaFloor = Math.max(0.7, groundAt(clampMap(nx), clampMap(nz), ny + 1, 1.5));
+        if (ny <= seaFloor) {
+          ny = seaFloor;
+          if (seaFloor <= 1.2) {
+            hf.pitch = 0;
+            hf.airborne = false;
+          }
+        }
+        hf.x = nx;
+        hf.y = Math.min(ny, 650);
+        hf.z = nz;
+      } else {
+        hf.pitch *= Math.exp(-8 * dt);
+        hf.roll += (-strafe * 0.25 - hf.roll) * (1 - Math.exp(-8 * dt));
+        let nx = clampMap(hf.x - Math.sin(hf.yaw) * hf.speed * dt);
+        let nz = clampMap(hf.z - Math.cos(hf.yaw) * hf.speed * dt);
+        if (collides(nx, nz, 2.2, 0.4) || groundAt(nx, nz, 3, 1.8) > 1.4) {
+          nx = hf.x;
+          nz = hf.z;
+          hf.speed *= 0.25;
+        }
+        hf.x = nx;
+        hf.y = 0.7;
+        hf.z = nz;
+      }
+
+      pos.set(hf.x, hf.y, hf.z);
+      height.current = hf.y;
+      runtime.altitude = hf.y;
+      runtime.view.ads = false;
+      const mach = Math.abs(hf.speed) / SPEED_OF_SOUND_NAVAL;
+      const distBack = 14 + Math.min(mach, 10) * 0.8;
+      cam.position.set(
+        hf.x + Math.sin(hf.yaw) * distBack,
+        hf.y + 4.5 - AIM.y * 5.5,
+        hf.z + Math.cos(hf.yaw) * distBack,
+      );
+      cam.lookAt(
+        hf.x - Math.sin(hf.yaw) * 28,
+        hf.y + 1.5 + AIM.y * 20,
+        hf.z - Math.cos(hf.yaw) * 28,
+      );
+      setFov(hf.speed > 180 ? Math.min(118, 86 + mach * 1.1) : 78 + Math.min(Math.abs(hf.speed), 140) * 0.06);
+      const modeLabel = hf.airborne ? (mach >= 1 ? `JET FLIGHT · MACH ${mach.toFixed(1)}` : "AIRBORNE") : "HYDROFOIL";
+      const pr = `${hf.name} (${modeLabel}) · ${Math.round(hf.speed)}/${HYDROFOIL_MACH30_SPEED} m/s · Shift afterburn Mach 30 flight · SPACE/click fire · E exit`;
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+        runtime.missileCd = 0.35;
+        navalFleet.missiles.push(makeHydrofoilShot(hf, Date.now() + Math.random()));
+      }
+      if (pressed.has("KeyE")) {
+        runtime.hydrofoil = -1;
+        hf.speed = Math.min(hf.speed, 0);
+        const gy = groundAt(clampMap(hf.x), clampMap(hf.z), hf.y + 1);
+        if (hf.y - gy > 6) {
+          pos.set(clampMap(hf.x), hf.y, clampMap(hf.z));
+          height.current = hf.y;
+          vy.current = 0;
+          set({ phase: "dive", prompt: null });
+        } else {
+          const spot = findFree(clampMap(hf.x + 5), clampMap(hf.z), 0.6);
+          hf.y = 0.7;
+          hf.pitch = 0;
+          hf.roll = 0;
+          hf.airborne = false;
+          pos.set(spot.x, 0, spot.z);
+          height.current = groundAt(spot.x, spot.z, 4);
+          set({ prompt: null });
+        }
       }
       pressed.clear();
       mouse.clicked = false;
@@ -719,10 +841,14 @@ export function Player() {
       }
     }
 
+    let nearHydrofoil = -1;
     let nearSub = -1;
     let nearVessel = -1;
     let nearMoored = -1;
     if (naval) {
+      for (const hf of navalFleet.hydrofoils) {
+        if (Math.hypot(hf.x - pos.x, hf.z - pos.z) < 9 && Math.abs(hf.y - height.current) < 6) { nearHydrofoil = hf.id; break; }
+      }
       for (const sb of navalFleet.submarines) {
         if (Math.hypot(sb.x - pos.x, sb.z - pos.z) < 9 && height.current < 6) { nearSub = sb.id; break; }
       }
@@ -751,6 +877,8 @@ export function Player() {
     }
     const prompt = near 
       ? "Press F to open chest" 
+      : nearHydrofoil >= 0
+        ? `Press E to pilot ${navalFleet.hydrofoils[nearHydrofoil]!.name} (Mach 30 Hydrofoil)`
       : nearSub >= 0
         ? "Press E to pilot missile submarine"
       : nearVessel >= 0
@@ -769,7 +897,11 @@ export function Player() {
 
     if (prompt !== store.prompt) set({ prompt });
 
-    if (nearSub >= 0 && pressed.has("KeyE")) {
+    if (nearHydrofoil >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      runtime.hydrofoil = nearHydrofoil;
+      set({ prompt: null });
+    } else if (nearSub >= 0 && pressed.has("KeyE")) {
       cancelActions();
       runtime.sub = nearSub;
       set({ prompt: null });

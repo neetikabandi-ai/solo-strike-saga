@@ -16,6 +16,18 @@ export type NavalBox = {
   mat?: NavalMat;
 };
 
+export type NavalOrganicIsland = {
+  id: number;
+  name?: string;
+  x: number;
+  z: number;
+  top: number;
+  beach: boolean;
+  slopeWidth: number;
+  maxR: number;
+  radii: number[];
+};
+
 export type NavalPoi = { name: string; x: number; z: number; big?: boolean };
 export type NavalChest = { x: number; z: number; y: number; rot: number };
 export type NavalTop = { x: number; z: number; y: number };
@@ -46,6 +58,21 @@ export type NavalMooredShip = {
   deckY: number;
   color: string;
 };
+export type NavalHydrofoil = {
+  id: number;
+  name: string;
+  homeX: number;
+  homeZ: number;
+  homeYaw: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  airborne: boolean;
+};
 export type NavalPalm = { x: number; z: number; y: number; scale: number; rot: number };
 export type NavalLounger = { x: number; z: number; y: number; yaw: number; color: string; umbrella: boolean };
 
@@ -58,6 +85,30 @@ function seeded(seed: number) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export function sampleIslandRadius(isl: NavalOrganicIsland, angle: number): number {
+  const n = isl.radii.length;
+  const tau = Math.PI * 2;
+  const norm = ((angle % tau) + tau) % tau;
+  const f = (norm / tau) * n;
+  const i0 = Math.floor(f) % n;
+  const i1 = (i0 + 1) % n;
+  const frac = f - Math.floor(f);
+  return isl.radii[i0]! * (1 - frac) + isl.radii[i1]! * frac;
+}
+
+export function islandHeightAt(isl: NavalOrganicIsland, px: number, pz: number, radius = 0): number {
+  const dx = px - isl.x;
+  const dz = pz - isl.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > isl.maxR + radius) return 0;
+  const r = sampleIslandRadius(isl, Math.atan2(dz, dx));
+  const outer = r + radius * 0.35;
+  if (dist >= outer) return 0;
+  const inner = Math.max(2, r - isl.slopeWidth);
+  if (dist <= inner) return isl.top;
+  return isl.top * ((outer - dist) / Math.max(0.5, outer - inner));
 }
 
 const ROUTE_CLEARANCE = [
@@ -95,6 +146,7 @@ function overlapsChannel(x: number, z: number, hw: number, hd: number) {
 function buildArchipelago() {
   const rnd = seeded(20261212);
   const boxes: NavalBox[] = [];
+  const organicIslands: NavalOrganicIsland[] = [];
   const chests: NavalChest[] = [];
   const palms: NavalPalm[] = [];
   const loungers: NavalLounger[] = [];
@@ -171,187 +223,184 @@ function buildArchipelago() {
     }
   };
 
-  /** Adds organic coastal boulders around an irregular island perimeter. */
-  const addCoastRocks = (cx: number, cz: number, hw: number, hd: number, count: number, yBase = 0.6) => {
-    for (let i = 0; i < count; i++) {
+  let organicId = 0;
+  /** Creates a curved, multi-harmonic irregular organic island with sloped sandy/rocky shores. */
+  const makeOrganicIsland = (
+    cx: number,
+    cz: number,
+    baseRx: number,
+    baseRz: number,
+    top: number,
+    beach: boolean,
+    name?: string,
+  ): NavalOrganicIsland => {
+    const N = 40;
+    const a1 = 0.24 + rnd() * 0.14;
+    const a2 = 0.15 + rnd() * 0.12;
+    const a3 = 0.09 + rnd() * 0.09;
+    const a4 = 0.05 + rnd() * 0.06;
+    const p1 = rnd() * Math.PI * 2;
+    const p2 = rnd() * Math.PI * 2;
+    const p3 = rnd() * Math.PI * 2;
+    const p4 = rnd() * Math.PI * 2;
+    const coveAngle = rnd() * Math.PI * 2;
+    const radii: number[] = [];
+    let maxR = 0;
+
+    for (let i = 0; i < N; i++) {
+      const th = (i / N) * Math.PI * 2;
+      const ell = (baseRx * baseRz) / Math.hypot(baseRz * Math.cos(th), baseRx * Math.sin(th));
+      const wave =
+        1 +
+        a1 * Math.sin(2 * th + p1) +
+        a2 * Math.cos(3 * th + p2) +
+        a3 * Math.sin(5 * th + p3) +
+        a4 * Math.cos(7 * th + p4);
+      // Carve an asymmetric bay/cove on one side for unmistakably organic coastlines
+      const coveDiff = Math.atan2(Math.sin(th - coveAngle), Math.cos(th - coveAngle));
+      const cove = Math.exp(-coveDiff * coveDiff * 2.2) * 0.26;
+      const r = Math.max(16, ell * wave * (1 - cove));
+      radii.push(r);
+      if (r > maxR) maxR = r;
+    }
+
+    const slopeWidth = beach ? 11 : 7;
+    const isl: NavalOrganicIsland = {
+      id: organicId++,
+      ...(name !== undefined ? { name } : {}),
+      x: cx,
+      z: cz,
+      top,
+      beach,
+      slopeWidth,
+      maxR,
+      radii,
+    };
+    organicIslands.push(isl);
+    sectors.push({ x: cx, z: cz, w: maxR * 1.6, d: maxR * 1.6, beach });
+
+    // Scatter jagged coastal boulders right along the curved shoreline
+    const rockCount = beach ? 4 : 6;
+    for (let k = 0; k < rockCount; k++) {
       const ang = rnd() * Math.PI * 2;
-      const rx = cx + Math.cos(ang) * (hw + (rnd() - 0.3) * 8);
-      const rz = cz + Math.sin(ang) * (hd + (rnd() - 0.3) * 8);
-      if (overlapsChannel(rx, rz, 5, 5)) continue;
+      const sr = sampleIslandRadius(isl, ang);
+      const rx = cx + Math.cos(ang) * (sr - 1.5);
+      const rz = cz + Math.sin(ang) * (sr - 1.5);
+      if (overlapsChannel(rx, rz, 4, 4)) continue;
       boulders.push({
         x: rx,
-        y: yBase + rnd() * 0.7,
+        y: 0.4 + rnd() * 0.6,
         z: rz,
-        sx: 3.5 + rnd() * 5.5,
-        sy: 1.6 + rnd() * 2.8,
-        sz: 3.5 + rnd() * 5.5,
+        sx: 3.2 + rnd() * 4.8,
+        sy: 1.4 + rnd() * 2.4,
+        sz: 3.2 + rnd() * 4.8,
         ry: rnd() * Math.PI * 2,
         rz: (rnd() - 0.5) * 0.35,
       });
     }
-  };
-
-  /** Builds an irregular multi-lobe island instead of a single rectangle. */
-  const buildIrregularIsland = (
-    cx: number,
-    cz: number,
-    w: number,
-    d: number,
-    top: number,
-    isBeach: boolean,
-    withGrass: boolean,
-  ) => {
-    const lobes = 4 + Math.floor(rnd() * 3);
-    for (let k = 0; k < lobes; k++) {
-      const ox = k === 0 ? 0 : (rnd() - 0.5) * w * 0.62;
-      const oz = k === 0 ? 0 : (rnd() - 0.5) * d * 0.62;
-      const lw = k === 0 ? w * 0.76 : w * (0.38 + rnd() * 0.36);
-      const ld = k === 0 ? d * 0.76 : d * (0.38 + rnd() * 0.36);
-      const lx = cx + ox;
-      const lz = cz + oz;
-      if (k > 0 && overlapsChannel(lx, lz, lw / 2 + 2, ld / 2 + 2)) continue;
-      const lTop = k === 0 ? top : Math.max(1.6, top - 0.7 + rnd() * 1.6);
-      const deckMat: NavalMat = isBeach ? (k === 1 && withGrass ? "grass" : "sand") : withGrass && k % 2 === 1 ? "grass" : "concrete";
-      const deckColor = deckMat === "sand" ? "#f5e6c4" : deckMat === "grass" ? "#d9f0c7" : "#cfd4d8";
-      const rockColor = isBeach ? "#b9a787" : "#7c8385";
-      platform(lx, lz, lw, ld, lTop, rockColor, deckColor, deckMat);
-      sectors.push({ x: lx, z: lz, w: lw, d: ld, beach: isBeach });
-    }
-    if (isBeach) {
-      // Irregular stepped sandy coves sloping gently into shallow water
-      for (let s = 0; s < 3; s++) {
-        const sx = cx + (rnd() - 0.5) * w * 0.55;
-        const sz = cz + (s === 0 ? d * 0.44 : (rnd() - 0.5) * d * 0.7);
-        const sw = w * (0.35 + rnd() * 0.3);
-        const sd = 12 + rnd() * 10;
-        if (!overlapsChannel(sx, sz, sw / 2, sd / 2)) {
-          add({ x: sx, z: sz, w: sw, d: sd, h: 1.5, y0: -0.2, kind: "floor", color: "#eedbb0", mat: "sand" });
-        }
-      }
-      if (withGrass) {
-        add({
-          x: cx + (rnd() - 0.5) * 10,
-          z: cz - d * 0.12,
-          w: w * 0.48,
-          d: d * 0.34,
-          h: 0.35,
-          y0: top - 0.15,
-          kind: "floor",
-          color: "#d4edb8",
-          mat: "grass",
-        });
-      }
-      addCoastRocks(cx, cz, w * 0.44, d * 0.44, 5, 0.4);
-    } else {
-      addCoastRocks(cx, cz, w * 0.45, d * 0.45, 7, 0.7);
-    }
+    return isl;
   };
 
   const islands: NavalIsland[] = [
-    { name: "North Breakwater", x: -145, z: -405, w: 116, d: 88, top: 3, color: "#687878" },
+    { name: "North Breakwater", x: -145, z: -405, w: 120, d: 92, top: 3, color: "#687878" },
     { name: "East Offshore Rig", x: 470, z: -365, w: 112, d: 92, top: 3, color: "#6e7672" },
-    { name: "West Crane Port", x: -610, z: -95, w: 126, d: 104, top: 3, color: "#727b79" },
-    { name: "East Salvage Yard", x: 585, z: 150, w: 120, d: 96, top: 3, color: "#767d75" },
-    { name: "South Cargo Cay", x: -165, z: 470, w: 138, d: 102, top: 3, color: "#757e76" },
-    { name: "Southwest Fuel Pier", x: -555, z: 505, w: 104, d: 92, top: 3, color: "#667674" },
-    { name: "Outer North Atoll", x: 340, z: -650, w: 104, d: 88, top: 3, color: "#6f7d78" },
-    { name: "South Radar Island", x: 515, z: 595, w: 116, d: 100, top: 3, color: "#6f7b77" },
-    { name: "Sunset Beach", x: 190, z: 260, w: 132, d: 96, top: 3, color: "#e6cc8f", beach: true },
-    { name: "Coral Lagoon Cay", x: -390, z: -260, w: 94, d: 78, top: 3, color: "#e2c788", beach: true },
-    { name: "Emerald Palm Isle", x: 110, z: -340, w: 96, d: 82, top: 3, color: "#dfd0a8", beach: true },
-    { name: "North Central Sandbar", x: -100, z: -690, w: 102, d: 78, top: 3, color: "#e6cc8f", beach: true },
-    { name: "Southeast Palm Haven", x: 260, z: 480, w: 108, d: 88, top: 3, color: "#e4ca8b", beach: true },
-    { name: "Northwest Reef", x: -540, z: -480, w: 100, d: 86, top: 3, color: "#6a7e78" },
-    { name: "Far Northwest Atoll", x: -730, z: -680, w: 96, d: 84, top: 3, color: "#6c7d77" },
-    { name: "Northeast Beacon Key", x: 740, z: -720, w: 94, d: 86, top: 3, color: "#707c75" },
-    { name: "Southwest Outer Key", x: -740, z: 680, w: 98, d: 88, top: 3, color: "#697975" },
-    { name: "Southeast Outer Reef", x: 750, z: 730, w: 96, d: 86, top: 3, color: "#6d7b76" },
+    { name: "West Crane Port", x: -610, z: -95, w: 128, d: 106, top: 3, color: "#727b79" },
+    { name: "East Salvage Yard", x: 585, z: 150, w: 122, d: 98, top: 3, color: "#767d75" },
+    { name: "South Cargo Cay", x: -165, z: 470, w: 138, d: 104, top: 3, color: "#757e76" },
+    { name: "Southwest Fuel Pier", x: -555, z: 505, w: 108, d: 94, top: 3, color: "#667674" },
+    { name: "Outer North Atoll", x: 340, z: -650, w: 108, d: 92, top: 3, color: "#6f7d78" },
+    { name: "South Radar Island", x: 515, z: 595, w: 118, d: 102, top: 3, color: "#6f7b77" },
+    { name: "Sunset Beach", x: 190, z: 260, w: 136, d: 100, top: 3, color: "#e6cc8f", beach: true },
+    { name: "Coral Lagoon Cay", x: -390, z: -260, w: 98, d: 84, top: 3, color: "#e2c788", beach: true },
+    { name: "Emerald Palm Isle", x: 110, z: -340, w: 102, d: 88, top: 3, color: "#dfd0a8", beach: true },
+    { name: "North Central Sandbar", x: -100, z: -690, w: 108, d: 84, top: 3, color: "#e6cc8f", beach: true },
+    { name: "Southeast Palm Haven", x: 260, z: 480, w: 114, d: 92, top: 3, color: "#e4ca8b", beach: true },
+    { name: "Northwest Reef", x: -540, z: -480, w: 104, d: 90, top: 3, color: "#6a7e78" },
+    { name: "Far Northwest Atoll", x: -730, z: -680, w: 100, d: 88, top: 3, color: "#6c7d77" },
+    { name: "Northeast Beacon Key", x: 740, z: -720, w: 98, d: 88, top: 3, color: "#707c75" },
+    { name: "Southwest Outer Key", x: -740, z: 680, w: 102, d: 90, top: 3, color: "#697975" },
+    { name: "Southeast Outer Reef", x: 750, z: 730, w: 100, d: 88, top: 3, color: "#6d7b76" },
   ];
 
   const umbrellaColors = ["#f43f5e", "#0ea5e9", "#f59e0b", "#10b981", "#ec4899"];
   const beachIslands = islands.filter((isl) => isl.beach);
 
   for (const [idx, island] of islands.entries()) {
-    buildIrregularIsland(island.x, island.z, island.w, island.d, island.top, !!island.beach, true);
+    const org = makeOrganicIsland(
+      island.x,
+      island.z,
+      island.w * 0.58,
+      island.d * 0.58,
+      island.top,
+      !!island.beach,
+      island.name,
+    );
 
     if (island.beach) {
-      const palmOffsets: [number, number, number][] = [
-        [-0.34, -0.26, 1.15],
-        [-0.16, -0.3, 1.3],
-        [0.03, -0.28, 1.05],
-        [0.22, -0.29, 1.25],
-        [0.35, -0.18, 1.1],
-        [-0.36, 0.05, 1.2],
-        [0.36, 0.08, 1.15],
-        [-0.24, -0.08, 0.95],
-        [0.2, -0.1, 1.08],
-      ];
-      palmOffsets.forEach(([ox, oz, scale], pIdx) => {
+      for (let p = 0; p < 9; p++) {
+        const ang = (p / 9) * Math.PI * 2 + rnd() * 0.35;
+        const sr = sampleIslandRadius(org, ang);
+        const dist = sr * (0.25 + rnd() * 0.42);
         palms.push({
-          x: island.x + ox * island.w,
-          z: island.z + oz * island.d,
-          y: island.top,
-          scale,
-          rot: idx * 1.1 + pIdx * 0.9,
+          x: island.x + Math.cos(ang) * dist,
+          z: island.z + Math.sin(ang) * dist,
+          y: island.top + 0.15,
+          scale: 0.95 + rnd() * 0.35,
+          rot: idx * 1.1 + p * 0.9,
         });
-      });
+      }
 
-      const bedCount = island.w >= 120 ? 7 : 5;
-      const spacing = (island.w * 0.64) / Math.max(1, bedCount - 1);
+      const bedCount = island.w >= 120 ? 11 : 8;
       for (let b = 0; b < bedCount; b++) {
-        const bx = island.x - island.w * 0.32 + b * spacing;
-        const bz = island.z + island.d * 0.24;
+        const ang = 0.25 + (b / bedCount) * Math.PI * 1.3;
+        const sr = sampleIslandRadius(org, ang);
+        const dist = Math.max(8, sr - org.slopeWidth - 3.5);
         loungers.push({
-          x: bx,
-          z: bz,
+          x: island.x + Math.cos(ang) * dist,
+          z: island.z + Math.sin(ang) * dist,
           y: island.top,
-          yaw: 0,
+          yaw: -ang + Math.PI / 2,
           color: umbrellaColors[(idx + b) % umbrellaColors.length]!,
           umbrella: b % 2 === 0,
         });
       }
-      for (let b = 0; b < bedCount - 1; b++) {
-        const bx = island.x - island.w * 0.26 + b * spacing;
-        const bz = island.z + island.d * 0.38;
-        loungers.push({
-          x: bx,
-          z: bz,
-          y: island.top,
-          yaw: 0.08 * ((b % 3) - 1),
-          color: umbrellaColors[(idx + b + 2) % umbrellaColors.length]!,
-          umbrella: b % 2 === 1,
+    } else if (idx >= 13) {
+      for (let p = 0; p < 3; p++) {
+        const ang = rnd() * Math.PI * 2;
+        const sr = sampleIslandRadius(org, ang);
+        palms.push({
+          x: island.x + Math.cos(ang) * sr * 0.45,
+          z: island.z + Math.sin(ang) * sr * 0.45,
+          y: island.top + 0.2,
+          scale: 1.05 + rnd() * 0.2,
+          rot: idx + p,
         });
       }
-    } else if (idx >= 13) {
-      palms.push(
-        { x: island.x - island.w * 0.26, z: island.z - island.d * 0.2, y: island.top, scale: 1.1, rot: idx },
-        { x: island.x + island.w * 0.24, z: island.z + island.d * 0.22, y: island.top, scale: 1.2, rot: idx + 1.4 },
-      );
     }
 
     chests.push(
-      { x: island.x - 16, z: island.z - 8, y: island.top, rot: 0.2 },
-      { x: island.x + 16, z: island.z + 10, y: island.top, rot: 1.2 },
-      { x: island.x + 2, z: island.z - 22, y: island.top, rot: 0.6 },
+      { x: island.x - 14, z: island.z - 8, y: island.top + 0.2, rot: 0.2 },
+      { x: island.x + 15, z: island.z + 10, y: island.top + 0.2, rot: 1.2 },
+      { x: island.x + 2, z: island.z - 18, y: island.top + 0.2, rot: 0.6 },
     );
   }
 
-  // Organic irregular island clusters + moored harbor ship fleets across non-channel space (~75% coverage)
+  // Dense irregular organic island network + moored harbor ship fleets across non-channel waters
   const shipColors = ["#52626d", "#74503e", "#3d5e66", "#d8e0e6", "#4f6258"];
   const shipNames = ["Cargo Freighter", "Harbor Tanker", "Patrol Frigate", "Supply Cruiser", "Coastal Cutter"];
   let mooredId = 0;
 
-  for (let gx = -862.5; gx <= 862.5; gx += 75) {
-    for (let gz = -862.5; gz <= 862.5; gz += 75) {
-      if (overlapsChannel(gx, gz, 36, 36)) continue;
-      if (Math.abs(gx - 470) < 62 && Math.abs(gz - -365) < 52) continue;
+  for (let gx = -840; gx <= 840; gx += 105) {
+    for (let gz = -840; gz <= 840; gz += 105) {
+      if (overlapsChannel(gx, gz, 46, 46)) continue;
+      if (Math.abs(gx - 470) < 70 && Math.abs(gz - -365) < 60) continue;
       const onNamedIsland = islands.some(
-        (isl) => Math.abs(gx - isl.x) < isl.w / 2 + 10 && Math.abs(gz - isl.z) < isl.d / 2 + 10,
+        (isl) => Math.hypot(gx - isl.x, gz - isl.z) < Math.max(isl.w, isl.d) * 0.72,
       );
       if (onNamedIsland) continue;
 
       const roll = rnd();
-      const nearBeach = beachIslands.some((b) => Math.hypot(gx - b.x, gz - b.z) < 235);
+      const nearBeach = beachIslands.some((b) => Math.hypot(gx - b.x, gz - b.z) < 250);
 
       if (roll < 0.24) {
         const alongX = rnd() < 0.5;
@@ -384,57 +433,44 @@ function buildArchipelago() {
         stairs(gx, gz + (alongX ? 27 : 0), alongX ? "south" : "east", deckY, 6, "#d8bfa0", "wood");
         if (rnd() < 0.32) chests.push({ x: gx, z: gz, y: deckY, rot: rnd() * 3 });
       } else {
-        // Jittered multi-lobe irregular terrain chunks instead of rigid squares
-        const isBeach = nearBeach || roll < 0.44;
-        const jx = gx + (rnd() - 0.5) * 14;
-        const jz = gz + (rnd() - 0.5) * 14;
-        const lobes = 2 + (rnd() < 0.55 ? 1 : 0);
-        for (let l = 0; l < lobes; l++) {
-          const lx = l === 0 ? jx : jx + (rnd() - 0.5) * 26;
-          const lz = l === 0 ? jz : jz + (rnd() - 0.5) * 26;
-          const lw = 52 + rnd() * 34;
-          const ld = 52 + rnd() * 34;
-          if (overlapsChannel(lx, lz, lw / 2, ld / 2)) continue;
-          const lTop = 2.4 + Math.floor(rnd() * 3) * 0.7;
-          const mat: NavalMat = isBeach ? (l === 1 && rnd() < 0.55 ? "grass" : "sand") : l === 1 && rnd() < 0.45 ? "grass" : "concrete";
-          const deckColor = mat === "sand" ? "#f5e6c4" : mat === "grass" ? "#d4edb8" : "#cfd5d8";
-          const rockColor = isBeach ? "#baa888" : "#788082";
-          platform(lx, lz, lw, ld, lTop, rockColor, deckColor, mat);
-          sectors.push({ x: lx, z: lz, w: lw, d: ld, beach: isBeach });
-        }
+        const isBeach = nearBeach || roll < 0.5;
+        const jx = gx + (rnd() - 0.5) * 28;
+        const jz = gz + (rnd() - 0.5) * 28;
+        const rx = 56 + rnd() * 34;
+        const rz = 56 + rnd() * 34;
+        if (overlapsChannel(jx, jz, rx * 0.72, rz * 0.72)) continue;
+        const top = 2.4 + Math.floor(rnd() * 3) * 0.8;
+        const org = makeOrganicIsland(jx, jz, rx, rz, top, isBeach);
 
-        if (overlapsChannel(gx, gz + 75, 34, 34)) {
-          add({ x: gx, z: gz + 38, w: 28, d: 9, h: 1.5, y0: -0.2, kind: "floor", color: isBeach ? "#eedbb0" : "#b8bec2", mat: isBeach ? "sand" : "concrete" });
-          addCoastRocks(gx, gz + 38, 16, 6, 2, 0.5);
-        }
-        if (overlapsChannel(gx, gz - 75, 34, 34)) {
-          add({ x: gx, z: gz - 38, w: 28, d: 9, h: 1.5, y0: -0.2, kind: "floor", color: isBeach ? "#eedbb0" : "#b8bec2", mat: isBeach ? "sand" : "concrete" });
-          addCoastRocks(gx, gz - 38, 16, 6, 2, 0.5);
-        }
-        if (isBeach && palms.length < 130 && rnd() < 0.42) {
+        if (isBeach && palms.length < 150 && rnd() < 0.55) {
+          const ang = rnd() * Math.PI * 2;
+          const sr = sampleIslandRadius(org, ang);
           palms.push({
-            x: jx + (rnd() - 0.5) * 28,
-            z: jz + (rnd() - 0.5) * 28,
-            y: 3.1,
+            x: jx + Math.cos(ang) * sr * 0.42,
+            z: jz + Math.sin(ang) * sr * 0.42,
+            y: top + 0.15,
             scale: 0.95 + rnd() * 0.35,
             rot: rnd() * Math.PI * 2,
           });
         }
-        if (isBeach && loungers.length < 105 && rnd() < 0.24) {
+        if (isBeach && loungers.length < 115 && rnd() < 0.3) {
+          const ang = rnd() * Math.PI * 2;
+          const sr = sampleIslandRadius(org, ang);
+          const dist = Math.max(6, sr - org.slopeWidth - 3);
           loungers.push({
-            x: jx + (rnd() - 0.5) * 22,
-            z: jz + (rnd() - 0.5) * 22,
-            y: 3.1,
-            yaw: rnd() * Math.PI,
+            x: jx + Math.cos(ang) * dist,
+            z: jz + Math.sin(ang) * dist,
+            y: top,
+            yaw: -ang + Math.PI / 2,
             color: umbrellaColors[Math.floor(rnd() * umbrellaColors.length)]!,
-            umbrella: rnd() < 0.6,
+            umbrella: rnd() < 0.65,
           });
         }
-        if (!isBeach && rnd() < 0.22) {
-          container(jx + (rnd() - 0.5) * 18, jz + (rnd() - 0.5) * 18, 3.1, shipColors[Math.floor(rnd() * shipColors.length)]!);
+        if (!isBeach && rnd() < 0.25) {
+          container(jx + (rnd() - 0.5) * 16, jz + (rnd() - 0.5) * 16, top, shipColors[Math.floor(rnd() * shipColors.length)]!);
         }
-        if (chests.length < 220 && rnd() < 0.2) {
-          chests.push({ x: jx + (rnd() - 0.5) * 18, z: jz + (rnd() - 0.5) * 18, y: 3.1, rot: rnd() * 3 });
+        if (chests.length < 240 && rnd() < 0.26) {
+          chests.push({ x: jx + (rnd() - 0.5) * 14, z: jz + (rnd() - 0.5) * 14, y: top + 0.2, rot: rnd() * 3 });
         }
       }
     }
@@ -483,7 +519,7 @@ function buildArchipelago() {
     floor(x + 1, z + 10, 4, 4, base + 5.6, "#b8c0c4", "metal");
   });
 
-  // Original carrier-area catwalks
+  // Carrier-area catwalks
   const bridge = (x: number, z: number, w: number, d: number, top: number) => {
     add({ x, z, w, d, h: 0.45, y0: top - 0.45, kind: "floor", color: "#cbd5e1", mat: "metal" });
     add({ x, z: z - d / 2, w, d: 0.14, h: 0.75, y0: top, kind: "wall", color: "#64748b", mat: "metal" });
@@ -578,6 +614,7 @@ function buildArchipelago() {
     size: 1800,
     pois,
     boxes,
+    organicIslands,
     chests,
     tops,
     pads,
@@ -598,6 +635,9 @@ export const ARCHIPELAGO_WORLD = buildArchipelago();
 export const NAVAL_SUB_COUNT = 5;
 export const NAVAL_SUBSONIC_SPEED = 420;
 export const NAVAL_MISSILE_SPEED = 520;
+export const SPEED_OF_SOUND_NAVAL = 343;
+export const HYDROFOIL_WATER_SPEED = 120;
+export const HYDROFOIL_MACH30_SPEED = SPEED_OF_SOUND_NAVAL * 30; // 10,290 m/s (Mach 30)
 
 export type NavalVessel = {
   id: number;
@@ -631,11 +671,26 @@ export type NavalSubmarine = {
 
 export type NavalMissile = { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; life: number };
 
-export const navalFleet: { vessels: NavalVessel[]; submarines: NavalSubmarine[]; missiles: NavalMissile[] } = {
+export const navalFleet: {
+  vessels: NavalVessel[];
+  submarines: NavalSubmarine[];
+  hydrofoils: NavalHydrofoil[];
+  missiles: NavalMissile[];
+} = {
   vessels: [],
   submarines: [],
+  hydrofoils: [],
   missiles: [],
 };
+
+const HYDROFOIL_SPOTS: [number, number, number][] = [
+  [-145, 52, -Math.PI / 2],
+  [120, 175, 0.6],
+  [-310, -205, -0.8],
+  [375, -310, 1.2],
+  [-535, -10, 0],
+  [-75, 395, 2.2],
+];
 
 export function resetNavalFleet() {
   for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
@@ -670,6 +725,25 @@ export function resetNavalFleet() {
       yaw: 0,
       speed: 48,
       route,
+    })),
+  );
+  navalFleet.hydrofoils.splice(
+    0,
+    navalFleet.hydrofoils.length,
+    ...HYDROFOIL_SPOTS.map(([x, z, yaw], id) => ({
+      id,
+      name: `Hydrofoil ${id + 1}`,
+      homeX: x,
+      homeZ: z,
+      homeYaw: yaw,
+      x,
+      y: 0.7,
+      z,
+      yaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      airborne: false,
     })),
   );
   navalFleet.missiles.splice(0, navalFleet.missiles.length);
@@ -725,6 +799,20 @@ export function updateShipSpeed(speed: number, throttle: number, boost: boolean,
   return speed * Math.exp(-0.5 * dt);
 }
 
+export function updateHydrofoilSpeed(speed: number, throttle: number, afterburner: boolean, dt: number) {
+  if (afterburner) {
+    const acc = throttle < 0 ? -2400 : 3400;
+    return Math.max(0, Math.min(HYDROFOIL_MACH30_SPEED, speed + acc * dt));
+  }
+  if (throttle > 0) {
+    return Math.min(HYDROFOIL_WATER_SPEED, speed + 75 * dt);
+  }
+  if (throttle < 0) {
+    return Math.max(-25, speed - 140 * dt);
+  }
+  return speed * Math.exp(-0.35 * dt);
+}
+
 export function makeNavalMissile(sub: NavalSubmarine, id: number): NavalMissile {
   const vx = -Math.sin(sub.yaw) * NAVAL_MISSILE_SPEED;
   const vz = -Math.cos(sub.yaw) * NAVAL_MISSILE_SPEED;
@@ -736,6 +824,15 @@ export function makeVesselShot(v: { x: number; z: number; yaw: number; deckY: nu
   const vx = -Math.sin(v.yaw) * speed;
   const vz = -Math.cos(v.yaw) * speed;
   return { id, x: v.x + vx * 0.08, y: v.deckY + 2.2, z: v.z + vz * 0.08, vx, vy: 0, vz, yaw: v.yaw, life: 2.4 };
+}
+
+export function makeHydrofoilShot(h: NavalHydrofoil, id: number): NavalMissile {
+  const speed = Math.max(600, Math.abs(h.speed) + 450);
+  const cp = Math.cos(h.pitch);
+  const vx = -Math.sin(h.yaw) * cp * speed;
+  const vy = Math.sin(h.pitch) * speed;
+  const vz = -Math.cos(h.yaw) * cp * speed;
+  return { id, x: h.x - Math.sin(h.yaw) * 7, y: h.y + 1.4, z: h.z - Math.cos(h.yaw) * 7, vx, vy, vz, yaw: h.yaw, life: 2.0 };
 }
 
 export function shipOnDeck(x: number, z: number, y: number) {
