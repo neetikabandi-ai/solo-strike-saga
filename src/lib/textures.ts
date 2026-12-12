@@ -1,5 +1,64 @@
 import * as THREE from "three";
 
+/** Seamless ocean swells and fine ripples; all maps are generated locally. */
+export function makeOceanTextures() {
+  const size = 512;
+  const color = new Uint8Array(size * size * 4);
+  const normal = new Uint8Array(size * size * 4);
+  const roughness = new Uint8Array(size * size * 4);
+  const waves = [
+    { x: 3, y: 2, amplitude: 0.6, phase: 0.3 },
+    { x: -2, y: 5, amplitude: 0.3, phase: 1.7 },
+    { x: 9, y: 7, amplitude: 0.12, phase: 2.4 },
+    { x: -15, y: 11, amplitude: 0.055, phase: 0.8 },
+    { x: 27, y: 19, amplitude: 0.025, phase: 3.1 },
+  ];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size * Math.PI * 2;
+      const v = y / size * Math.PI * 2;
+      let height = 0;
+      let dx = 0;
+      let dy = 0;
+      for (const wave of waves) {
+        const phase = wave.x * u + wave.y * v + wave.phase;
+        height += Math.sin(phase) * wave.amplitude;
+        dx += Math.cos(phase) * wave.amplitude * wave.x * 0.18;
+        dy += Math.cos(phase) * wave.amplitude * wave.y * 0.18;
+      }
+      const i = (y * size + x) * 4;
+      const crest = Math.max(0, height - 0.55) * 0.65;
+      const tint = height * 5;
+      color[i] = 24 + tint + crest * 40;
+      color[i + 1] = 103 + tint + crest * 55;
+      color[i + 2] = 127 + tint + crest * 50;
+      color[i + 3] = 255;
+      const length = Math.hypot(dx, dy, 1);
+      normal[i] = (0.5 - dx / length * 0.5) * 255;
+      normal[i + 1] = (0.5 - dy / length * 0.5) * 255;
+      normal[i + 2] = (0.5 + 1 / length * 0.5) * 255;
+      normal[i + 3] = 255;
+      const r = 150 + crest * 70;
+      roughness[i] = roughness[i + 1] = roughness[i + 2] = r;
+      roughness[i + 3] = 255;
+    }
+  }
+  const makeMap = (data: Uint8Array) => {
+    const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(180, 180);
+    texture.magFilter = THREE.LinearFilter;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 4;
+    texture.needsUpdate = true;
+    return texture;
+  };
+  const albedo = makeMap(color);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  return { albedo, normal: makeMap(normal), roughness: makeMap(roughness) };
+}
+
 /** Mottled dry-grass / dirt terrain texture drawn on a canvas. */
 export function makeGroundTexture(): THREE.CanvasTexture {
   const size = 512;

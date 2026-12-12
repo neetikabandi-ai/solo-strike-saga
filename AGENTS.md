@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 - World collision is 3D (Box.y0 + h, spatial hash, groundAt for floors/stairs) so multi-storey buildings are walkable; why: climbable city.
 - Bot occupancy and consumable state live on runtime entities and bot records; why: AI, player controls, and rendering must share one authoritative state.
+- Keep ocean textures and animation in a naval-only visual component, disposing generated maps on unmount; why: water detail must not alter collision or the city map.

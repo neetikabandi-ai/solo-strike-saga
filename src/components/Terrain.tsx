@@ -5,6 +5,7 @@ import { runtime } from "../lib/runtime";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES } from "../lib/world";
 import { makeConcreteTexture, makeGroundTexture, makeWindowTexture } from "../lib/textures";
 import { useGameStore } from "../store/useGameStore";
+import { OceanWater } from "./OceanWater";
 
 const M = new THREE.Matrix4();
 const Q = new THREE.Quaternion();
@@ -15,7 +16,6 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 export function Ground() {
   const mapId = useGameStore((s) => s.mapId);
-  const oceanRef = useRef<THREE.MeshStandardMaterial>(null);
   const tex = useMemo(() => {
     const t = makeGroundTexture();
     t.repeat.set(160, 160);
@@ -23,21 +23,8 @@ export function Ground() {
   }, []);
   useEffect(() => () => tex.dispose(), [tex]);
 
-  useFrame(({ clock }) => {
-    if (mapId !== "naval" || !oceanRef.current) return;
-    const wave = Math.sin(clock.elapsedTime * 0.65) * 0.025;
-    oceanRef.current.color.setHSL(0.56, 0.72, 0.24 + wave);
-  });
-
   if (mapId === "naval") {
-    return (
-      <group>
-        <mesh rotation-x={-Math.PI / 2} position-y={0} receiveShadow>
-          <planeGeometry args={[6000, 6000]} />
-          <meshStandardMaterial ref={oceanRef} color="#0c4a6e" roughness={0.18} metalness={0.55} />
-        </mesh>
-      </group>
-    );
+    return <OceanWater />;
   }
 
   return (
