@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
-import { assignStartingHelicopters, assignStartingJets, assignStartingTanks, makeAircraft, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type Tank, type TankShell, type Transit } from "./fleet";
+import { assignStartingHelicopters, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuit, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
 import { sound } from "./sound";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
@@ -64,13 +64,15 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: boolean },
   sub: -1,
   vessel: -1,
   mooredShip: -1,
   hydrofoil: -1,
   tanks: [] as Tank[],
   tank: -1,
+  ironMan: makeIronManSuit("city") as IronManSuit,
+  ironManMounted: false,
   shells: [] as TankShell[],
   shellBlasts: [] as { x: number; y: number; z: number; life: number }[],
   dynamites: [] as Dynamite[],
@@ -139,6 +141,15 @@ export function initRun() {
   runtime.mooredShip = -1;
   runtime.hydrofoil = -1;
   runtime.tank = -1;
+  runtime.ironManMounted = false;
+  runtime.ironMan = makeIronManSuit(currentMap);
+  {
+    const imBase = currentMap === "naval" ? groundAt(runtime.ironMan.x, runtime.ironMan.z, 25) : 0;
+    const imSpot = findFree(runtime.ironMan.x, runtime.ironMan.z, 2.2, imBase);
+    runtime.ironMan.x = imSpot.x;
+    runtime.ironMan.z = imSpot.z;
+    runtime.ironMan.y = currentMap === "naval" ? groundAt(imSpot.x, imSpot.z, 25) : 0;
+  }
   runtime.shells = [];
   runtime.shellBlasts = [];
   const dynSeeds: [number, number][] =
@@ -384,6 +395,48 @@ export function detonateDynamite(
   runtime.dynamites = runtime.dynamites.filter((x) => !x.exploded);
   runtime.dynamiteVersion++;
   return killedAny;
+}
+
+export function detonateAllDynamite(
+  shooterBotId: number | null,
+  playerPos: THREE.Vector3,
+  playerHeight: number,
+  inVehicle: boolean,
+  playing: boolean,
+): number {
+  const all = runtime.dynamites.filter((d) => !d.exploded);
+  if (!all.length) return 0;
+  let total = 0;
+  const store = useGameStore.getState();
+
+  for (const d of all) {
+    if (d.exploded) continue;
+    d.exploded = true;
+    total++;
+    if (runtime.dynamiteBlasts.length < 48) {
+      runtime.dynamiteBlasts.push({ x: d.x, y: d.y, z: d.z, life: 1.05 });
+    }
+    for (const b of runtime.bots) {
+      if (!b.alive) continue;
+      const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
+      if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
+        if (shooterBotId === null) store.addKill(b.name);
+        else store.pushFeed(`${runtime.bots[shooterBotId]?.name ?? "Bot"} detonated ${b.name}`);
+      }
+    }
+    if (playing && !(runtime.ironManMounted && runtime.ironMan.unlimitedShield)) {
+      const dp = Math.hypot(playerPos.x - d.x, playerHeight + 1 - d.y, playerPos.z - d.z);
+      if (dp <= DYNAMITE_BLAST_RADIUS) {
+        const raw = Math.round(135 * (1 - dp / (DYNAMITE_BLAST_RADIUS + 4)));
+        const dmg = runtime.tank >= 0 ? Math.round(raw * 0.45) : inVehicle ? Math.round(raw * 0.7) : raw;
+        if (dmg > 0) store.damage(dmg);
+      }
+    }
+  }
+  sound.explosion("dynamite", 0);
+  runtime.dynamites = [];
+  runtime.dynamiteVersion++;
+  return total;
 }
 
 export function addTracer(from: THREE.Vector3, to: THREE.Vector3, hostile: boolean) {

@@ -17,6 +17,7 @@ export type ContinuousAudioState = {
     | "heli"
     | "jet"
     | "hydrofoil"
+    | "ironman"
     | "sub"
     | "ship";
   speed: number;
@@ -390,7 +391,20 @@ class SoundEngine {
     this.playNoise("lowpass", 1200, 340, 0.35, 0.22, 0.6, 0.05);
   }
 
-  public vehicleMount(kind: "car" | "tank" | "hydrofoil" | "jet" | "heli" | "sub" | "ship" | "train" | "transit") {
+  public cloak(on: boolean) {
+    if (on) {
+      this.playTone(920, 260, 0.24, "sine", 0.2);
+      this.playNoise("bandpass", 2800, 900, 0.22, 0.14);
+    } else {
+      this.playTone(280, 880, 0.2, "sine", 0.2);
+    }
+  }
+
+  public ironManPower(on = true) {
+    this.playTone(on ? 360 : 580, on ? 780 : 320, 0.16, "triangle", 0.2);
+  }
+
+  public vehicleMount(kind: "car" | "tank" | "hydrofoil" | "ironman" | "jet" | "heli" | "sub" | "ship" | "train" | "transit") {
     switch (kind) {
       case "car":
         this.playTone(85, 190, 0.22, "sawtooth", 0.18);
@@ -415,6 +429,10 @@ class SoundEngine {
         break;
       case "ship":
         this.playTone(118, 112, 0.45, "sawtooth", 0.22);
+        break;
+      case "ironman":
+        this.playTone(220, 880, 0.28, "sawtooth", 0.22, 0);
+        this.playTone(440, 1180, 0.24, "sine", 0.18, 0.06);
         break;
       default:
         this.playTone(320, 480, 0.14, "sine", 0.14);
@@ -499,7 +517,7 @@ class SoundEngine {
 
     const supersonic =
       st.active &&
-      (st.mode === "hydrofoil" || st.mode === "jet" || st.mode === "sub") &&
+      (st.mode === "hydrofoil" || st.mode === "jet" || st.mode === "sub" || st.mode === "ironman") &&
       Math.abs(st.speed) >= 343;
     if (supersonic && !this.wasSupersonic) {
       this.sonicBoom();
@@ -605,6 +623,17 @@ class SoundEngine {
         jetF = 620 + Math.min(mach, 30) * 90;
         ambG = st.airborne ? 0.08 + Math.min(mach / 30, 0.09) : 0.055;
         ambF = st.airborne ? 900 + Math.min(mach, 30) * 50 : 480;
+        break;
+      }
+      case "ironman": {
+        const mach = sp / 343;
+        engG = 0.055 + Math.min(mach / 8, 1) * 0.08;
+        engFreq = 95 + Math.min(sp, 60) * 1.4 + Math.min(mach, 40) * 11;
+        engF = 380 + Math.min(sp, 1000) * 1.5;
+        jetG = st.afterburner || mach >= 1 ? 0.075 + Math.min(mach / 25, 1) * 0.15 : Math.min(sp / 40, 0.045);
+        jetF = 680 + Math.min(mach, 40) * 95;
+        ambG = 0.065 + Math.min(mach / 40, 0.08);
+        ambF = 750 + Math.min(mach, 40) * 55;
         break;
       }
       default:

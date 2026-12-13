@@ -157,7 +157,7 @@ export function Nukes() {
       if (!b) continue;
       const k = 1 - b.life / 1.4;
       m.position.set(b.x, b.y, b.z);
-      m.scale.setScalar(2 + k * NUKE_RADIUS);
+      m.scale.setScalar(2 + k * (b.radius ?? NUKE_RADIUS));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
     }
   });

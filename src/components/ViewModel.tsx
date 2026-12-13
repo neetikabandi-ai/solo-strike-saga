@@ -12,13 +12,15 @@ export function ViewModel() {
   const flash = useRef<THREE.Mesh>(null);
   const weapon = useGameStore((s) => s.slots[s.slot] ?? null);
   const dynamiteSelected = useGameStore((s) => s.dynamiteSelected);
+  const inIronMan = useGameStore((s) => s.inIronMan);
+  const ironManInvisible = useGameStore((s) => s.ironManInvisible);
   const phase = useGameStore((s) => s.phase);
   const busy = useGameStore((s) => s.reloading || !!s.using);
 
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
     if (!root.current || !gun.current) return;
-    const inVehicle =
+    const inOtherVehicle =
       runtime.driving >= 0 ||
       runtime.tank >= 0 ||
       runtime.piloting >= 0 ||
@@ -28,16 +30,16 @@ export function ViewModel() {
       runtime.mooredShip >= 0 ||
       runtime.riding >= 0 ||
       runtime.ridingTrain >= 0;
-    root.current.visible = phase === "playing" && (!!weapon || dynamiteSelected) && !inVehicle;
+    root.current.visible = phase === "playing" && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
     root.current.position.copy(camera.position);
     root.current.quaternion.copy(camera.quaternion);
-    const ads = !dynamiteSelected && runtime.view.ads;
-    const hideForScope = ads && weapon?.kind === "sniper";
+    const ads = !inIronMan && !dynamiteSelected && runtime.view.ads;
+    const hideForScope = !inIronMan && ads && weapon?.kind === "sniper";
     gun.current.visible = !hideForScope;
     const kick = runtime.muzzle > 0 ? 0.05 : 0;
-    const tx = ads ? 0 : 0.24;
-    const ty = (ads ? -0.13 : -0.22) + runtime.view.bob - (busy ? 0.18 : 0);
-    const tz = (ads ? -0.38 : -0.5) + kick;
+    const tx = inIronMan ? 0 : ads ? 0 : 0.24;
+    const ty = inIronMan ? -0.22 : (ads ? -0.13 : -0.22) + runtime.view.bob - (busy ? 0.18 : 0);
+    const tz = inIronMan ? -0.45 + kick : (ads ? -0.38 : -0.5) + kick;
     const s = 1 - Math.exp(-18 * dt);
     gun.current.position.x += (tx - gun.current.position.x) * s;
     gun.current.position.y += (ty - gun.current.position.y) * s;
@@ -55,7 +57,38 @@ export function ViewModel() {
   return (
     <group ref={root}>
       <group ref={gun} position={[0.24, -0.22, -0.5]}>
-        {dynamiteSelected ? (
+        {inIronMan ? (
+          <group>
+            {[-0.26, 0.26].map((gx) => (
+              <group key={gx} position={[gx, 0, 0]} rotation={[0.18, gx > 0 ? -0.12 : 0.12, 0]}>
+                <mesh>
+                  <boxGeometry args={[0.11, 0.09, 0.24]} />
+                  <meshStandardMaterial
+                    color="#b91c1c"
+                    metalness={0.8}
+                    roughness={0.22}
+                    transparent={ironManInvisible}
+                    opacity={ironManInvisible ? 0.22 : 1}
+                  />
+                </mesh>
+                <mesh position={[0, 0.01, -0.13]}>
+                  <boxGeometry args={[0.12, 0.095, 0.08]} />
+                  <meshStandardMaterial
+                    color="#f59e0b"
+                    metalness={0.85}
+                    roughness={0.18}
+                    transparent={ironManInvisible}
+                    opacity={ironManInvisible ? 0.22 : 1}
+                  />
+                </mesh>
+                <mesh position={[0, 0.02, -0.175]}>
+                  <circleGeometry args={[0.028, 12]} />
+                  <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        ) : dynamiteSelected ? (
           <group rotation={[0.35, -0.2, 0.15]}>
             {[-0.032, 0, 0.032].map((ox, i) => (
               <mesh key={i} position={[ox, 0, (i === 1 ? -0.015 : 0.01)]}>

@@ -17,6 +17,11 @@ type Data = {
   slots: (Weapon | null)[];
   slot: number;
   dynamiteSelected: boolean;
+  inIronMan: boolean;
+  ironManInvisible: boolean;
+  ironManMach40: boolean;
+  ironManPoison: boolean;
+  ironManShield: boolean;
   ammo: Record<WeaponKind, number>;
   potions: { shield: number; med: number };
   reloading: boolean;
@@ -62,6 +67,11 @@ function initial(): Data {
     slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null],
     slot: 0,
     dynamiteSelected: false,
+    inIronMan: false,
+    ironManInvisible: false,
+    ironManMach40: false,
+    ironManPoison: false,
+    ironManShield: false,
     ammo: { ar: 150, smg: 60, shotgun: 12, sniper: 6, burst: 72, handcannon: 21, dmr: 30 },
     potions: { shield: 2, med: 1 },
     reloading: false,
@@ -96,6 +106,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   damage: (n) => {
     const s = get();
     if (s.phase !== "playing") return;
+    if (s.inIronMan && s.ironManShield) {
+      sound.hurt(true);
+      if (s.shield < 100) set({ shield: 100 });
+      return;
+    }
     const absorbed = Math.min(s.shield, n);
     const health = Math.max(0, s.health - (n - absorbed));
     sound.hurt(absorbed > 0);
@@ -105,6 +120,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   stormDamage: (n) => {
     const s = get();
     if (s.phase !== "playing") return;
+    if (s.inIronMan && s.ironManShield) return;
     const health = Math.max(0, s.health - n);
     sound.stormTick();
     if (health <= 0) sound.matchResult(false);

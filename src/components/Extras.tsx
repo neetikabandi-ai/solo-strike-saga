@@ -330,28 +330,65 @@ export function AirportAircraft() {
   );
 }
 
-const DYN_POOL = 160;
-const DYN_BLAST_POOL = 24;
+const DYN_POOL = 1000;
+const DYN_BLAST_POOL = 48;
+const DYN_OBJ = new THREE.Object3D();
 
 export function Dynamites() {
-  const dynRefs = useRef<(THREE.Group | null)[]>([]);
-  const sparkRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const sticksRef = useRef<THREE.InstancedMesh>(null);
+  const tapeRef = useRef<THREE.InstancedMesh>(null);
+  const fuseRef = useRef<THREE.InstancedMesh>(null);
+  const sparkRef = useRef<THREE.InstancedMesh>(null);
   const fireRefs = useRef<(THREE.Mesh | null)[]>([]);
   const shockRefs = useRef<(THREE.Mesh | null)[]>([]);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    for (let i = 0; i < DYN_POOL; i++) {
-      const g = dynRefs.current[i];
-      const d = runtime.dynamites[i];
-      if (!g) continue;
-      const show = !!d && !d.exploded;
-      g.visible = show;
-      if (!show) continue;
-      g.position.set(d.x, d.y + 0.28, d.z);
-      g.rotation.y = d.rot;
-      const sp = sparkRefs.current[i];
-      if (sp) sp.scale.setScalar(0.85 + Math.sin(t * 24 + i) * 0.35);
+    let count = 0;
+    const list = runtime.dynamites;
+
+    for (let i = 0; i < list.length && count < DYN_POOL; i++) {
+      const d = list[i]!;
+      if (d.exploded) continue;
+
+      for (let k = 0; k < 3; k++) {
+        const ox = k === 0 ? -0.12 : k === 1 ? 0 : 0.12;
+        const oz = k === 1 ? -0.06 : 0.05;
+        const c = Math.cos(d.rot);
+        const s = Math.sin(d.rot);
+        DYN_OBJ.position.set(d.x + ox * c + oz * s, d.y + 0.28, d.z - ox * s + oz * c);
+        DYN_OBJ.rotation.set(0, d.rot, 0);
+        DYN_OBJ.scale.setScalar(1);
+        DYN_OBJ.updateMatrix();
+        sticksRef.current?.setMatrixAt(count * 3 + k, DYN_OBJ.matrix);
+      }
+
+      DYN_OBJ.position.set(d.x, d.y + 0.28, d.z);
+      DYN_OBJ.rotation.set(0, d.rot, 0);
+      DYN_OBJ.scale.setScalar(1);
+      DYN_OBJ.updateMatrix();
+      tapeRef.current?.setMatrixAt(count, DYN_OBJ.matrix);
+
+      DYN_OBJ.position.set(d.x, d.y + 0.66, d.z);
+      DYN_OBJ.updateMatrix();
+      fuseRef.current?.setMatrixAt(count, DYN_OBJ.matrix);
+
+      DYN_OBJ.position.set(d.x, d.y + 0.78, d.z);
+      DYN_OBJ.scale.setScalar(0.85 + Math.sin(t * 24 + i) * 0.35);
+      DYN_OBJ.updateMatrix();
+      sparkRef.current?.setMatrixAt(count, DYN_OBJ.matrix);
+
+      count++;
+    }
+
+    if (sticksRef.current) {
+      sticksRef.current.count = count * 3;
+      sticksRef.current.instanceMatrix.needsUpdate = true;
+    }
+    for (const r of [tapeRef, fuseRef, sparkRef]) {
+      if (!r.current) continue;
+      r.current.count = count;
+      r.current.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = 0; i < DYN_BLAST_POOL; i++) {
@@ -381,40 +418,151 @@ export function Dynamites() {
 
   return (
     <group>
-      {Array.from({ length: DYN_POOL }, (_, i) => (
-        <group key={`dyn-${i}`} ref={(el) => { dynRefs.current[i] = el; }} visible={false}>
-          {[-0.12, 0, 0.12].map((ox, k) => (
-            <mesh key={k} position={[ox, 0, k === 1 ? -0.06 : 0.05]}>
-              <cylinderGeometry args={[0.075, 0.075, 0.58, 8]} />
-              <meshStandardMaterial color="#dc2626" roughness={0.45} />
-            </mesh>
-          ))}
-          <mesh>
-            <cylinderGeometry args={[0.2, 0.2, 0.11, 10]} />
-            <meshStandardMaterial color="#18181b" roughness={0.8} />
-          </mesh>
-          <mesh position={[0, 0.38, 0]}>
-            <cylinderGeometry args={[0.02, 0.02, 0.22, 6]} />
-            <meshStandardMaterial color="#fde047" />
-          </mesh>
-          <mesh ref={(el) => { sparkRefs.current[i] = el; }} position={[0, 0.5, 0]}>
-            <sphereGeometry args={[0.08, 8, 8]} />
-            <meshBasicMaterial color="#fb923c" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
+      <instancedMesh ref={sticksRef} args={[undefined, undefined, DYN_POOL * 3]} frustumCulled={false}>
+        <cylinderGeometry args={[0.075, 0.075, 0.58, 7]} />
+        <meshStandardMaterial color="#dc2626" roughness={0.45} />
+      </instancedMesh>
+      <instancedMesh ref={tapeRef} args={[undefined, undefined, DYN_POOL]} frustumCulled={false}>
+        <cylinderGeometry args={[0.2, 0.2, 0.11, 8]} />
+        <meshStandardMaterial color="#18181b" roughness={0.8} />
+      </instancedMesh>
+      <instancedMesh ref={fuseRef} args={[undefined, undefined, DYN_POOL]} frustumCulled={false}>
+        <cylinderGeometry args={[0.02, 0.02, 0.22, 5]} />
+        <meshStandardMaterial color="#fde047" />
+      </instancedMesh>
+      <instancedMesh ref={sparkRef} args={[undefined, undefined, DYN_POOL]} frustumCulled={false}>
+        <sphereGeometry args={[0.08, 6, 6]} />
+        <meshBasicMaterial color="#fb923c" toneMapped={false} />
+      </instancedMesh>
       {Array.from({ length: DYN_BLAST_POOL }, (_, i) => (
         <group key={`db-${i}`}>
           <mesh ref={(el) => { fireRefs.current[i] = el; }} visible={false}>
-            <sphereGeometry args={[1, 18, 12]} />
+            <sphereGeometry args={[1, 16, 10]} />
             <meshBasicMaterial color="#ff5a1f" transparent opacity={0.85} depthWrite={false} toneMapped={false} />
           </mesh>
           <mesh ref={(el) => { shockRefs.current[i] = el; }} visible={false}>
-            <sphereGeometry args={[1, 18, 12]} />
+            <sphereGeometry args={[1, 16, 10]} />
             <meshBasicMaterial color="#fde047" transparent opacity={0.5} depthWrite={false} toneMapped={false} />
           </mesh>
         </group>
       ))}
+    </group>
+  );
+}
+
+/** Standing Red & Gold Iron Man Suit (visible when parked) + Poison Aura sphere when active. */
+export function IronManSuitMesh() {
+  const suitGroup = useRef<THREE.Group>(null);
+  const auraGroup = useRef<THREE.Group>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const auraSphere = useRef<THREE.Mesh>(null);
+
+  useFrame(({ clock }) => {
+    const im = runtime.ironMan;
+    const t = clock.elapsedTime;
+    if (suitGroup.current) {
+      suitGroup.current.visible = !im.mounted;
+      if (!im.mounted) {
+        suitGroup.current.position.set(im.x, im.y, im.z);
+        suitGroup.current.rotation.y = im.yaw;
+      }
+    }
+    if (auraGroup.current) {
+      const showAura = im.mounted && im.poisonAura;
+      auraGroup.current.visible = showAura;
+      if (showAura) {
+        auraGroup.current.position.set(im.x, im.y + 1, im.z);
+        if (ringRef.current) {
+          ringRef.current.rotation.z = t * 1.4;
+          const s = 1 + Math.sin(t * 4) * 0.05;
+          ringRef.current.scale.set(s, s, 1);
+        }
+        if (auraSphere.current) {
+          (auraSphere.current.material as THREE.MeshBasicMaterial).opacity = 0.14 + Math.sin(t * 5) * 0.04;
+        }
+      }
+    }
+  });
+
+  return (
+    <group>
+      <group ref={suitGroup}>
+        {/* Boots & Armored Legs */}
+        {[-0.22, 0.22].map((lx) => (
+          <group key={lx} position={[lx, 0, 0]}>
+            <mesh position={[0, 0.28, 0]} castShadow>
+              <boxGeometry args={[0.26, 0.56, 0.3]} />
+              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+            </mesh>
+            <mesh position={[0, 0.78, 0]} castShadow>
+              <boxGeometry args={[0.28, 0.48, 0.3]} />
+              <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
+            </mesh>
+          </group>
+        ))}
+        {/* Armored Crimson & Gold Torso + Glowing Arc Reactor */}
+        <mesh position={[0, 1.32, 0]} castShadow>
+          <boxGeometry args={[0.74, 0.66, 0.42]} />
+          <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.22} />
+        </mesh>
+        <mesh position={[0, 1.36, -0.215]} rotation-x={Math.PI / 2}>
+          <cylinderGeometry args={[0.11, 0.11, 0.05, 14]} />
+          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 1.1, -0.2]}>
+          <boxGeometry args={[0.56, 0.18, 0.04]} />
+          <meshStandardMaterial color="#f59e0b" metalness={0.82} roughness={0.2} />
+        </mesh>
+        {/* Shoulder Pauldrons & Gauntlet Arms */}
+        {[-0.5, 0.5].map((ax) => (
+          <group key={ax} position={[ax, 1.32, 0]}>
+            <mesh position={[0, 0.28, 0]} castShadow>
+              <sphereGeometry args={[0.2, 10, 8]} />
+              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+            </mesh>
+            <mesh position={[0, -0.05, 0]} castShadow>
+              <boxGeometry args={[0.22, 0.56, 0.24]} />
+              <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, -0.35, 0]}>
+              <boxGeometry args={[0.24, 0.22, 0.24]} />
+              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+            </mesh>
+          </group>
+        ))}
+        {/* Helmet, Gold Faceplate & Glowing Eye Slits */}
+        <mesh position={[0, 1.88, 0]} castShadow>
+          <sphereGeometry args={[0.24, 14, 12]} />
+          <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.2} />
+        </mesh>
+        <mesh position={[0, 1.87, -0.18]}>
+          <boxGeometry args={[0.28, 0.3, 0.14]} />
+          <meshStandardMaterial color="#f59e0b" metalness={0.85} roughness={0.18} />
+        </mesh>
+        {[-0.075, 0.075].map((ex) => (
+          <mesh key={ex} position={[ex, 1.92, -0.255]}>
+            <boxGeometry args={[0.08, 0.032, 0.02]} />
+            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          </mesh>
+        ))}
+        {/* Beacon ring underneath so player easily spots the suit */}
+        <mesh position={[0, 0.05, 0]} rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[1.0, 1.35, 24]} />
+          <meshBasicMaterial color="#f59e0b" side={THREE.DoubleSide} transparent opacity={0.75} toneMapped={false} />
+        </mesh>
+      </group>
+
+      {/* Poison Aura visual sphere + ground toxic ring when Power 7 is active */}
+      <group ref={auraGroup} visible={false}>
+        <mesh ref={auraSphere}>
+          <sphereGeometry args={[22, 24, 16]} />
+          <meshBasicMaterial color="#22c55e" transparent opacity={0.15} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+        </mesh>
+        <mesh ref={ringRef} position={[0, -0.8, 0]} rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[18, 22, 36]} />
+          <meshBasicMaterial color="#a3e635" transparent opacity={0.55} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
+        </mesh>
+      </group>
     </group>
   );
 }

@@ -109,6 +109,13 @@ function Minimap() {
         for (const tk of runtime.tanks) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
         ctx.fillStyle = "#ef4444";
         for (const d of runtime.dynamites) if (!d.exploded) ctx.fillRect(m(d.x) - 1.5, m(d.z) - 1.5, 3, 3);
+        ctx.fillStyle = "#fbbf24";
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(m(runtime.ironMan.x), m(runtime.ironMan.z), 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
         for (const v of runtime.transit) {
           ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
           ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
@@ -186,6 +193,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, tank };
     onClose();
   };
+  const goIronMan = () => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, ironMan: true };
+    onClose();
+  };
 
   const Btn = ({ d, train = false }: { d: { name: string; x: number; z: number }; train?: boolean }) => (
     <button
@@ -208,6 +220,19 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
         </div>
 
+        <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">Iron Man Armor · Solo Only (1-9 Powers + Mach 40)</h3>
+        <div className="mb-5 grid grid-cols-1 gap-2">
+          <button
+            onClick={goIronMan}
+            className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
+          >
+            <div className="font-bold flex items-center justify-between text-amber-300">
+              <span>Iron Man Suit · Mk LXXXV</span>
+              <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
+            </div>
+            <div className="text-[10px] opacity-80">({Math.round(runtime.ironMan.x)}, {Math.round(runtime.ironMan.z)}) · 1st-Person Flight · Keys 1-9 Powers</div>
+          </button>
+        </div>
         {runtime.tanks.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-lime-400">Armored Tanks · 120mm Cannon</h3>
@@ -389,7 +414,7 @@ export function HUD() {
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
-            <li>E enter/exit tanks (120mm cannon), ships, hovering hydrofoils, subs, or cars</li>
+            <li>E enter/exit Iron Man suit (1-9 powers + Mach 40 flight), tanks, ships, hydrofoils, subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
             <li>M teleport menu ({naval ? "tanks, hydrofoils, ships, subs & islands" : "tanks, hydrofoils, districts, train & Skyport"}) · N mute audio</li>
           </ul>
@@ -466,59 +491,101 @@ export function HUD() {
           {s.using ?? s.prompt}
         </div>
       )}
+      {s.inIronMan && (
+        <div className="pointer-events-none fixed inset-0 border-4 border-amber-500/25">
+          <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded border border-amber-400/50 bg-red-950/75 px-4 py-1 text-xs font-bold text-amber-300">
+            IRON MAN HUD · {s.ironManMach40 ? "MACH 40" : "120 KM/H"}
+            {s.ironManInvisible ? " · INVISIBLE" : ""}
+            {s.ironManPoison ? " · POISON AURA" : ""}
+            {s.ironManShield ? " · ∞ SHIELD" : ""}
+          </div>
+        </div>
+      )}
       <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
         <div className="w-80 space-y-1">
           <div className="h-2.5 overflow-hidden rounded bg-card/70">
-            <div className="h-full bg-sky-400 transition-all" style={{ width: `${s.shield}%` }} />
+            <div className="h-full bg-sky-400 transition-all" style={{ width: `${s.inIronMan && s.ironManShield ? 100 : s.shield}%` }} />
           </div>
           <div className="h-3 overflow-hidden rounded bg-card/70">
             <div className="h-full bg-green-500 transition-all" style={{ width: `${s.health}%` }} />
           </div>
-          <div className="flex justify-between text-xs"><span>🛡 {s.shield}</span><span>❤ {Math.round(s.health)}</span></div>
+          <div className="flex justify-between text-xs">
+            <span>🛡 {s.inIronMan && s.ironManShield ? "∞" : s.shield}</span>
+            <span>❤ {Math.round(s.health)}</span>
+          </div>
         </div>
-        <div className="flex gap-1.5">
-          {s.slots.map((w, i) => (
-            <div
-              key={i}
-              className={`relative flex h-16 w-20 flex-col justify-end rounded border-2 bg-card/80 p-1 text-[10px] leading-tight ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
-              style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
-            >
-              <span className="absolute left-1 top-0.5 text-muted-foreground">{i + 1}</span>
-              {w ? (
-                <>
-                  <span className="font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
-                  <span>{w.mag}/{s.ammo[w.kind]}</span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">Empty</span>
-              )}
+        {s.inIronMan ? (
+          <div className="flex gap-1.5">
+            {[
+              { k: 1, icon: "☢", label: "Mega Nuke", on: false, col: "border-orange-500" },
+              { k: 2, icon: "🧨", label: "300x300", on: false, col: "border-red-500" },
+              { k: 3, icon: "👻", label: "Invis", on: s.ironManInvisible, col: "border-cyan-400" },
+              { k: 4, icon: "🚀", label: "Head Msl", on: false, col: "border-amber-400" },
+              { k: 5, icon: "💥", label: "All-Dir", on: false, col: "border-amber-500" },
+              { k: 6, icon: "⚡", label: s.ironManMach40 ? "Mach 40" : "120km/h", on: s.ironManMach40, col: "border-sky-400" },
+              { k: 7, icon: "☠", label: "Poison", on: s.ironManPoison, col: "border-lime-400" },
+              { k: 8, icon: "🛡", label: "∞ Shield", on: s.ironManShield, col: "border-blue-400" },
+              { k: 9, icon: "🔥", label: "Boom All", on: false, col: "border-rose-500" },
+            ].map((slot) => (
+              <div
+                key={slot.k}
+                className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 text-[10px] font-bold leading-tight transition-transform ${slot.col} ${
+                  slot.on ? "-translate-y-1 bg-amber-500/30 ring-2 ring-amber-300 text-amber-200" : "bg-red-950/80 text-amber-100"
+                }`}
+              >
+                <span className="absolute left-1 top-0.5 text-[10px] opacity-80">{slot.k}</span>
+                <span className="text-lg">{slot.icon}</span>
+                <span className="mt-0.5">{slot.label}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex gap-1.5">
+            {s.slots.map((w, i) => (
+              <div
+                key={i}
+                className={`relative flex h-16 w-20 flex-col justify-end rounded border-2 bg-card/80 p-1 text-[10px] leading-tight ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+                style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
+              >
+                <span className="absolute left-1 top-0.5 text-muted-foreground">{i + 1}</span>
+                {w ? (
+                  <>
+                    <span className="font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
+                    <span>{w.mag}/{s.ammo[w.kind]}</span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Empty</span>
+                )}
+              </div>
+            ))}
+            <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-xs">
+              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">4</span>
+              <span className="text-xl">🧪</span>x{s.potions.shield}
             </div>
-          ))}
-          <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-xs">
-            <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">4</span>
-            <span className="text-xl">🧪</span>x{s.potions.shield}
+            <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-xs">
+              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">5</span>
+              <span className="text-xl">➕</span>x{s.potions.med}
+            </div>
+            <div
+              className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+            >
+              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">6</span>
+              <span className="text-xl">🧨</span>∞
+            </div>
           </div>
-          <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-xs">
-            <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">5</span>
-            <span className="text-xl">➕</span>x{s.potions.med}
-          </div>
-          <div
-            className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
-          >
-            <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">6</span>
-            <span className="text-xl">🧨</span>∞
-          </div>
-        </div>
+        )}
       </div>
       <div className="absolute bottom-6 right-6 text-right">
-        {s.dynamiteSelected ? (
+        {s.inIronMan ? (
+          <div className="text-xl font-black text-amber-400">IRON MAN MK-85</div>
+        ) : s.dynamiteSelected ? (
           <div className="text-2xl font-black text-red-400">🧨 DYNAMITE ∞</div>
         ) : (
           <div className="text-4xl font-black">
             {s.slots[s.slot]?.mag ?? 0}<span className="text-lg text-muted-foreground"> / {s.slots[s.slot] ? s.ammo[s.slots[s.slot]!.kind] : 0}</span>
           </div>
         )}
-        {s.reloading && <div className="text-sm">Reloading…</div>}
+        {!s.inIronMan && s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
     </div>
   );

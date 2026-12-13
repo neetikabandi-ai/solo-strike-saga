@@ -32,8 +32,31 @@ export type Transit = {
   yaw: number;
 };
 
-export type Bomb = { x: number; y: number; z: number; vx: number; vy: number; vz: number };
-export type Blast = { x: number; y: number; z: number; life: number };
+export type Bomb = { x: number; y: number; z: number; vx: number; vy: number; vz: number; mega?: boolean };
+export type Blast = { x: number; y: number; z: number; life: number; radius?: number };
+
+export type IronManSuit = {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  speed: number;
+  mounted: boolean;
+  mach40: boolean;
+  invisible: boolean;
+  poisonAura: boolean;
+  unlimitedShield: boolean;
+  megaNukeCd: number;
+  carpetDynCd: number;
+  headMissileCd: number;
+  omniMissileCd: number;
+  poisonTick: number;
+};
+
+export const IRON_MAN_NORMAL_SPEED = 120 / 3.6; // 120 km/h (33.33 m/s)
+export const IRON_MAN_MACH40_SPEED = 343 * 40;  // Mach 40 (13,720 m/s)
+export const MEGA_NUKE_RADIUS = 4500;
 
 export type Tank = {
   id: number;
@@ -232,4 +255,28 @@ export function rectAt(t: Transit, s: number) {
 
 export function updateTransit(list: Transit[], clock: number) {
   for (const t of list) rectAt(t, t.dir * (clock * t.speed + t.offset));
+}
+
+export function makeIronManSuit(mapId: MapId = "city"): IronManSuit {
+  const x = mapId === "naval" ? -130 : 0;
+  const y = mapId === "naval" ? 16.8 : 0;
+  const z = mapId === "naval" ? 10 : 32;
+  return {
+    x,
+    y,
+    z,
+    yaw: 0,
+    pitch: 0,
+    speed: 0,
+    mounted: false,
+    mach40: false,
+    invisible: false,
+    poisonAura: false,
+    unlimitedShield: false,
+    megaNukeCd: 0,
+    carpetDynCd: 0,
+    headMissileCd: 0,
+    omniMissileCd: 0,
+    poisonTick: 0,
+  };
 }
