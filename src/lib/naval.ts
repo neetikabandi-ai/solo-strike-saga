@@ -752,8 +752,14 @@ const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [
   [-432, 60, -Math.PI / 2],
 ];
 
-export function resetNavalFleet(mapId: MapId = "naval") {
+export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) {
   navalFleet.missiles.splice(0, navalFleet.missiles.length);
+  if (!vehiclesEnabled) {
+    navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length);
+    navalFleet.vessels.splice(0, navalFleet.vessels.length);
+    navalFleet.submarines.splice(0, navalFleet.submarines.length);
+    return;
+  }
   const spots = mapId === "city" ? CITY_HYDROFOIL_SPOTS : HYDROFOIL_SPOTS;
   navalFleet.hydrofoils.splice(
     0,
@@ -868,7 +874,7 @@ export function updateShipSpeed(speed: number, throttle: number, boost: boolean,
 
 export function updateHydrofoilSpeed(speed: number, throttle: number, afterburner: boolean, dt: number) {
   if (afterburner) {
-    const acc = throttle < 0 ? -2400 : 3400;
+    const acc = throttle < 0 ? -650 : 280;
     return Math.max(0, Math.min(HYDROFOIL_MACH30_SPEED, speed + acc * dt));
   }
   if (throttle > 0) {

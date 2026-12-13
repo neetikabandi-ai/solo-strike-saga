@@ -1504,6 +1504,7 @@ export function Player() {
     }
 
     const nearIronMan =
+      store.vehiclesEnabled &&
       !runtime.ironMan.mounted &&
       Math.hypot(runtime.ironMan.x - pos.x, runtime.ironMan.z - pos.z) < 5 &&
       Math.abs(runtime.ironMan.y - height.current) < 5;
@@ -1520,7 +1521,7 @@ export function Player() {
     if (height.current < 2) for (const v of runtime.transit) if (Math.hypot(v.x - pos.x, v.z - pos.z) < (v.kind === "bus" ? 6 : 4)) nearRide = v.id;
 
     let nearTrainCar = -1;
-    if (!naval) for (let i = 0; i < trainCars.length; i++) {
+    if (!naval && store.vehiclesEnabled) for (let i = 0; i < trainCars.length; i++) {
       const tc = trainCars[i]!;
       const d = Math.hypot(tc.x - pos.x, tc.z - pos.z);
       if (d < 4.5 && Math.abs(height.current - TRAIN_Y) < 4.5) {
@@ -1549,7 +1550,7 @@ export function Player() {
           break;
         }
       }
-      if (nearVessel < 0) {
+      if (nearVessel < 0 && store.vehiclesEnabled) {
         for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
           const len = Math.max(ms.w, ms.d);
           const beam = Math.min(ms.w, ms.d);

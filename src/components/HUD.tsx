@@ -14,6 +14,13 @@ export function selectMap(id: MapId) {
   initRun();
 }
 
+export function selectVehicles(enabled: boolean) {
+  sound.unlock();
+  sound.uiClick();
+  useGameStore.getState().setVehiclesEnabled(enabled);
+  initRun();
+}
+
 export function startMatch() {
   sound.unlock();
   sound.uiClick();
@@ -67,9 +74,11 @@ function Minimap() {
         ctx.fillRect(0, 0, S, S);
         if (naval) {
           if (terrainMapCanvas) ctx.drawImage(terrainMapCanvas, 0, 0);
-          ctx.fillStyle = "#94a3b8";
-          for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
-            ctx.fillRect(m(ms.x - ms.w / 2), m(ms.z - ms.d / 2), Math.max(2, ms.w * sc), Math.max(2, ms.d * sc));
+          if (st.vehiclesEnabled) {
+            ctx.fillStyle = "#94a3b8";
+            for (const ms of ARCHIPELAGO_WORLD.mooredShips) {
+              ctx.fillRect(m(ms.x - ms.w / 2), m(ms.z - ms.d / 2), Math.max(2, ms.w * sc), Math.max(2, ms.d * sc));
+            }
           }
           ctx.fillStyle = "#64748b";
           ctx.fillRect(m(-240), m(-28), 190 * sc, 56 * sc);
@@ -109,13 +118,15 @@ function Minimap() {
         for (const tk of runtime.tanks) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
         ctx.fillStyle = "#ef4444";
         for (const d of runtime.dynamites) if (!d.exploded) ctx.fillRect(m(d.x) - 1.5, m(d.z) - 1.5, 3, 3);
-        ctx.fillStyle = "#fbbf24";
-        ctx.strokeStyle = "#dc2626";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(m(runtime.ironMan.x), m(runtime.ironMan.z), 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        if (st.vehiclesEnabled) {
+          ctx.fillStyle = "#fbbf24";
+          ctx.strokeStyle = "#dc2626";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(m(runtime.ironMan.x), m(runtime.ironMan.z), 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
         for (const v of runtime.transit) {
           ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
           ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
@@ -163,6 +174,7 @@ const STRUCTURES = [
 
 function TeleportMenu({ onClose }: { onClose: () => void }) {
   const naval = useGameStore((s) => s.mapId === "naval");
+  const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
     sound.uiClick();
     runtime.teleport = ride ? { x, z, train, ride } : { x, z, train };
@@ -220,19 +232,23 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">Iron Man Armor · Solo Only (1-9 Powers + Mach 40)</h3>
-        <div className="mb-5 grid grid-cols-1 gap-2">
-          <button
-            onClick={goIronMan}
-            className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
-          >
-            <div className="font-bold flex items-center justify-between text-amber-300">
-              <span>Iron Man Suit · Mk LXXXV</span>
-              <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
+        {vehiclesEnabled && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">Iron Man Armor · Solo Only (1-9 Powers + Mach 40)</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2">
+              <button
+                onClick={goIronMan}
+                className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
+              >
+                <div className="font-bold flex items-center justify-between text-amber-300">
+                  <span>Iron Man Suit · Mk LXXXV</span>
+                  <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
+                </div>
+                <div className="text-[10px] opacity-80">({Math.round(runtime.ironMan.x)}, {Math.round(runtime.ironMan.z)}) · 1st-Person Flight · Keys 1-9 Powers</div>
+              </button>
             </div>
-            <div className="text-[10px] opacity-80">({Math.round(runtime.ironMan.x)}, {Math.round(runtime.ironMan.z)}) · 1st-Person Flight · Keys 1-9 Powers</div>
-          </button>
-        </div>
+          </>
+        )}
         {runtime.tanks.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-lime-400">Armored Tanks · 120mm Cannon</h3>
@@ -302,7 +318,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </>
-        ) : (
+        ) : vehiclesEnabled ? (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground text-cyan-400">Live Transports</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -311,21 +327,25 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               <button onClick={() => go(0, 0, false, "taxi")} className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm font-bold">Nearest Taxi</button>
             </div>
           </>
-        )}
+        ) : null}
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Aircraft · Jets and Helicopters</h3>
-        <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {runtime.aircraft.map((aircraft, i) => (
-            <button
-              key={aircraft.id}
-              onClick={() => goAircraft(i)}
-              className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
-            >
-              <span className="font-bold">{aircraft.kind === "heli" ? `Helicopter ${i - 4}` : `Jet ${i + 1}`}</span>
-              <span className="ml-2 text-xs opacity-70">({Math.round(aircraft.x)}, {Math.round(aircraft.z)})</span>
-            </button>
-          ))}
-        </div>
+        {vehiclesEnabled && runtime.aircraft.length > 0 && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Aircraft · Jets and Helicopters</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {runtime.aircraft.map((aircraft, i) => (
+                <button
+                  key={aircraft.id}
+                  onClick={() => goAircraft(i)}
+                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                >
+                  <span className="font-bold">{aircraft.kind === "heli" ? `Helicopter ${i - 7}` : `Jet ${i + 1}`}</span>
+                  <span className="ml-2 text-xs opacity-70">({Math.round(aircraft.x)}, {Math.round(aircraft.z)})</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : "Districts"}</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{POIS.map((d) => <Btn key={d.name} d={d} />)}</div>
@@ -404,18 +424,48 @@ export function HUD() {
               Archipelago
             </button>
           </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => selectVehicles(true)}
+              className={`rounded border px-3 py-2 text-xs font-bold transition-colors ${
+                s.vehiclesEnabled
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+              }`}
+            >
+              With Vehicles
+            </button>
+            <button
+              type="button"
+              onClick={() => selectVehicles(false)}
+              className={`rounded border px-3 py-2 text-xs font-bold transition-colors ${
+                !s.vehiclesEnabled
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+              }`}
+            >
+              Without Vehicles (On Foot)
+            </button>
+          </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {naval
-              ? "Organic irregular islands, coconut beaches, bridges, ridable ships, Mach 30 hydrofoils & 5 subs."
-              : "Original Neon City with skyscrapers, maglev train, Skyport, Arcade District & 2 Mach 30 hydrofoils."}
+            {!s.vehiclesEnabled
+              ? `${naval ? "Archipelago" : "Neon City"} · Pure infantry combat — no cars, tanks, planes, ships, hydrofoils, or Iron Man.`
+              : naval
+                ? "Continuous islands, coconut beaches, bridges, tanks, Iron Man, ships, hydrofoils & 5 subs."
+                : "Original Neon City with skyscrapers, maglev train, Skyport, tanks, Iron Man & 2 hydrofoils."}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
-            <li>E enter/exit Iron Man suit (1-9 powers + Mach 40 flight), tanks, ships, hydrofoils, subs, or cars</li>
-            <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
+            {s.vehiclesEnabled && (
+              <>
+                <li>E enter/exit Iron Man suit (1-9 powers + Mach 40), tanks, ships, hydrofoils, subs, or cars</li>
+                <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner · Space nuke/missile</li>
+              </>
+            )}
             <li>M teleport menu ({naval ? "tanks, hydrofoils, ships, subs & islands" : "tanks, hydrofoils, districts, train & Skyport"}) · N mute audio</li>
           </ul>
           <div className="mt-6 flex items-center justify-center gap-3">

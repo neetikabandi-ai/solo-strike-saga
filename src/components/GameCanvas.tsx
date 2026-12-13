@@ -21,6 +21,7 @@ initRun();
 
 export function GameCanvas() {
   const mapId = useGameStore((s) => s.mapId);
+  const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const naval = mapId === "naval";
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,17 +77,17 @@ export function GameCanvas() {
           <ViewModel />
           <BattleBus />
           <LaunchPads key={`pads-${mapId}`} />
-          <Vehicles key={`cars-${mapId}`} />
-          <Tanks key={`tanks-${mapId}`} />
+          {vehiclesEnabled && <Vehicles key={`cars-${mapId}`} />}
+          {vehiclesEnabled && <Tanks key={`tanks-${mapId}`} />}
           <Dynamites key={`dyn-${mapId}`} />
-          <IronManSuitMesh key={`im-${mapId}`} />
+          {vehiclesEnabled && <IronManSuitMesh key={`im-${mapId}`} />}
           <GliderAvatar />
-          {!naval && <MaglevTrain />}
+          {!naval && vehiclesEnabled && <MaglevTrain />}
           {!naval && <AirportAircraft />}
-          <Aircraft key={`air-${mapId}`} />
-          {!naval && <TransitFleet />}
-          {naval && <NavalScene />}
-          <HydrofoilFleet key={`hydro-${mapId}`} water={naval} />
+          {vehiclesEnabled && <Aircraft key={`air-${mapId}`} />}
+          {!naval && vehiclesEnabled && <TransitFleet />}
+          {naval && <NavalScene key={`naval-${vehiclesEnabled}`} />}
+          {vehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}`} water={naval} />}
           <Nukes />
           {!naval && <Beacons />}
         </Suspense>

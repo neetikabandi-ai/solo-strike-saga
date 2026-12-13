@@ -882,6 +882,7 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
 }
 
 export function NavalScene() {
+  const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const carrierRef = useRef<THREE.Group>(null);
   const vesselRefs = useRef<(THREE.Group | null)[]>([]);
   const subRefs = useRef<(THREE.Group | null)[]>([]);
@@ -979,15 +980,17 @@ export function NavalScene() {
       <Suspense fallback={null}>
         <InstancedCoastBoulders />
         <InstancedCoconutTrees />
-        <InstancedMooredShips />
+        {vehiclesEnabled && <InstancedMooredShips />}
       </Suspense>
       <InstancedBeachLoungers />
 
       {/* Single batched draw call for all moving ship, sub & hydrofoil wakes */}
-      <instancedMesh ref={wakeRef} args={[undefined, undefined, Math.max(1, totalWakes)]} frustumCulled={false}>
-        <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial color="#e0f2fe" transparent opacity={0.3} depthWrite={false} />
-      </instancedMesh>
+      {vehiclesEnabled && totalWakes > 0 && (
+        <instancedMesh ref={wakeRef} args={[undefined, undefined, totalWakes]} frustumCulled={false}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial color="#e0f2fe" transparent opacity={0.3} depthWrite={false} />
+        </instancedMesh>
+      )}
 
       {/* Fixed hero aircraft carrier aligned with the walkable flight deck */}
       <group ref={carrierRef} position={CARRIER_POS}>

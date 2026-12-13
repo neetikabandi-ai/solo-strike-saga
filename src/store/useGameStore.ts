@@ -46,9 +46,11 @@ type GameState = Data & {
   phase: Phase;
   runSeed: number;
   mapId: MapId;
+  vehiclesEnabled: boolean;
   muted: boolean;
   toggleMute: () => void;
   setMap: (id: MapId) => void;
+  setVehiclesEnabled: (enabled: boolean) => void;
   start: () => void;
   reset: () => void;
   damage: (n: number) => void;
@@ -97,9 +99,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   phase: "menu",
   runSeed: 0,
   mapId: "city",
+  vehiclesEnabled: true,
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
   setMap: (mapId) => set({ mapId }),
+  setVehiclesEnabled: (vehiclesEnabled) => set({ vehiclesEnabled }),
   ...initial(),
   start: () => set({ ...initial(), phase: "bus", runSeed: Date.now() }),
   reset: () => set({ ...initial(), phase: "menu" }),

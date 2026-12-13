@@ -101,6 +101,7 @@ export function busPos(t: number, out: THREE.Vector3) {
 const TMP = new THREE.Vector3();
 
 export function initRun() {
+  const vehiclesEnabled = useGameStore.getState().vehiclesEnabled;
   setWorldMap(useGameStore.getState().mapId);
   const a = Math.random() * Math.PI * 2;
   const off = (Math.random() - 0.5) * 500;
@@ -122,18 +123,20 @@ export function initRun() {
   runtime.altitude = BUS_ALT;
   runtime.chests = CHEST_SPOTS.map((c, i) => ({ id: i, x: c.x, z: c.z, y: c.y, rot: c.rot, opened: false }));
   runtime.chestVersion++;
-  runtime.vehicles = VEHICLE_SPOTS.map((v, i) => ({
-    id: i,
-    x: v.x,
-    y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : 0,
-    z: v.z,
-    yaw: v.yaw,
-    speed: 0,
-    botDriver: null,
-  }));
+  runtime.vehicles = vehiclesEnabled
+    ? VEHICLE_SPOTS.map((v, i) => ({
+        id: i,
+        x: v.x,
+        y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : 0,
+        z: v.z,
+        yaw: v.yaw,
+        speed: 0,
+        botDriver: null,
+      }))
+    : [];
   runtime.driving = -1;
   runtime.ridingTrain = -1;
-  runtime.aircraft = makeAircraft(currentMap);
+  runtime.aircraft = vehiclesEnabled ? makeAircraft(currentMap) : [];
   runtime.piloting = -1;
   runtime.riding = -1;
   runtime.sub = -1;
@@ -143,7 +146,7 @@ export function initRun() {
   runtime.tank = -1;
   runtime.ironManMounted = false;
   runtime.ironMan = makeIronManSuit(currentMap);
-  {
+  if (vehiclesEnabled) {
     const imBase = currentMap === "naval" ? groundAt(runtime.ironMan.x, runtime.ironMan.z, 25) : 0;
     const imSpot = findFree(runtime.ironMan.x, runtime.ironMan.z, 2.2, imBase);
     runtime.ironMan.x = imSpot.x;
@@ -178,8 +181,8 @@ export function initRun() {
   runtime.dynamiteBlasts = [];
   runtime.dynamiteVersion++;
   runtime.missileCd = 0;
-  runtime.transit = currentMap === "naval" ? [] : makeTransit();
-  runtime.tanks = makeTanks(currentMap);
+  runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit() : [];
+  runtime.tanks = vehiclesEnabled ? makeTanks(currentMap) : [];
   for (const tk of runtime.tanks) {
     const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : 0;
     const spot = findFree(tk.x, tk.z, 3.2, baseH);
@@ -187,32 +190,31 @@ export function initRun() {
     tk.z = spot.z;
     tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : 0;
   }
-  resetNavalFleet(currentMap);
-  if (currentMap === "city") {
-    for (const hf of navalFleet.hydrofoils) {
+  resetNavalFleet(currentMap, vehiclesEnabled);
+  for (const hf of navalFleet.hydrofoils) {
+    if (currentMap === "city") {
       const spot = findFree(hf.homeX, hf.homeZ, 3, 0);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;
       hf.x = spot.x;
       hf.z = spot.z;
     }
+    hf.y = (currentMap === "naval" ? groundAt(hf.x, hf.z, 25) : 0) + 0.85;
   }
   runtime.bombs = [];
   runtime.blasts = [];
 
-  const startingHelicopters = assignStartingHelicopters(runtime.aircraft);
+  const startingHelicopters = vehiclesEnabled ? assignStartingHelicopters(runtime.aircraft) : [];
   const jetStartBot = startingHelicopters.length;
-  const startingJets = assignStartingJets(runtime.aircraft, jetStartBot);
+  const startingJets = vehiclesEnabled ? assignStartingJets(runtime.aircraft, jetStartBot) : [];
   const foilStartBot = jetStartBot + startingJets.length;
-  const startingHydrofoils = assignStartingHydrofoilPilots(
-    navalFleet.hydrofoils,
-    foilStartBot,
-    currentMap === "naval" ? 4 : 1,
-  );
+  const startingHydrofoils = vehiclesEnabled
+    ? assignStartingHydrofoilPilots(navalFleet.hydrofoils, foilStartBot, currentMap === "naval" ? 4 : 1)
+    : [];
   const carStartBot = foilStartBot + startingHydrofoils.length;
-  const startingCarDrivers = assignStartingCarDrivers(runtime.vehicles, carStartBot);
+  const startingCarDrivers = vehiclesEnabled ? assignStartingCarDrivers(runtime.vehicles, carStartBot) : [];
   const tankStartBot = carStartBot + startingCarDrivers.length;
-  const startingTanks = assignStartingTanks(runtime.tanks, tankStartBot);
+  const startingTanks = vehiclesEnabled ? assignStartingTanks(runtime.tanks, tankStartBot) : [];
   runtime.bots = Array.from({ length: TOTAL_BOTS }, (_, i) => {
     const jump = b.dur * (0.08 + Math.random() * 0.85);
     busPos(jump / b.dur, TMP);
