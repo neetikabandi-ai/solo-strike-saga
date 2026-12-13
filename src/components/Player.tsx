@@ -257,6 +257,7 @@ export function Player() {
           tk.driverBotId = null;
         }
         runtime.ridingTrain = -1;
+        sound.vehicleMount("tank");
         runtime.tank = t.tank;
         look.yaw = tk.turretYaw;
         pos.set(tk.x, tk.y, tk.z);

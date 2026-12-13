@@ -389,7 +389,7 @@ export function HUD() {
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
             <li>E enter/exit tanks (120mm cannon), ships, hovering hydrofoils, subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
-            <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "hydrofoils, districts, train & Skyport"}) · N mute audio</li>
+            <li>M teleport menu ({naval ? "tanks, hydrofoils, ships, subs & islands" : "tanks, hydrofoils, districts, train & Skyport"}) · N mute audio</li>
           </ul>
           <div className="mt-6 flex items-center justify-center gap-3">
             <button
