@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
+import { TANK_COUNT } from "../lib/fleet";
 import { CAR_H, CAR_LEN, CAR_W, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { TRAIN_Y } from "../lib/world";
 import { PADS, VEHICLE_SPOTS } from "../lib/world";
@@ -75,6 +76,118 @@ export function Vehicles() {
         <Car key={i} id={i} />
       ))}
     </>
+  );
+}
+
+const SHELL_POOL = 24;
+const SHELL_BLAST_POOL = 12;
+
+function TankMesh({ id }: { id: number }) {
+  const hull = useRef<THREE.Group>(null);
+  const turret = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const tk = runtime.tanks[id];
+    if (!hull.current || !tk) return;
+    hull.current.position.set(tk.x, tk.y, tk.z);
+    hull.current.rotation.y = tk.yaw;
+    if (turret.current) turret.current.rotation.y = tk.turretYaw - tk.yaw;
+  });
+
+  const trackZ = [-2.0, -1.0, 0, 1.0, 2.0];
+  return (
+    <group ref={hull}>
+      {/* Armored lower & upper hull */}
+      <mesh position={[0, 0.85, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.1, 0.95, 5.2]} />
+        <meshStandardMaterial color="#4b5a3e" roughness={0.68} metalness={0.35} />
+      </mesh>
+      <mesh position={[0, 1.38, -0.25]} castShadow>
+        <boxGeometry args={[2.5, 0.32, 4.0]} />
+        <meshStandardMaterial color="#586949" roughness={0.65} metalness={0.38} />
+      </mesh>
+      {/* Armored caterpillar treads & roadwheels */}
+      {[-1.72, 1.72].map((tx) => (
+        <group key={tx} position={[tx, 0.55, 0]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.7, 0.86, 5.6]} />
+            <meshStandardMaterial color="#1f2428" roughness={0.85} metalness={0.4} />
+          </mesh>
+          {trackZ.map((wz, wi) => (
+            <mesh key={wi} position={[tx > 0 ? 0.12 : -0.12, -0.1, wz]} rotation-z={Math.PI / 2}>
+              <cylinderGeometry args={[0.38, 0.38, 0.55, 10]} />
+              <meshStandardMaterial color="#374151" roughness={0.7} metalness={0.5} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+      {/* Rotating armored turret & 120mm cannon barrel */}
+      <group ref={turret} position={[0, 1.65, -0.15]}>
+        <mesh position={[0, 0.45, 0]} castShadow>
+          <boxGeometry args={[2.3, 0.9, 2.85]} />
+          <meshStandardMaterial color="#5f724e" roughness={0.62} metalness={0.42} />
+        </mesh>
+        <mesh position={[0.45, 1.0, 0.35]}>
+          <cylinderGeometry args={[0.42, 0.46, 0.26, 10]} />
+          <meshStandardMaterial color="#3f4d36" roughness={0.6} metalness={0.45} />
+        </mesh>
+        <mesh position={[-0.5, 0.65, -1.45]}>
+          <boxGeometry args={[0.42, 0.25, 0.2]} />
+          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0.46, -2.75]} rotation-x={Math.PI / 2} castShadow>
+          <cylinderGeometry args={[0.14, 0.17, 3.6, 12]} />
+          <meshStandardMaterial color="#333b2e" roughness={0.45} metalness={0.65} />
+        </mesh>
+        <mesh position={[0, 0.46, -4.55]} rotation-x={Math.PI / 2}>
+          <cylinderGeometry args={[0.2, 0.2, 0.38, 12]} />
+          <meshStandardMaterial color="#1f2937" roughness={0.4} metalness={0.7} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+export function Tanks() {
+  const shells = useRef<(THREE.Mesh | null)[]>([]);
+  const blasts = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(() => {
+    for (let i = 0; i < SHELL_POOL; i++) {
+      const m = shells.current[i];
+      const s = runtime.shells[i];
+      if (!m) continue;
+      m.visible = !!s;
+      if (s) m.position.set(s.x, s.y, s.z);
+    }
+    for (let i = 0; i < SHELL_BLAST_POOL; i++) {
+      const m = blasts.current[i];
+      const b = runtime.shellBlasts[i];
+      if (!m) continue;
+      m.visible = !!b;
+      if (!b) continue;
+      const k = 1 - b.life / 0.55;
+      m.position.set(b.x, b.y, b.z);
+      m.scale.setScalar(1.2 + k * 7.5);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: TANK_COUNT }, (_, i) => (
+        <TankMesh key={i} id={i} />
+      ))}
+      {Array.from({ length: SHELL_POOL }, (_, i) => (
+        <mesh key={`sh-${i}`} ref={(el) => { shells.current[i] = el; }} visible={false}>
+          <sphereGeometry args={[0.32, 8, 8]} />
+          <meshBasicMaterial color="#fde047" toneMapped={false} />
+        </mesh>
+      ))}
+      {Array.from({ length: SHELL_BLAST_POOL }, (_, i) => (
+        <mesh key={`sb-${i}`} ref={(el) => { blasts.current[i] = el; }} visible={false}>
+          <sphereGeometry args={[1, 14, 10]} />
+          <meshBasicMaterial color="#fb923c" transparent opacity={0.8} depthWrite={false} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
   );
 }
 

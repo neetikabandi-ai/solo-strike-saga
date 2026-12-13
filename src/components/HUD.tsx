@@ -105,6 +105,8 @@ function Minimap() {
         for (const pd of PADS) ctx.fillRect(m(pd.x) - 1.5, m(pd.z) - 1.5, 3, 3);
         ctx.fillStyle = "#f97316";
         for (const v of runtime.vehicles) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
+        ctx.fillStyle = "#84cc16";
+        for (const tk of runtime.tanks) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
         for (const v of runtime.transit) {
           ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
           ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
@@ -177,6 +179,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, hydrofoil };
     onClose();
   };
+  const goTank = (tank: number) => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, tank };
+    onClose();
+  };
 
   const Btn = ({ d, train = false }: { d: { name: string; x: number; z: number }; train?: boolean }) => (
     <button
@@ -199,6 +206,26 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
         </div>
 
+        {runtime.tanks.length > 0 && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-lime-400">Armored Tanks · 120mm Cannon</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {runtime.tanks.map((tk, i) => (
+                <button
+                  key={tk.id}
+                  onClick={() => goTank(i)}
+                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                >
+                  <div className="font-bold flex items-center justify-between">
+                    <span>{tk.name}</span>
+                    {tk.driverBotId !== null && <span className="text-[10px] bg-lime-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                  </div>
+                  <div className="text-[10px] opacity-70">({Math.round(tk.x)}, {Math.round(tk.z)}) · Cannon</div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         {navalFleet.hydrofoils.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-pink-400">Hydrofoils · Land Hover, Water & Mach 30 Flight</h3>
@@ -360,7 +387,7 @@ export function HUD() {
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
-            <li>E enter/exit ships, hovering hydrofoils (land + water + Shift Mach 30 flight), subs, or cars</li>
+            <li>E enter/exit tanks (120mm cannon), ships, hovering hydrofoils, subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
             <li>M teleport menu ({naval ? "hydrofoils, ships, subs & islands" : "hydrofoils, districts, train & Skyport"}) · N mute audio</li>
           </ul>

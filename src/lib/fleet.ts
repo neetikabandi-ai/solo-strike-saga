@@ -35,6 +35,34 @@ export type Transit = {
 export type Bomb = { x: number; y: number; z: number; vx: number; vy: number; vz: number };
 export type Blast = { x: number; y: number; z: number; life: number };
 
+export type Tank = {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  turretYaw: number;
+  speed: number;
+  fireCd: number;
+  driverBotId: number | null;
+};
+
+export type TankShell = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  shooterBotId: number | null;
+};
+
+export const TANK_COUNT = 3;
+export const STARTING_TANK_BOTS = 1;
+
 export const JET_COUNT = 8;
 export const HELI_COUNT = 16;
 export const STARTING_HELICOPTER_BOTS = 8;
@@ -116,6 +144,42 @@ export function assignStartingJets(aircraft: Aircraft[], firstBotId: number, bot
       a.y = Math.max(a.y, 18);
       return { botId, aircraftId: a.id };
     });
+}
+
+const CITY_TANK_SPOTS: [number, number, number][] = [
+  [0, -144, 0],
+  [580, -370, Math.PI / 2],
+  [-425, -45, -Math.PI / 2],
+];
+
+const NAVAL_TANK_SPOTS: [number, number, number][] = [
+  [-145, -405, 0],
+  [-610, -95, Math.PI / 2],
+  [585, 150, -Math.PI / 2],
+];
+
+export function makeTanks(mapId: MapId = "city"): Tank[] {
+  const spots = mapId === "naval" ? NAVAL_TANK_SPOTS : CITY_TANK_SPOTS;
+  return spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
+    id,
+    name: `Tank ${id + 1}`,
+    x,
+    y: 0,
+    z,
+    yaw,
+    turretYaw: yaw,
+    speed: 0,
+    fireCd: 0,
+    driverBotId: null,
+  }));
+}
+
+export function assignStartingTanks(tanks: Tank[], firstBotId: number, botCount = STARTING_TANK_BOTS) {
+  return tanks.slice(0, Math.max(0, botCount)).map((tank, idx) => {
+    const botId = firstBotId + idx;
+    tank.driverBotId = botId;
+    return { botId, tankId: tank.id };
+  });
 }
 
 const BUS_COLORS = ["#d9a227", "#c4472f", "#2f6fb0", "#3d8b55"];

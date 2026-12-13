@@ -98,6 +98,9 @@ export function Player() {
     } else if (runtime.mooredShip >= 0 && ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]) {
       audioMode = "ship";
       audioSpeed = ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]!.speed;
+    } else if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
+      audioMode = "tank";
+      audioSpeed = runtime.tanks[runtime.tank]!.speed;
     } else if (runtime.driving >= 0 && runtime.vehicles[runtime.driving]) {
       audioMode = "car";
       audioSpeed = runtime.vehicles[runtime.driving]!.speed;
@@ -144,6 +147,64 @@ export function Player() {
       }
     }
 
+    // ---- tank cannon shells in flight ----------------------------
+    for (let i = runtime.shells.length - 1; i >= 0; i--) {
+      const s = runtime.shells[i]!;
+      MUZ.set(s.x, s.y, s.z);
+      s.vy -= 4.5 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      s.life -= dt;
+      HIT.set(s.x, s.y, s.z);
+      addTracer(MUZ, HIT, s.shooterBotId !== null);
+      const sg = groundAt(s.x, s.z, s.y + 1);
+      let detonate = s.life <= 0 || s.y <= sg || collides(s.x, s.z, 0.35, s.y - 0.5);
+      if (!detonate && s.shooterBotId !== null && runtime.tank < 0) {
+        if (Math.hypot(pos.x - s.x, height.current + 1 - s.y, pos.z - s.z) < 2.8) detonate = true;
+      }
+      if (!detonate) {
+        for (const b of runtime.bots) {
+          if (!b.alive || b.id === s.shooterBotId) continue;
+          if (Math.hypot(b.pos.x - s.x, b.pos.y + 1 - s.y, b.pos.z - s.z) < 3.2) {
+            detonate = true;
+            break;
+          }
+        }
+      }
+      if (detonate) {
+        runtime.shellBlasts.push({ x: s.x, y: Math.max(sg, s.y), z: s.z, life: 0.55 });
+        sound.explosion("missile", Math.hypot(s.x - pos.x, s.z - pos.z));
+        let hitEnemy = false;
+        for (const b of runtime.bots) {
+          if (!b.alive || b.id === s.shooterBotId) continue;
+          if (Math.hypot(b.pos.x - s.x, b.pos.y + 1 - s.y, b.pos.z - s.z) < 7) {
+            hitEnemy = true;
+            if (hurtBot(b, 160)) {
+              if (s.shooterBotId === null) store.addKill(b.name);
+              else {
+                const shooter = runtime.bots[s.shooterBotId];
+                store.pushFeed(`${shooter?.name ?? "Tank"} blasted ${b.name}`);
+              }
+            }
+          }
+        }
+        if (s.shooterBotId === null && hitEnemy) {
+          sound.hitmarker(false);
+          store.markHit();
+        }
+        if (s.shooterBotId !== null && runtime.tank < 0 && phase === "playing") {
+          const dp = Math.hypot(pos.x - s.x, height.current + 1 - s.y, pos.z - s.z);
+          if (dp < 6.5) store.damage(Math.round(45 * (1 - dp / 7)));
+        }
+        runtime.shells.splice(i, 1);
+      }
+    }
+    for (let i = runtime.shellBlasts.length - 1; i >= 0; i--) {
+      runtime.shellBlasts[i]!.life -= dt;
+      if (runtime.shellBlasts[i]!.life <= 0) runtime.shellBlasts.splice(i, 1);
+    }
+
     // ---- teleport menu request -----------------------------------
     if (runtime.teleport && (phase === "playing" || phase === "dive" || phase === "bus")) {
       const t = runtime.teleport;
@@ -155,6 +216,7 @@ export function Player() {
       runtime.vessel = -1;
       runtime.mooredShip = -1;
       runtime.hydrofoil = -1;
+      runtime.tank = -1;
 
       if (t.ride) {
         let best = -1, bd = Infinity;
@@ -184,6 +246,21 @@ export function Player() {
         look.yaw = sb.yaw;
         pos.set(sb.x, sb.y, sb.z);
         height.current = sb.y;
+      } else if (t.tank !== undefined && runtime.tanks[t.tank]) {
+        const tk = runtime.tanks[t.tank]!;
+        if (tk.driverBotId !== null) {
+          const prevBot = runtime.bots[tk.driverBotId];
+          if (prevBot && prevBot.vehicle?.kind === "tank" && prevBot.vehicle.id === tk.id) {
+            prevBot.vehicle = null;
+            prevBot.vehicleTime = 0;
+          }
+          tk.driverBotId = null;
+        }
+        runtime.ridingTrain = -1;
+        runtime.tank = t.tank;
+        look.yaw = tk.turretYaw;
+        pos.set(tk.x, tk.y, tk.z);
+        height.current = tk.y;
       } else if (t.hydrofoil !== undefined && navalFleet.hydrofoils[t.hydrofoil]) {
         const hf = navalFleet.hydrofoils[t.hydrofoil]!;
         if (hf.pilotBotId !== null) {
@@ -207,6 +284,7 @@ export function Player() {
       runtime.vessel = -1;
       runtime.mooredShip = -1;
       runtime.hydrofoil = -1;
+      runtime.tank = -1;
         height.current = v.y + v.deckY;
         pos.set(v.x, height.current, v.z);
         look.yaw = v.yaw;
@@ -419,6 +497,7 @@ export function Player() {
       runtime.vessel = -1;
       runtime.mooredShip = -1;
       runtime.hydrofoil = -1;
+      runtime.tank = -1;
         sb.speed = 0;
         const spot = findFree(sb.x + 6, sb.z, 0.6);
         pos.set(spot.x, 0, spot.z);
@@ -723,6 +802,84 @@ export function Player() {
       return;
     }
 
+    // ---- driving an armored tank ---------------------------------
+    if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
+      const tk = runtime.tanks[runtime.tank]!;
+      tk.fireCd = Math.max(0, tk.fireCd - dt);
+      const max = k.has("ShiftLeft") || k.has("ShiftRight") ? 24 : 17;
+      if (fwd > 0) tk.speed = Math.min(max, tk.speed + 14 * dt);
+      else if (fwd < 0) tk.speed = Math.max(-8, tk.speed - 16 * dt);
+      else tk.speed *= Math.exp(-2.2 * dt);
+      tk.yaw -= strafe * 1.25 * dt;
+
+      let turretDiff = look.yaw - tk.turretYaw;
+      while (turretDiff > Math.PI) turretDiff -= Math.PI * 2;
+      while (turretDiff < -Math.PI) turretDiff += Math.PI * 2;
+      tk.turretYaw += turretDiff * (1 - Math.exp(-8 * dt));
+
+      const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
+      const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
+      const nextGround = naval ? groundAt(nx, nz, tk.y + 4) : 0;
+      if (collides(nx, nz, 2.3, tk.y) || (naval && nextGround < 0.65)) tk.speed *= -0.25;
+      else {
+        tk.x = nx;
+        tk.z = nz;
+        tk.y = nextGround;
+      }
+      pos.set(tk.x, tk.y, tk.z);
+      height.current = tk.y;
+      runtime.altitude = tk.y;
+      runtime.view.ads = false;
+
+      const camBack = 12;
+      cam.position.set(
+        tk.x + Math.sin(look.yaw) * camBack,
+        tk.y + 5.2 - AIM.y * 5.5,
+        tk.z + Math.cos(look.yaw) * camBack,
+      );
+      cam.lookAt(
+        tk.x - Math.sin(look.yaw) * 18,
+        tk.y + 2.2 + AIM.y * 14,
+        tk.z - Math.cos(look.yaw) * 18,
+      );
+      setFov(78 + Math.abs(tk.speed) * 0.28);
+
+      const pr = `${tk.name} · W/S drive · A/D turn · Mouse aim turret · SPACE/click fire 120mm cannon · E exit`;
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((pressed.has("Space") || mouse.clicked) && tk.fireCd <= 0) {
+        tk.fireCd = 1.05;
+        sound.tankFire();
+        const muzzleSpeed = 190;
+        const cpT = Math.cos(THREE.MathUtils.clamp(look.pitch, -0.2, 0.55));
+        const spT = Math.sin(THREE.MathUtils.clamp(look.pitch, -0.2, 0.55));
+        const vx = -Math.sin(tk.turretYaw) * cpT * muzzleSpeed;
+        const vyShell = spT * muzzleSpeed + 3;
+        const vz = -Math.cos(tk.turretYaw) * cpT * muzzleSpeed;
+        runtime.shells.push({
+          id: Date.now() + Math.random(),
+          x: tk.x - Math.sin(tk.turretYaw) * 4.8,
+          y: tk.y + 2.15,
+          z: tk.z - Math.cos(tk.turretYaw) * 4.8,
+          vx,
+          vy: vyShell,
+          vz,
+          life: 2.8,
+          shooterBotId: null,
+        });
+      }
+      if (pressed.has("KeyE")) {
+        tk.speed = 0;
+        runtime.tank = -1;
+        const spot = findFree(tk.x + Math.cos(tk.yaw) * 3.4, tk.z - Math.sin(tk.yaw) * 3.4, 0.6, tk.y);
+        pos.set(spot.x, tk.y, spot.z);
+        height.current = tk.y;
+        set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
     // ---- vehicles ------------------------------------------------
     if (runtime.driving >= 0) {
       const v = runtime.vehicles[runtime.driving]!;
@@ -944,6 +1101,9 @@ export function Player() {
       }
     }
 
+    let nearTank = -1;
+    for (const tk of runtime.tanks) if (tk.driverBotId === null && Math.hypot(tk.x - pos.x, tk.z - pos.z) < 5.5 && Math.abs(tk.y - height.current) < 5) nearTank = tk.id;
+
     let nearCar = -1;
     for (const v of runtime.vehicles) if (v.botDriver === null && Math.hypot(v.x - pos.x, v.z - pos.z) < 3.5 && Math.abs(v.y - height.current) < 5) nearCar = v.id;
 
@@ -1008,6 +1168,8 @@ export function Player() {
         ? `Press E to ride ${ARCHIPELAGO_WORLD.mooredShips[nearMoored]!.name}`
       : nearTrainCar >= 0 
         ? "Press E to board train" 
+        : nearTank >= 0
+          ? `Press E to drive ${runtime.tanks[nearTank]!.name}`
         : nearAir >= 0
           ? `Press E to fly ${runtime.aircraft[nearAir]!.kind === "jet" ? "jet" : "helicopter"}`
           : nearRide >= 0
@@ -1057,6 +1219,12 @@ export function Player() {
       sound.vehicleMount("train");
       runtime.ridingTrain = nearTrainCar;
       look.yaw = trainCars[nearTrainCar]!.yaw;
+      set({ prompt: null });
+    } else if (nearTank >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      sound.vehicleMount("tank");
+      runtime.tank = nearTank;
+      look.yaw = runtime.tanks[nearTank]!.turretYaw;
       set({ prompt: null });
     } else if (nearCar >= 0 && pressed.has("KeyE")) {
       cancelActions();

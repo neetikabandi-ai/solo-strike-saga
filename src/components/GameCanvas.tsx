@@ -11,7 +11,7 @@ import { Ground, Structures } from "./Terrain";
 import { Tracers } from "./Tracers";
 import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
-import { AirportAircraft, GliderAvatar, LaunchPads, MaglevTrain, Vehicles } from "./Extras";
+import { AirportAircraft, GliderAvatar, LaunchPads, MaglevTrain, Tanks, Vehicles } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
 import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
@@ -77,6 +77,7 @@ export function GameCanvas() {
           <BattleBus />
           <LaunchPads key={`pads-${mapId}`} />
           <Vehicles key={`cars-${mapId}`} />
+          <Tanks key={`tanks-${mapId}`} />
           <GliderAvatar />
           {!naval && <MaglevTrain />}
           {!naval && <AirportAircraft />}

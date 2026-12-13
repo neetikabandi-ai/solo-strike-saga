@@ -11,6 +11,7 @@ export type ContinuousAudioState = {
     | "glide"
     | "foot"
     | "car"
+    | "tank"
     | "busRide"
     | "train"
     | "heli"
@@ -389,10 +390,14 @@ class SoundEngine {
     this.playNoise("lowpass", 1200, 340, 0.35, 0.22, 0.6, 0.05);
   }
 
-  public vehicleMount(kind: "car" | "hydrofoil" | "jet" | "heli" | "sub" | "ship" | "train" | "transit") {
+  public vehicleMount(kind: "car" | "tank" | "hydrofoil" | "jet" | "heli" | "sub" | "ship" | "train" | "transit") {
     switch (kind) {
       case "car":
         this.playTone(85, 190, 0.22, "sawtooth", 0.18);
+        break;
+      case "tank":
+        this.playTone(180, 72, 0.14, "square", 0.2, 0);
+        this.playTone(54, 118, 0.3, "sawtooth", 0.24, 0.06);
         break;
       case "hydrofoil":
         this.playTone(160, 520, 0.28, "triangle", 0.2);
@@ -415,6 +420,13 @@ class SoundEngine {
         this.playTone(320, 480, 0.14, "sine", 0.14);
         break;
     }
+  }
+
+  public tankFire(dist = 0) {
+    if (dist > 260) return;
+    const att = dist <= 0 ? 1 : Math.max(0.08, 1 - dist / 260);
+    this.playTone(155, 28, 0.34, "sawtooth", 0.52 * att);
+    this.playNoise("lowpass", 2800, 140, 0.44, 0.58 * att, 0.65);
   }
 
   public missileLaunch() {
@@ -527,6 +539,13 @@ class SoundEngine {
         engF = 240 + sp * 7;
         ambG = 0.04 + Math.min(sp / 45, 0.06);
         ambF = 420 + sp * 12;
+        break;
+      case "tank":
+        engG = 0.09 + Math.min(sp / 24, 1) * 0.08;
+        engFreq = 36 + Math.min(sp, 28) * 1.9;
+        engF = 165 + sp * 5.5;
+        ambG = 0.045;
+        ambF = 340 + sp * 8;
         break;
       case "train":
         engG = 0.07;

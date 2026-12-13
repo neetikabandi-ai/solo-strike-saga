@@ -13,6 +13,7 @@ export const BOT_STARTING_CAR_COUNT = 28;
 export const BOT_CAR_BOARD_RANGE = 38;
 export const BOT_AIRCRAFT_BOARD_RANGE = 85;
 export const BOT_HYDROFOIL_BOARD_RANGE = 65;
+export const BOT_TANK_BOARD_RANGE = 42;
 
 export function assignStartingCarDrivers<T extends { id: number; botDriver: number | null }>(
   vehicles: T[],
