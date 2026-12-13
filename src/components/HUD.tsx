@@ -107,6 +107,8 @@ function Minimap() {
         for (const v of runtime.vehicles) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
         ctx.fillStyle = "#84cc16";
         for (const tk of runtime.tanks) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
+        ctx.fillStyle = "#ef4444";
+        for (const d of runtime.dynamites) if (!d.exploded) ctx.fillRect(m(d.x) - 1.5, m(d.z) - 1.5, 3, 3);
         for (const v of runtime.transit) {
           ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
           ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
@@ -386,7 +388,7 @@ export function HUD() {
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
             <li>WASD move · Shift sprint · C crouch · Space jump</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
-            <li>1-3 weapons · 4 shield potion · 5 medkit · F open chest</li>
+            <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
             <li>E enter/exit tanks (120mm cannon), ships, hovering hydrofoils, subs, or cars</li>
             <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner (Mach 1+) · Space nuke/missile</li>
             <li>M teleport menu ({naval ? "tanks, hydrofoils, ships, subs & islands" : "tanks, hydrofoils, districts, train & Skyport"}) · N mute audio</li>
@@ -478,7 +480,7 @@ export function HUD() {
           {s.slots.map((w, i) => (
             <div
               key={i}
-              className={`relative flex h-16 w-20 flex-col justify-end rounded border-2 bg-card/80 p-1 text-[10px] leading-tight ${i === s.slot ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+              className={`relative flex h-16 w-20 flex-col justify-end rounded border-2 bg-card/80 p-1 text-[10px] leading-tight ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
               style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
             >
               <span className="absolute left-1 top-0.5 text-muted-foreground">{i + 1}</span>
@@ -500,12 +502,22 @@ export function HUD() {
             <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">5</span>
             <span className="text-xl">➕</span>x{s.potions.med}
           </div>
+          <div
+            className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+          >
+            <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">6</span>
+            <span className="text-xl">🧨</span>∞
+          </div>
         </div>
       </div>
       <div className="absolute bottom-6 right-6 text-right">
-        <div className="text-4xl font-black">
-          {s.slots[s.slot]?.mag ?? 0}<span className="text-lg text-muted-foreground"> / {s.slots[s.slot] ? s.ammo[s.slots[s.slot]!.kind] : 0}</span>
-        </div>
+        {s.dynamiteSelected ? (
+          <div className="text-2xl font-black text-red-400">🧨 DYNAMITE ∞</div>
+        ) : (
+          <div className="text-4xl font-black">
+            {s.slots[s.slot]?.mag ?? 0}<span className="text-lg text-muted-foreground"> / {s.slots[s.slot] ? s.ammo[s.slots[s.slot]!.kind] : 0}</span>
+          </div>
+        )}
         {s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
     </div>

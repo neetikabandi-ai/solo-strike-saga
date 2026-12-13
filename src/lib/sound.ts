@@ -434,13 +434,22 @@ class SoundEngine {
     this.playTone(260, 75, 0.24, "sawtooth", 0.24);
   }
 
-  public explosion(scale: "missile" | "nuke", dist = 0) {
-    const maxDist = scale === "nuke" ? 1200 : 350;
+  public dynamitePlace() {
+    this.playTone(260, 110, 0.08, "triangle", 0.22);
+    this.playNoise("bandpass", 3200, 1400, 0.16, 0.14, 1.8, 0.03);
+  }
+
+  public explosion(scale: "missile" | "nuke" | "dynamite", dist = 0) {
+    const maxDist = scale === "nuke" ? 1200 : scale === "dynamite" ? 950 : 350;
     if (dist > maxDist) return;
-    const att = Math.max(0.06, 1 - dist / maxDist);
+    const att = Math.max(0.08, 1 - dist / maxDist);
     if (scale === "nuke") {
       this.playTone(105, 22, 0.95, "sine", 0.65 * att);
       this.playNoise("lowpass", 2200, 95, 1.35, 0.7 * att, 0.6);
+    } else if (scale === "dynamite") {
+      this.playTone(92, 18, 0.85, "sawtooth", 0.62 * att);
+      this.playTone(130, 24, 0.75, "sine", 0.65 * att);
+      this.playNoise("lowpass", 2600, 85, 1.15, 0.68 * att, 0.55);
     } else {
       this.playTone(145, 28, 0.45, "sine", 0.48 * att);
       this.playNoise("lowpass", 2400, 140, 0.58, 0.5 * att, 0.7);

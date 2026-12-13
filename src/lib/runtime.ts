@@ -3,6 +3,7 @@ import { navalFleet, resetNavalFleet } from "./naval";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, assignStartingJets, assignStartingTanks, makeAircraft, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, BOT_MAX_HEALTH, BOT_MAX_SHIELD } from "./botActions";
+import { sound } from "./sound";
 import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 
 export { TRAIN_Y };
@@ -36,6 +37,10 @@ export type Bot = {
 export type Tracer = { id: number; from: THREE.Vector3; to: THREE.Vector3; life: number; hostile: boolean };
 export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
+export type Dynamite = { id: number; x: number; y: number; z: number; rot: number; exploded: boolean };
+
+export const DYNAMITE_BLAST_RADIUS = 52;
+export const DYNAMITE_VISUAL_RADIUS = 62;
 
 const A = ["Jonesy", "Peely", "Fishstick", "Midas", "Raven", "Drift", "Ramirez", "Banshee", "Lynx", "Meowscles", "Brutus", "Skye", "Ruckus", "Aura", "Crystal", "Calamity"];
 const B = ["TTV", "YT", "Pro", "OG", "", "", "xX", "Sweaty", "Default", "Cranky"];
@@ -68,6 +73,9 @@ export const runtime = {
   tank: -1,
   shells: [] as TankShell[],
   shellBlasts: [] as { x: number; y: number; z: number; life: number }[],
+  dynamites: [] as Dynamite[],
+  dynamiteBlasts: [] as { x: number; y: number; z: number; life: number }[],
+  dynamiteVersion: 0,
   missileCd: 0,
   aircraft: makeAircraft() as Aircraft[],
   piloting: -1,
@@ -133,6 +141,31 @@ export function initRun() {
   runtime.tank = -1;
   runtime.shells = [];
   runtime.shellBlasts = [];
+  const dynSeeds: [number, number][] =
+    currentMap === "naval"
+      ? [
+          [-145, -18], [-115, 16], [-185, -12], [-145, -405], [-610, -95],
+          [585, 150], [-165, 470], [-555, 505], [340, -650], [515, 595],
+          [190, 260], [-390, -260], [110, -340], [-100, -690], [260, 480],
+          [-540, -480], [-730, -680], [740, -720], [-740, 680], [750, 730],
+          [470, -365], [-340, 0], [180, -300], [-690, 200], [680, 120],
+          [-260, -180], [280, -140], [100, 390],
+        ]
+      : [
+          [0, 18], [0, -18], [-32, 0], [32, 0], [-470, 25], [-470, -25],
+          [600, -480], [545, -430], [645, -430], [600, 510], [-300, -300],
+          [260, -200], [-220, 320], [220, 260], [-600, -560], [-600, 560],
+          [0, -600], [0, 620], [144, 144], [-144, 144], [144, -144], [-144, -144],
+          [384, -96], [-384, 96], [288, 384], [-288, -384], [490, -500], [-432, 60],
+        ];
+  runtime.dynamites = dynSeeds.map(([dx, dz], id) => {
+    const base = currentMap === "naval" ? groundAt(dx, dz, 25) : 0;
+    const spot = findFree(dx, dz, 0.8, base);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, 6);
+    return { id, x: spot.x, y, z: spot.z, rot: (id * 1.1) % (Math.PI * 2), exploded: false };
+  });
+  runtime.dynamiteBlasts = [];
+  runtime.dynamiteVersion++;
   runtime.missileCd = 0;
   runtime.transit = currentMap === "naval" ? [] : makeTransit();
   runtime.tanks = makeTanks(currentMap);
@@ -260,6 +293,97 @@ export function hurtBot(bot: Bot, n: number): boolean {
     return true;
   }
   return false;
+}
+
+let nextDynId = 1000;
+
+export function placeDynamite(x: number, y: number, z: number, rot = 0): Dynamite {
+  const dyn: Dynamite = { id: ++nextDynId, x, y, z, rot, exploded: false };
+  runtime.dynamites.push(dyn);
+  runtime.dynamiteVersion++;
+  return dyn;
+}
+
+export function hitDynamiteAlongRay(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  radius = 0.9,
+): { dynamite: Dynamite; dist: number } | null {
+  let best: Dynamite | null = null;
+  let bestT = maxDist;
+  for (const d of runtime.dynamites) {
+    if (d.exploded) continue;
+    const ox = origin.x - d.x;
+    const oy = origin.y - (d.y + 0.35);
+    const oz = origin.z - d.z;
+    const b = ox * dir.x + oy * dir.y + oz * dir.z;
+    const c = ox * ox + oy * oy + oz * oz - radius * radius;
+    const disc = b * b - c;
+    if (disc < 0) continue;
+    const t = -b - Math.sqrt(disc);
+    if (t >= 0 && t < bestT) {
+      bestT = t;
+      best = d;
+    }
+  }
+  return best ? { dynamite: best, dist: bestT } : null;
+}
+
+export function detonateDynamite(
+  start: Dynamite,
+  shooterBotId: number | null,
+  playerPos: THREE.Vector3,
+  playerHeight: number,
+  inVehicle: boolean,
+  playing: boolean,
+): boolean {
+  if (start.exploded) return false;
+  const queue: Dynamite[] = [start];
+  start.exploded = true;
+  let killedAny = false;
+  const store = useGameStore.getState();
+
+  while (queue.length > 0) {
+    const d = queue.shift()!;
+    runtime.dynamiteBlasts.push({ x: d.x, y: d.y, z: d.z, life: 1.05 });
+    sound.explosion("dynamite", Math.hypot(d.x - playerPos.x, d.z - playerPos.z));
+
+    for (const other of runtime.dynamites) {
+      if (other.exploded) continue;
+      if (Math.hypot(other.x - d.x, other.y - d.y, other.z - d.z) <= 36) {
+        other.exploded = true;
+        queue.push(other);
+      }
+    }
+
+    for (const b of runtime.bots) {
+      if (!b.alive) continue;
+      const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
+      if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
+        killedAny = true;
+        if (shooterBotId === null) {
+          store.addKill(b.name);
+        } else {
+          const killer = runtime.bots[shooterBotId];
+          store.pushFeed(`${killer?.name ?? "Bot"} detonated ${b.name}`);
+        }
+      }
+    }
+
+    if (playing) {
+      const dp = Math.hypot(playerPos.x - d.x, playerHeight + 1 - d.y, playerPos.z - d.z);
+      if (dp <= DYNAMITE_BLAST_RADIUS) {
+        const raw = Math.round(135 * (1 - dp / (DYNAMITE_BLAST_RADIUS + 4)));
+        const dmg = runtime.tank >= 0 ? Math.round(raw * 0.45) : inVehicle ? Math.round(raw * 0.7) : raw;
+        if (dmg > 0) store.damage(dmg);
+      }
+    }
+  }
+
+  runtime.dynamites = runtime.dynamites.filter((x) => !x.exploded);
+  runtime.dynamiteVersion++;
+  return killedAny;
 }
 
 export function addTracer(from: THREE.Vector3, to: THREE.Vector3, hostile: boolean) {

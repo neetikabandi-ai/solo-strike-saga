@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed } from "../lib/input";
-import { addTracer, BUS_ALT, busPos, carUnder, hurtBot, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
+import { addTracer, BUS_ALT, busPos, carUnder, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { sound, type ContinuousAudioState } from "../lib/sound";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
@@ -40,6 +40,7 @@ export function Player() {
   const recoil = useRef(0);
   const bobT = useRef(0);
   const burstLeft = useRef(0);
+  const vehFireCd = useRef(0);
   const stepIdx = useRef(0);
   const wasAir = useRef(false);
   const lastVy = useRef(0);
@@ -140,6 +141,14 @@ export function Player() {
             if (hurtBot(b, 9999)) { store.addKill(b.name); set({ alive: Math.max(1, useGameStore.getState().alive - 1) }); }
           }
         }
+        for (const d of runtime.dynamites) {
+          if (d.exploded) continue;
+          if (Math.hypot(d.x - m.x, d.y + 0.35 - m.y, d.z - m.z) < 12) {
+            boom = true;
+            detonateDynamite(d, null, pos, height.current, true, phase === "playing");
+            break;
+          }
+        }
         if (boom) {
           if (m.life > 0) sound.explosion("missile", Math.hypot(m.x - pos.x, m.z - pos.z));
           ms.splice(i, 1);
@@ -172,9 +181,25 @@ export function Player() {
           }
         }
       }
+      if (!detonate) {
+        for (const d of runtime.dynamites) {
+          if (d.exploded) continue;
+          if (Math.hypot(d.x - s.x, d.y + 0.35 - s.y, d.z - s.z) < 4.5) {
+            detonate = true;
+            break;
+          }
+        }
+      }
       if (detonate) {
         runtime.shellBlasts.push({ x: s.x, y: Math.max(sg, s.y), z: s.z, life: 0.55 });
         sound.explosion("missile", Math.hypot(s.x - pos.x, s.z - pos.z));
+        for (const d of runtime.dynamites) {
+          if (d.exploded) continue;
+          if (Math.hypot(d.x - s.x, d.y - s.y, d.z - s.z) <= 10) {
+            detonateDynamite(d, s.shooterBotId, pos, height.current, runtime.tank >= 0, phase === "playing");
+            break;
+          }
+        }
         let hitEnemy = false;
         for (const b of runtime.bots) {
           if (!b.alive || b.id === s.shooterBotId) continue;
@@ -203,6 +228,10 @@ export function Player() {
     for (let i = runtime.shellBlasts.length - 1; i >= 0; i--) {
       runtime.shellBlasts[i]!.life -= dt;
       if (runtime.shellBlasts[i]!.life <= 0) runtime.shellBlasts.splice(i, 1);
+    }
+    for (let i = runtime.dynamiteBlasts.length - 1; i >= 0; i--) {
+      runtime.dynamiteBlasts[i]!.life -= dt;
+      if (runtime.dynamiteBlasts[i]!.life <= 0) runtime.dynamiteBlasts.splice(i, 1);
     }
 
     // ---- teleport menu request -----------------------------------
@@ -460,6 +489,12 @@ export function Player() {
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed) continue;
           if (Math.hypot(bot.pos.x - b.x, bot.pos.z - b.z) < NUKE_RADIUS && hurtBot(bot, 9999)) store.addKill(bot.name);
+        }
+        for (const d of runtime.dynamites) {
+          if (!d.exploded && Math.hypot(d.x - b.x, d.z - b.z) < 120) {
+            detonateDynamite(d, null, pos, height.current, true, phase === "playing");
+            break;
+          }
         }
         if (runtime.piloting < 0 && Math.hypot(pos.x - b.x, height.current - b.y, pos.z - b.z) < NUKE_RADIUS) store.damage(80);
       }
@@ -751,9 +786,38 @@ export function Player() {
       cam.lookAt(a.x + AIM.x * 10, a.y + 2 + AIM.y * 10, a.z + AIM.z * 10);
       setFov(80 + Math.min(a.speed, 220) * 0.12);
       const pr = jet
-        ? `W/S throttle · A/D turn · mouse pitch · Shift afterburner${a.speed >= SPEED_OF_SOUND ? " · SUPERSONIC" : ""} · SPACE drop nuke · E eject`
-        : "W/S forward · A/D strafe · mouse turn · Shift rise · C descend · SPACE drop nuke · E eject";
+        ? `W/S throttle · A/D turn · mouse pitch · Shift afterburner${a.speed >= SPEED_OF_SOUND ? " · SUPERSONIC" : ""} · Click fire guns · SPACE nuke · E eject`
+        : "W/S forward · A/D strafe · mouse turn · Shift rise · C descend · Click fire guns · SPACE nuke · E eject";
       if (store.prompt !== pr) set({ prompt: pr });
+      vehFireCd.current -= dt;
+      if ((mouse.firing || mouse.clicked) && vehFireCd.current <= 0) {
+        vehFireCd.current = 0.13;
+        sound.gunshot("ar", 0.85);
+        MUZ.set(a.x, a.y + 1.2, a.z).addScaledVector(AIM, 5);
+        DIR.copy(AIM).normalize();
+        const dh = hitDynamiteAlongRay(MUZ, DIR, 260, 1.8);
+        let bestT = 260;
+        let bestBot = -1;
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed) continue;
+          BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
+          const tb = raySphere(MUZ, DIR, BODY, 1.1);
+          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; }
+        }
+        const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
+        HIT.copy(MUZ).addScaledVector(DIR, hitT);
+        addTracer(MUZ, HIT, false);
+        if (dh && dh.dist <= bestT && !rayBlocked(MUZ, DIR, Math.max(0, dh.dist - 0.5))) {
+          detonateDynamite(dh.dynamite, null, pos, height.current, true, true);
+          sound.hitmarker(true);
+          store.markHit();
+        } else if (bestBot >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
+          const b = runtime.bots[bestBot]!;
+          sound.hitmarker(false);
+          store.markHit();
+          if (hurtBot(b, 42)) store.addKill(b.name);
+        }
+      }
       if (pressed.has("Space") && runtime.nukeCd <= 0) {
         runtime.nukeCd = NUKE_COOLDOWN;
         sound.missileLaunch();
@@ -909,8 +973,37 @@ export function Player() {
       cam.position.set(v.x + Math.sin(look.yaw) * 9, v.y + 4.2, v.z + Math.cos(look.yaw) * 9);
       cam.lookAt(v.x - Math.sin(cy) * 4, v.y + 1.4, v.z - Math.cos(cy) * 4);
       setFov(80 + Math.abs(v.speed) * 0.3);
-      const pr = "Press E to exit vehicle";
+      const pr = "W/S/A/D drive · Left click fire · E exit";
       if (store.prompt !== pr) set({ prompt: pr });
+      vehFireCd.current -= dt;
+      if ((mouse.firing || mouse.clicked) && vehFireCd.current <= 0) {
+        vehFireCd.current = 0.16;
+        sound.gunshot("smg", 0.85);
+        MUZ.set(v.x, v.y + 1.5, v.z).addScaledVector(AIM, 2.4);
+        DIR.copy(AIM).normalize();
+        const dh = hitDynamiteAlongRay(MUZ, DIR, 120, 1.4);
+        let bestT = 120;
+        let bestBot = -1;
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed) continue;
+          BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
+          const tb = raySphere(MUZ, DIR, BODY, 0.9);
+          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; }
+        }
+        const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
+        HIT.copy(MUZ).addScaledVector(DIR, hitT);
+        addTracer(MUZ, HIT, false);
+        if (dh && dh.dist <= bestT && !rayBlocked(MUZ, DIR, Math.max(0, dh.dist - 0.5))) {
+          detonateDynamite(dh.dynamite, null, pos, height.current, true, true);
+          sound.hitmarker(true);
+          store.markHit();
+        } else if (bestBot >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
+          const b = runtime.bots[bestBot]!;
+          sound.hitmarker(false);
+          store.markHit();
+          if (hurtBot(b, 24)) store.addKill(b.name);
+        }
+      }
       if (pressed.has("KeyE")) {
         v.speed = 0;
         runtime.driving = -1;
@@ -1056,12 +1149,17 @@ export function Player() {
       set({ reloading: false, using: null });
     };
     (["Digit1", "Digit2", "Digit3"] as const).forEach((code, idx) => {
-      if (pressed.has(code) && store.slot !== idx) {
+      if (pressed.has(code) && (store.slot !== idx || store.dynamiteSelected)) {
         cancelActions();
         sound.weaponSwitch();
-        set({ slot: idx });
+        set({ slot: idx, dynamiteSelected: false });
       }
     });
+    if (pressed.has("Digit6") && !store.dynamiteSelected) {
+      cancelActions();
+      sound.weaponSwitch();
+      set({ dynamiteSelected: true });
+    }
     if (pressed.has("Digit4") && useT.current <= 0 && store.potions.shield > 0 && store.shield < 100) {
       reloadT.current = 0;
       useT.current = 2;
@@ -1253,9 +1351,23 @@ export function Player() {
       cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""}`);
     }
 
-    // ---- shooting ------------------------------------------------
+    // ---- shooting & infinite dynamite placement (Hotbar 6) -------
     fireCd.current -= dt;
-    if (w && spec) {
+    if (store.dynamiteSelected) {
+      if (mouse.clicked && fireCd.current <= 0 && useT.current <= 0) {
+        fireCd.current = 0.25;
+        let px = clampMap(pos.x + AIM.x * 3.2);
+        let pz = clampMap(pos.z + AIM.z * 3.2);
+        if (collides(px, pz, 0.35, height.current)) {
+          px = pos.x;
+          pz = pos.z;
+        }
+        const gPlace = groundAt(px, pz, height.current + 2.5);
+        const py = Math.max(gPlace, floor > 0 && Math.abs(floor - height.current) < 1.5 ? floor : 0);
+        placeDynamite(px, py, pz, look.yaw);
+        sound.dynamitePlace();
+      }
+    } else if (w && spec) {
       if (reloadT.current > 0) {
         reloadT.current -= dt;
         if (reloadT.current <= 0) {
@@ -1319,11 +1431,17 @@ export function Player() {
               head = th !== null;
             }
           }
-          const reach = best >= 0 ? bestT : spec.range * 2;
+          const dynHit = hitDynamiteAlongRay(EYE, DIR, spec.range * 2, 0.9);
+          const dynCloser = !!dynHit && dynHit.dist <= bestT;
+          const reach = dynCloser ? dynHit.dist : best >= 0 ? bestT : spec.range * 2;
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false);
-          if (best >= 0 && !blocked) {
+          if (dynCloser && !blocked) {
+            detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);
+            hitAny = true;
+            hitHead = true;
+          } else if (best >= 0 && !blocked) {
             const bot = runtime.bots[best]!;
             const falloff = bestT > spec.range ? 0.5 : 1;
             const dmg = spec.dmg * RARITY[w.rarity]!.mul * (head ? spec.head : 1) * falloff;

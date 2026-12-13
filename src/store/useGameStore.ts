@@ -16,6 +16,7 @@ type Data = {
   shield: number;
   slots: (Weapon | null)[];
   slot: number;
+  dynamiteSelected: boolean;
   ammo: Record<WeaponKind, number>;
   potions: { shield: number; med: number };
   reloading: boolean;
@@ -60,6 +61,7 @@ function initial(): Data {
     shield: 0,
     slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null],
     slot: 0,
+    dynamiteSelected: false,
     ammo: { ar: 150, smg: 60, shotgun: 12, sniper: 6, burst: 72, handcannon: 21, dmr: 30 },
     potions: { shield: 2, med: 1 },
     reloading: false,

@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { TANK_COUNT } from "../lib/fleet";
-import { CAR_H, CAR_LEN, CAR_W, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
+import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { TRAIN_Y } from "../lib/world";
 import { PADS, VEHICLE_SPOTS } from "../lib/world";
 import { useGameStore } from "../store/useGameStore";
@@ -326,6 +326,95 @@ export function AirportAircraft() {
   return (
     <group>
       {AIRCRAFT_SPOTS.map(([x, z, yaw]) => <Aircraft key={`${x}-${z}`} x={x} z={z} yaw={yaw} />)}
+    </group>
+  );
+}
+
+const DYN_POOL = 160;
+const DYN_BLAST_POOL = 24;
+
+export function Dynamites() {
+  const dynRefs = useRef<(THREE.Group | null)[]>([]);
+  const sparkRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const fireRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const shockRefs = useRef<(THREE.Mesh | null)[]>([]);
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    for (let i = 0; i < DYN_POOL; i++) {
+      const g = dynRefs.current[i];
+      const d = runtime.dynamites[i];
+      if (!g) continue;
+      const show = !!d && !d.exploded;
+      g.visible = show;
+      if (!show) continue;
+      g.position.set(d.x, d.y + 0.28, d.z);
+      g.rotation.y = d.rot;
+      const sp = sparkRefs.current[i];
+      if (sp) sp.scale.setScalar(0.85 + Math.sin(t * 24 + i) * 0.35);
+    }
+
+    for (let i = 0; i < DYN_BLAST_POOL; i++) {
+      const b = runtime.dynamiteBlasts[i];
+      const f = fireRefs.current[i];
+      const s = shockRefs.current[i];
+      if (f) {
+        f.visible = !!b;
+        if (b) {
+          const k = 1 - b.life / 1.05;
+          f.position.set(b.x, b.y, b.z);
+          f.scale.setScalar(3 + k * DYNAMITE_VISUAL_RADIUS);
+          (f.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+        }
+      }
+      if (s) {
+        s.visible = !!b;
+        if (b) {
+          const k = 1 - b.life / 1.05;
+          s.position.set(b.x, b.y, b.z);
+          s.scale.setScalar(5 + k * (DYNAMITE_VISUAL_RADIUS * 1.25));
+          (s.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k);
+        }
+      }
+    }
+  });
+
+  return (
+    <group>
+      {Array.from({ length: DYN_POOL }, (_, i) => (
+        <group key={`dyn-${i}`} ref={(el) => { dynRefs.current[i] = el; }} visible={false}>
+          {[-0.12, 0, 0.12].map((ox, k) => (
+            <mesh key={k} position={[ox, 0, k === 1 ? -0.06 : 0.05]}>
+              <cylinderGeometry args={[0.075, 0.075, 0.58, 8]} />
+              <meshStandardMaterial color="#dc2626" roughness={0.45} />
+            </mesh>
+          ))}
+          <mesh>
+            <cylinderGeometry args={[0.2, 0.2, 0.11, 10]} />
+            <meshStandardMaterial color="#18181b" roughness={0.8} />
+          </mesh>
+          <mesh position={[0, 0.38, 0]}>
+            <cylinderGeometry args={[0.02, 0.02, 0.22, 6]} />
+            <meshStandardMaterial color="#fde047" />
+          </mesh>
+          <mesh ref={(el) => { sparkRefs.current[i] = el; }} position={[0, 0.5, 0]}>
+            <sphereGeometry args={[0.08, 8, 8]} />
+            <meshBasicMaterial color="#fb923c" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      {Array.from({ length: DYN_BLAST_POOL }, (_, i) => (
+        <group key={`db-${i}`}>
+          <mesh ref={(el) => { fireRefs.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 18, 12]} />
+            <meshBasicMaterial color="#ff5a1f" transparent opacity={0.85} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <mesh ref={(el) => { shockRefs.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 18, 12]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.5} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }

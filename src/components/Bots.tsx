@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { addTracer, hurtBot, runtime, type Bot } from "../lib/runtime";
+import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtBot, runtime, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable } from "../lib/botActions";
 import { sound } from "../lib/sound";
@@ -43,6 +43,7 @@ const DIR = new THREE.Vector3();
 const EYE = new THREE.Vector3();
 const TARGET = new THREE.Vector3();
 const RAY = new THREE.Vector3();
+const HIT = new THREE.Vector3();
 
 export function Bots() {
   const runSeed = useGameStore((s) => s.runSeed);
@@ -607,31 +608,71 @@ export function Bots() {
       while (diff < -Math.PI) diff += Math.PI * 2;
       bot.yaw += diff * (1 - Math.exp(-8 * dt));
 
-      // --- shooting -------------------------------------------------
+      // --- shooting (enemies or nearby dynamite traps) --------------
       bot.fireCd -= dt;
-      if (engaged && bot.vehicle?.kind !== "tank" && enemyDist < FIRE_RANGE && bot.fireCd <= 0) {
-        bot.fireCd = bot.burst > 0 ? 0.13 : 1.1 + Math.random() * 1.2;
-        if (bot.burst > 0) bot.burst--;
-        else bot.burst = 2 + Math.floor(Math.random() * 3);
+      if (bot.landed && !bot.vehicle && bot.fireCd <= 0) {
+        let baitDyn: Dynamite | null = null;
+        if (runtime.dynamites.length > 0 && Math.random() < 0.45) {
+          for (const d of runtime.dynamites) {
+            if (d.exploded) continue;
+            const dBot = Math.hypot(d.x - bot.pos.x, d.z - bot.pos.z);
+            if (dBot > FIRE_RANGE || dBot < 4) continue;
+            TARGET.set(d.x, d.y + 0.35, d.z);
+            RAY.copy(TARGET).sub(EYE);
+            const len = RAY.length();
+            RAY.normalize();
+            if (rayBlocked(EYE, RAY, Math.max(0, len - 0.6))) continue;
+            const playerNear = runtime.grace <= 0 && Math.hypot(player.x - d.x, player.z - d.z) < 28;
+            const botNear = runtime.bots.some(
+              (o) => o !== bot && o.alive && Math.hypot(o.pos.x - d.x, o.pos.z - d.z) < 28,
+            );
+            if (playerNear || botNear) {
+              baitDyn = d;
+              break;
+            }
+          }
+        }
 
-        TARGET.set(
-          enemyX + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045),
-          1.2 + (Math.random() - 0.5) * 1.2,
-          enemyZ + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045)
-        );
-        addTracer(EYE, TARGET, true);
-        sound.distantShot(toPlayer);
+        if (baitDyn) {
+          bot.fireCd = 1.4 + Math.random();
+          TARGET.set(baitDyn.x, baitDyn.y + 0.35, baitDyn.z);
+          addTracer(EYE, TARGET, true);
+          sound.distantShot(toPlayer);
+          if (Math.random() < 0.72) {
+            detonateDynamite(baitDyn, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
+          }
+        } else if (engaged && enemyDist < FIRE_RANGE) {
+          bot.fireCd = bot.burst > 0 ? 0.13 : 1.1 + Math.random() * 1.2;
+          if (bot.burst > 0) bot.burst--;
+          else bot.burst = 2 + Math.floor(Math.random() * 3);
 
-        const accuracy = Math.max(0.1, 0.5 - enemyDist * 0.008);
-        if (Math.random() < accuracy) {
-          if (fightPlayer) {
-            store.damage(runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6);
-          } else if (foe) {
-            foe.aware = true;
-            if (foe.target < 0) foe.target = bot.id;
-            if (hurtBot(foe, 9 + Math.random() * 8)) {
-              store.pushFeed(`${bot.name} eliminated ${foe.name}`);
-              if (bot.target === foe.id) bot.target = -1;
+          TARGET.set(
+            enemyX + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045),
+            (fightPlayer ? player.y : (foe?.pos.y ?? 0)) + 1.2 + (Math.random() - 0.5) * 1.2,
+            enemyZ + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045)
+          );
+          RAY.copy(TARGET).sub(EYE).normalize();
+          const dynOnRay = hitDynamiteAlongRay(EYE, RAY, enemyDist + 4, 1.0);
+          if (dynOnRay && !rayBlocked(EYE, RAY, Math.max(0, dynOnRay.dist - 0.5))) {
+            HIT.copy(EYE).addScaledVector(RAY, dynOnRay.dist);
+            addTracer(EYE, HIT, true);
+            sound.distantShot(toPlayer);
+            detonateDynamite(dynOnRay.dynamite, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
+          } else {
+            addTracer(EYE, TARGET, true);
+            sound.distantShot(toPlayer);
+            const accuracy = Math.max(0.1, 0.5 - enemyDist * 0.008);
+            if (Math.random() < accuracy) {
+              if (fightPlayer) {
+                store.damage(runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6);
+              } else if (foe) {
+                foe.aware = true;
+                if (foe.target < 0) foe.target = bot.id;
+                if (hurtBot(foe, 9 + Math.random() * 8)) {
+                  store.pushFeed(`${bot.name} eliminated ${foe.name}`);
+                  if (bot.target === foe.id) bot.target = -1;
+                }
+              }
             }
           }
         }

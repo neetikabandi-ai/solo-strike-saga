@@ -11,16 +11,27 @@ export function ViewModel() {
   const gun = useRef<THREE.Group>(null);
   const flash = useRef<THREE.Mesh>(null);
   const weapon = useGameStore((s) => s.slots[s.slot] ?? null);
+  const dynamiteSelected = useGameStore((s) => s.dynamiteSelected);
   const phase = useGameStore((s) => s.phase);
   const busy = useGameStore((s) => s.reloading || !!s.using);
 
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
     if (!root.current || !gun.current) return;
-    root.current.visible = phase === "playing" && !!weapon && runtime.driving < 0;
+    const inVehicle =
+      runtime.driving >= 0 ||
+      runtime.tank >= 0 ||
+      runtime.piloting >= 0 ||
+      runtime.hydrofoil >= 0 ||
+      runtime.sub >= 0 ||
+      runtime.vessel >= 0 ||
+      runtime.mooredShip >= 0 ||
+      runtime.riding >= 0 ||
+      runtime.ridingTrain >= 0;
+    root.current.visible = phase === "playing" && (!!weapon || dynamiteSelected) && !inVehicle;
     root.current.position.copy(camera.position);
     root.current.quaternion.copy(camera.quaternion);
-    const ads = runtime.view.ads;
+    const ads = !dynamiteSelected && runtime.view.ads;
     const hideForScope = ads && weapon?.kind === "sniper";
     gun.current.visible = !hideForScope;
     const kick = runtime.muzzle > 0 ? 0.05 : 0;
@@ -44,38 +55,63 @@ export function ViewModel() {
   return (
     <group ref={root}>
       <group ref={gun} position={[0.24, -0.22, -0.5]}>
-        <mesh>
-          <boxGeometry args={[0.08, 0.11, bodyLen]} />
-          <meshStandardMaterial color="#2d3138" roughness={0.6} metalness={0.3} />
-        </mesh>
-        <mesh position={[0, 0.058, 0]}>
-          <boxGeometry args={[0.082, 0.012, bodyLen * 0.8]} />
-          <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.4} />
-        </mesh>
-        <mesh position={[0, 0.02, -bodyLen / 2 - barrel / 2]} rotation-x={Math.PI / 2}>
-          <cylinderGeometry args={[radius, radius, barrel, 8]} />
-          <meshStandardMaterial color="#1c1f24" metalness={0.5} roughness={0.4} />
-        </mesh>
-        {kind !== "shotgun" && (
-          <mesh position={[0, -0.1, -0.06]} rotation-x={0.2}>
-            <boxGeometry args={[0.05, 0.14, 0.07]} />
-            <meshStandardMaterial color={accent} />
-          </mesh>
+        {dynamiteSelected ? (
+          <group rotation={[0.35, -0.2, 0.15]}>
+            {[-0.032, 0, 0.032].map((ox, i) => (
+              <mesh key={i} position={[ox, 0, (i === 1 ? -0.015 : 0.01)]}>
+                <cylinderGeometry args={[0.024, 0.024, 0.24, 8]} />
+                <meshStandardMaterial color="#dc2626" roughness={0.45} />
+              </mesh>
+            ))}
+            <mesh>
+              <cylinderGeometry args={[0.058, 0.058, 0.045, 10]} />
+              <meshStandardMaterial color="#18181b" roughness={0.8} />
+            </mesh>
+            <mesh position={[0, 0.15, 0]}>
+              <cylinderGeometry args={[0.006, 0.006, 0.08, 6]} />
+              <meshStandardMaterial color="#fde047" />
+            </mesh>
+            <mesh position={[0, 0.19, 0]}>
+              <sphereGeometry args={[0.018, 8, 8]} />
+              <meshBasicMaterial color="#fb923c" toneMapped={false} />
+            </mesh>
+          </group>
+        ) : (
+          <>
+            <mesh>
+              <boxGeometry args={[0.08, 0.11, bodyLen]} />
+              <meshStandardMaterial color="#2d3138" roughness={0.6} metalness={0.3} />
+            </mesh>
+            <mesh position={[0, 0.058, 0]}>
+              <boxGeometry args={[0.082, 0.012, bodyLen * 0.8]} />
+              <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.4} />
+            </mesh>
+            <mesh position={[0, 0.02, -bodyLen / 2 - barrel / 2]} rotation-x={Math.PI / 2}>
+              <cylinderGeometry args={[radius, radius, barrel, 8]} />
+              <meshStandardMaterial color="#1c1f24" metalness={0.5} roughness={0.4} />
+            </mesh>
+            {kind !== "shotgun" && (
+              <mesh position={[0, -0.1, -0.06]} rotation-x={0.2}>
+                <boxGeometry args={[0.05, 0.14, 0.07]} />
+                <meshStandardMaterial color={accent} />
+              </mesh>
+            )}
+            {kind === "sniper" && (
+              <mesh position={[0, 0.1, -0.02]} rotation-x={Math.PI / 2}>
+                <cylinderGeometry args={[0.03, 0.03, 0.26, 10]} />
+                <meshStandardMaterial color="#111" />
+              </mesh>
+            )}
+            <mesh position={[0, -0.06, bodyLen / 2 - 0.02]}>
+              <boxGeometry args={[0.07, 0.14, 0.12]} />
+              <meshStandardMaterial color="#6b4a2e" />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.02, -bodyLen / 2 - barrel - 0.05]} visible={false}>
+              <sphereGeometry args={[0.06, 8, 8]} />
+              <meshBasicMaterial color="#ffd27a" />
+            </mesh>
+          </>
         )}
-        {kind === "sniper" && (
-          <mesh position={[0, 0.1, -0.02]} rotation-x={Math.PI / 2}>
-            <cylinderGeometry args={[0.03, 0.03, 0.26, 10]} />
-            <meshStandardMaterial color="#111" />
-          </mesh>
-        )}
-        <mesh position={[0, -0.06, bodyLen / 2 - 0.02]}>
-          <boxGeometry args={[0.07, 0.14, 0.12]} />
-          <meshStandardMaterial color="#6b4a2e" />
-        </mesh>
-        <mesh ref={flash} position={[0, 0.02, -bodyLen / 2 - barrel - 0.05]} visible={false}>
-          <sphereGeometry args={[0.06, 8, 8]} />
-          <meshBasicMaterial color="#ffd27a" />
-        </mesh>
       </group>
     </group>
   );
