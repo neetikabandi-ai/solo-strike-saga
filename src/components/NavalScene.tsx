@@ -368,14 +368,14 @@ function InstancedMooredShips() {
   const [rawMetal, rawWood] = useLoader(THREE.TextureLoader, ["/textures/metal.jpg", "/textures/wood.jpg"]);
 
   const { metalMap, woodMap } = useMemo(() => {
-    const m = rawMetal.clone();
+    const m = rawMetal!.clone();
     m.wrapS = THREE.RepeatWrapping;
     m.wrapT = THREE.RepeatWrapping;
     m.repeat.set(2, 2);
     m.colorSpace = THREE.SRGBColorSpace;
     m.needsUpdate = true;
 
-    const w = rawWood.clone();
+    const w = rawWood!.clone();
     w.wrapS = THREE.RepeatWrapping;
     w.wrapT = THREE.RepeatWrapping;
     w.repeat.set(2, 4);

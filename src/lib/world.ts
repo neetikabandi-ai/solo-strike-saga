@@ -671,6 +671,21 @@ export const CHEST_SPOTS: ChestSpot[] = WORLD.chests.filter(
   (c) => Math.abs(c.x) < MAP_HALF - 4 && Math.abs(c.z) < MAP_HALF - 4 && !collides(c.x, c.z, 0.9, c.y) && Math.abs(groundAt(c.x, c.z, c.y + 0.1) - c.y) < 0.5,
 );
 
+/** Settle a skydive onto a free spot on the same walking surface. */
+export function resolveLanding(x: number, z: number, y: number, r = 0.7): { x: number; y: number; z: number } {
+  if (!collides(x, z, r, y)) return { x, y, z };
+  for (let rad = 1; rad < 80; rad += 1) {
+    for (let a = 0; a < 24; a++) {
+      const nx = x + Math.cos((a / 24) * Math.PI * 2) * rad;
+      const nz = z + Math.sin((a / 24) * Math.PI * 2) * rad;
+      const floor = groundAt(nx, nz, y + STEP);
+      if (Math.abs(floor - y) <= STEP && !collides(nx, nz, r, floor)) return { x: nx, y: floor, z: nz };
+    }
+  }
+  const fallback = findFree(x, z, r, y);
+  return { ...fallback, y: groundAt(fallback.x, fallback.z, y + STEP) };
+}
+
 /** Nearest free spot to (x, z) — used when landing from the sky. */
 export function findFree(x: number, z: number, r = 0.8, y = 0): { x: number; z: number } {
   if (!collides(x, z, r, y)) return { x, z };

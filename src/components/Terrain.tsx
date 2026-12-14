@@ -178,13 +178,13 @@ function NavalTexturedStructures() {
   const windows = useMemo(() => makeWindowTexture(), []);
 
   const mats = useMemo(() => ({
-    sand: prepStaticTex(rawSand, 3),
-    grass: prepStaticTex(rawGrass, 3),
-    rock: prepStaticTex(rawRock, 2),
-    wood: prepStaticTex(rawWood, 2),
-    woodBump: prepStaticTex(rawWoodBump, 2, false),
-    metal: prepStaticTex(rawMetal, 2),
-    concrete: prepStaticTex(rawConcrete, 3),
+    sand: prepStaticTex(rawSand!, 3),
+    grass: prepStaticTex(rawGrass!, 3),
+    rock: prepStaticTex(rawRock!, 2),
+    wood: prepStaticTex(rawWood!, 2),
+    woodBump: prepStaticTex(rawWoodBump!, 2, false),
+    metal: prepStaticTex(rawMetal!, 2),
+    concrete: prepStaticTex(rawConcrete!, 3),
   }), [rawSand, rawGrass, rawRock, rawWood, rawWoodBump, rawMetal, rawConcrete]);
 
   useEffect(() => () => {

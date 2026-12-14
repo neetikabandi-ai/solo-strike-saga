@@ -3,7 +3,7 @@ import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed } from "../lib/input";
 import { addTracer, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
-import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
+import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere, resolveLanding } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
@@ -603,12 +603,10 @@ export function Player() {
       const floorY = groundAt(pos.x, pos.z, height.current + 200);
       runtime.altitude = Math.max(0, height.current);
       if (height.current <= floorY) {
-        height.current = floorY;
+        const landing = resolveLanding(pos.x, pos.z, floorY);
+        height.current = landing.y;
+        pos.set(landing.x, landing.y, landing.z);
         vy.current = 0;
-        if (floorY <= 0) {
-          const spot = findFree(pos.x, pos.z, 0.7);
-          pos.set(spot.x, 0, spot.z);
-        } else pos.y = floorY;
         sound.land(14);
         wasGliding.current = false;
         runtime.grace = 4;

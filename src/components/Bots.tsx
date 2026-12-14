@@ -662,7 +662,7 @@ export function Bots() {
           }
           bot.pos.set(sb.x, sb.y, sb.z);
           bot.yaw = sb.yaw;
-          if (!im.locked && bot.vehicleTime <= 0 && !engaged) {
+          if (bot.vehicleTime <= 0 && !engaged) {
             const spot = findFree(sb.x + 6, sb.z, 0.8);
             releaseBotVehicle(bot);
             sb.speed = 0;
@@ -699,7 +699,7 @@ export function Bots() {
           }
           bot.pos.set(vs.x, vs.y + vs.deckY, vs.z);
           bot.yaw = vs.yaw;
-          if (!im.locked && bot.vehicleTime <= 0 && !engaged) {
+          if (bot.vehicleTime <= 0 && !engaged) {
             const spot = findFree(vs.x + 8, vs.z, 0.8);
             releaseBotVehicle(bot);
             vs.speed = 0;
