@@ -6,6 +6,11 @@ export type Aircraft = {
   id: number;
   kind: "jet" | "heli";
   pilotBotId: number | null;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  nukeCd: number;
+  gunCd: number;
   x: number;
   y: number;
   z: number;
@@ -32,10 +37,24 @@ export type Transit = {
   yaw: number;
 };
 
-export type Bomb = { x: number; y: number; z: number; vx: number; vy: number; vz: number; mega?: boolean };
+export type Bomb = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  mega?: boolean;
+  blastRadius?: number;
+  shooterBotId?: number | null;
+};
 export type Blast = { x: number; y: number; z: number; life: number; radius?: number };
 
 export type IronManSuit = {
+  id: number;
+  name: string;
+  soloOnly: boolean;
+  pilotBotId: number | null;
   x: number;
   y: number;
   z: number;
@@ -54,13 +73,18 @@ export type IronManSuit = {
   poisonTick: number;
 };
 
+export const IRON_MAN_COUNT = 4;
 export const IRON_MAN_NORMAL_SPEED = 120 / 3.6; // 120 km/h (33.33 m/s)
 export const IRON_MAN_MACH40_SPEED = 343 * 40;  // Mach 40 (13,720 m/s)
 export const MEGA_NUKE_RADIUS = 4500;
+export const BOT_TACTICAL_NUKE_RADIUS = 45;
 
 export type Tank = {
   id: number;
   name: string;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
   x: number;
   y: number;
   z: number;
@@ -137,11 +161,11 @@ export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
   const jetYaw = mapId === "naval" ? -Math.PI / 2 : Math.PI / 2;
   jets.forEach(([x, z], i) => {
     const home = { x, y: jetY, z, yaw: jetYaw };
-    list.push({ id: i, kind: "jet", pilotBotId: null, ...home, pitch: 0, speed: 0, home });
+    list.push({ id: i, kind: "jet", pilotBotId: null, hp: 500, maxHp: 500, destroyed: false, nukeCd: 4 + (i % 4), gunCd: 0, ...home, pitch: 0, speed: 0, home });
   });
   TOWER_TOPS.slice(0, HELI_COUNT).forEach((t, i) => {
     const home = { x: t.x, y: t.y, z: t.z, yaw: 0 };
-    list.push({ id: JET_COUNT + i, kind: "heli", pilotBotId: null, ...home, pitch: 0, speed: 0, home });
+    list.push({ id: JET_COUNT + i, kind: "heli", pilotBotId: null, hp: 420, maxHp: 420, destroyed: false, nukeCd: 5 + (i % 5), gunCd: 0, ...home, pitch: 0, speed: 0, home });
   });
   return list;
 }
@@ -186,6 +210,9 @@ export function makeTanks(mapId: MapId = "city"): Tank[] {
   return spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
     id,
     name: `Tank ${id + 1}`,
+    hp: 850,
+    maxHp: 850,
+    destroyed: false,
     x,
     y: 0,
     z,
@@ -257,11 +284,27 @@ export function updateTransit(list: Transit[], clock: number) {
   for (const t of list) rectAt(t, t.dir * (clock * t.speed + t.offset));
 }
 
-export function makeIronManSuit(mapId: MapId = "city"): IronManSuit {
-  const x = mapId === "naval" ? -130 : 0;
-  const y = mapId === "naval" ? 16.8 : 0;
-  const z = mapId === "naval" ? 10 : 32;
-  return {
+const CITY_IRONMAN_SPOTS: [number, number, number][] = [
+  [0, 0, 32],
+  [550, 0, -455],
+  [-430, 0, 35],
+  [145, 0, 385],
+];
+
+const NAVAL_IRONMAN_SPOTS: [number, number, number][] = [
+  [-130, 16.8, 10],
+  [470, 3, -330],
+  [-575, 3, 475],
+  [560, 3, 130],
+];
+
+export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
+  const spots = mapId === "naval" ? NAVAL_IRONMAN_SPOTS : CITY_IRONMAN_SPOTS;
+  return spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
+    id,
+    name: id === 0 ? "Iron Man 1 (Solo)" : `Iron Man ${id + 1}`,
+    soloOnly: id === 0,
+    pilotBotId: null,
     x,
     y,
     z,
@@ -278,5 +321,18 @@ export function makeIronManSuit(mapId: MapId = "city"): IronManSuit {
     headMissileCd: 0,
     omniMissileCd: 0,
     poisonTick: 0,
-  };
+  }));
+}
+
+export function assignStartingIronManBots(suits: IronManSuit[], firstBotId: number, count = 2) {
+  return suits
+    .filter((s) => !s.soloOnly && s.pilotBotId === null)
+    .slice(0, Math.max(0, count))
+    .map((suit, idx) => {
+      const botId = firstBotId + idx;
+      suit.pilotBotId = botId;
+      suit.y = Math.max(suit.y, 18);
+      suit.speed = 28;
+      return { botId, suitId: suit.id };
+    });
 }

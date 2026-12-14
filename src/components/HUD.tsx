@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
@@ -18,6 +19,13 @@ export function selectVehicles(enabled: boolean) {
   sound.unlock();
   sound.uiClick();
   useGameStore.getState().setVehiclesEnabled(enabled);
+  initRun();
+}
+
+export function selectDifficulty(d: Difficulty) {
+  sound.unlock();
+  sound.uiClick();
+  useGameStore.getState().setDifficulty(d);
   initRun();
 }
 
@@ -95,6 +103,7 @@ function Minimap() {
         }
         ctx.fillStyle = "#f472b6";
         for (const hf of navalFleet.hydrofoils) {
+          if (hf.destroyed) continue;
           const hx = m(hf.x);
           const hz = m(hf.z);
           ctx.beginPath();
@@ -113,25 +122,28 @@ function Minimap() {
         ctx.fillStyle = "#facc15";
         for (const pd of PADS) ctx.fillRect(m(pd.x) - 1.5, m(pd.z) - 1.5, 3, 3);
         ctx.fillStyle = "#f97316";
-        for (const v of runtime.vehicles) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
+        for (const v of runtime.vehicles) if (!v.destroyed) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
         ctx.fillStyle = "#84cc16";
-        for (const tk of runtime.tanks) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
+        for (const tk of runtime.tanks) if (!tk.destroyed) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
         ctx.fillStyle = "#ef4444";
         for (const d of runtime.dynamites) if (!d.exploded) ctx.fillRect(m(d.x) - 1.5, m(d.z) - 1.5, 3, 3);
         if (st.vehiclesEnabled) {
-          ctx.fillStyle = "#fbbf24";
-          ctx.strokeStyle = "#dc2626";
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(m(runtime.ironMan.x), m(runtime.ironMan.z), 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          for (const im of runtime.ironMen) {
+            ctx.fillStyle = im.pilotBotId !== null ? "#f87171" : "#fbbf24";
+            ctx.strokeStyle = im.soloOnly ? "#fef08a" : "#dc2626";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(m(im.x), m(im.z), 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
         for (const v of runtime.transit) {
           ctx.fillStyle = v.kind === "bus" ? "#60a5fa" : "#fde047";
           ctx.fillRect(m(v.x) - 1.5, m(v.z) - 1.5, 3, 3);
         }
         for (const a of runtime.aircraft) {
+          if (a.destroyed) continue;
           ctx.fillStyle = a.kind === "heli" ? "#34d399" : "#f43f5e";
           if (a.kind === "heli") {
             ctx.beginPath();
@@ -140,6 +152,16 @@ function Minimap() {
           } else {
             ctx.fillRect(m(a.x) - 2, m(a.z) - 2, 4, 4);
           }
+        }
+        for (const b of runtime.bots) {
+          if (!b.alive || !b.isBoss) continue;
+          ctx.fillStyle = "#f59e0b";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(m(b.pos.x), m(b.pos.z), 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
         }
         const p = runtime.player;
         ctx.save();
@@ -175,6 +197,7 @@ const STRUCTURES = [
 function TeleportMenu({ onClose }: { onClose: () => void }) {
   const naval = useGameStore((s) => s.mapId === "naval");
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
+  const volume = useGameStore((s) => s.volume);
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
     sound.uiClick();
     runtime.teleport = ride ? { x, z, train, ride } : { x, z, train };
@@ -205,9 +228,9 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, tank };
     onClose();
   };
-  const goIronMan = () => {
+  const goIronMan = (ironMan: number) => {
     sound.uiClick();
-    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, ironMan: true };
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, ironMan };
     onClose();
   };
 
@@ -227,25 +250,45 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   return (
     <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-background/70">
       <div className="max-h-[90vh] w-[min(720px,94vw)] overflow-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-black tracking-widest">TELEPORT · {naval ? "ARCHIPELAGO" : "NEON CITY"}</h2>
-          <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-bold">
+              <span>🔊 {Math.round(volume * 100)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(volume * 100)}
+                onChange={(e) => useGameStore.getState().setVolume(Number(e.target.value) / 100)}
+                className="w-24 accent-amber-400"
+              />
+            </label>
+            <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
+          </div>
         </div>
 
-        {vehiclesEnabled && (
+        {vehiclesEnabled && runtime.ironMen.length > 0 && (
           <>
-            <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">Iron Man Armor · Solo Only (1-9 Powers + Mach 40)</h3>
-            <div className="mb-5 grid grid-cols-1 gap-2">
-              <button
-                onClick={goIronMan}
-                className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
-              >
-                <div className="font-bold flex items-center justify-between text-amber-300">
-                  <span>Iron Man Suit · Mk LXXXV</span>
-                  <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
-                </div>
-                <div className="text-[10px] opacity-80">({Math.round(runtime.ironMan.x)}, {Math.round(runtime.ironMan.z)}) · 1st-Person Flight · Keys 1-9 Powers</div>
-              </button>
+            <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">4 Iron Man Suits · Keys 1-9 (Bots Pilot #2-4, No #1 Nuke)</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {runtime.ironMen.map((im, i) => (
+                <button
+                  key={im.id}
+                  onClick={() => goIronMan(i)}
+                  className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
+                >
+                  <div className="font-bold flex items-center justify-between text-amber-300">
+                    <span>{im.name}</span>
+                    {im.pilotBotId !== null ? (
+                      <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black">BOT PILOTING</span>
+                    ) : (
+                      <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
+                    )}
+                  </div>
+                  <div className="text-[10px] opacity-80">({Math.round(im.x)}, {Math.round(im.z)}) · {im.soloOnly ? "Player Reserved" : "Bot-Capable (2-9)"}</div>
+                </button>
+              ))}
             </div>
           </>
         )}
@@ -256,14 +299,19 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               {runtime.tanks.map((tk, i) => (
                 <button
                   key={tk.id}
+                  disabled={tk.destroyed}
                   onClick={() => goTank(i)}
-                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                  className={`rounded border border-border px-3 py-2 text-left text-sm transition-colors ${tk.destroyed ? "bg-muted opacity-40 cursor-not-allowed" : "bg-secondary hover:bg-primary hover:text-primary-foreground"}`}
                 >
                   <div className="font-bold flex items-center justify-between">
                     <span>{tk.name}</span>
-                    {tk.driverBotId !== null && <span className="text-[10px] bg-lime-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                    {tk.destroyed ? (
+                      <span className="text-[10px] bg-destructive text-destructive-foreground px-1.5 py-0.5 rounded">WRECKED</span>
+                    ) : tk.driverBotId !== null ? (
+                      <span className="text-[10px] bg-lime-600 text-white px-1.5 py-0.5 rounded">BOT</span>
+                    ) : null}
                   </div>
-                  <div className="text-[10px] opacity-70">({Math.round(tk.x)}, {Math.round(tk.z)}) · Cannon</div>
+                  <div className="text-[10px] opacity-70">({Math.round(tk.x)}, {Math.round(tk.z)}) · HP {Math.round(tk.hp)}/{tk.maxHp}</div>
                 </button>
               ))}
             </div>
@@ -276,14 +324,19 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               {navalFleet.hydrofoils.map((hf, i) => (
                 <button
                   key={hf.id}
+                  disabled={hf.destroyed}
                   onClick={() => goHydrofoil(i)}
-                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                  className={`rounded border border-border px-3 py-2 text-left text-sm transition-colors ${hf.destroyed ? "bg-muted opacity-40 cursor-not-allowed" : "bg-secondary hover:bg-primary hover:text-primary-foreground"}`}
                 >
                   <div className="font-bold flex items-center justify-between">
                     <span>{hf.name}</span>
-                    {hf.pilotBotId !== null && <span className="text-[10px] bg-pink-500/80 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                    {hf.destroyed ? (
+                      <span className="text-[10px] bg-destructive text-destructive-foreground px-1.5 py-0.5 rounded">WRECKED</span>
+                    ) : hf.pilotBotId !== null ? (
+                      <span className="text-[10px] bg-pink-500/80 text-white px-1.5 py-0.5 rounded">BOT</span>
+                    ) : null}
                   </div>
-                  <div className="text-[10px] opacity-70">({Math.round(hf.x)}, {Math.round(hf.z)}) · Shift Mach 30</div>
+                  <div className="text-[10px] opacity-70">({Math.round(hf.x)}, {Math.round(hf.z)}) · HP {Math.round(hf.hp)}/{hf.maxHp}</div>
                 </button>
               ))}
             </div>
@@ -291,7 +344,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
         )}
         {naval ? (
           <>
-            <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships (Bot-Crewed)</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {navalFleet.vessels.map((v, i) => (
                 <button
@@ -299,12 +352,15 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                   onClick={() => goVessel(i)}
                   className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <div className="font-bold">{v.name}</div>
+                  <div className="font-bold flex items-center justify-between">
+                    <span>{v.name}</span>
+                    {v.pilotBotId !== null && <span className="text-[10px] bg-cyan-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                  </div>
                   <div className="text-[10px] opacity-70">({Math.round(v.x)}, {Math.round(v.z)}) · Deck</div>
                 </button>
               ))}
             </div>
-            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Missile Submarines (Supersonic)</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Missile Submarines (Supersonic · Bot-Crewed)</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
               {navalFleet.submarines.map((sb, i) => (
                 <button
@@ -312,7 +368,10 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                   onClick={() => goSub(i)}
                   className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <div className="font-bold">{sb.name}</div>
+                  <div className="font-bold flex items-center justify-between">
+                    <span>{sb.name}</span>
+                    {sb.pilotBotId !== null && <span className="text-[10px] bg-sky-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                  </div>
                   <div className="text-[10px] opacity-70">({Math.round(sb.x)}, {Math.round(sb.z)}) · Pilot</div>
                 </button>
               ))}
@@ -336,11 +395,12 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               {runtime.aircraft.map((aircraft, i) => (
                 <button
                   key={aircraft.id}
+                  disabled={aircraft.destroyed}
                   onClick={() => goAircraft(i)}
-                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                  className={`rounded border border-border px-3 py-2 text-left text-sm transition-colors ${aircraft.destroyed ? "bg-muted opacity-40 cursor-not-allowed" : "bg-secondary hover:bg-primary hover:text-primary-foreground"}`}
                 >
                   <span className="font-bold">{aircraft.kind === "heli" ? `Helicopter ${i - 7}` : `Jet ${i + 1}`}</span>
-                  <span className="ml-2 text-xs opacity-70">({Math.round(aircraft.x)}, {Math.round(aircraft.z)})</span>
+                  <span className="ml-2 text-xs opacity-70">({Math.round(aircraft.x)}, {Math.round(aircraft.z)}) · {aircraft.destroyed ? "WRECKED" : `${Math.round(aircraft.hp)}/${aircraft.maxHp} HP`}</span>
                 </button>
               ))}
             </div>
@@ -386,6 +446,14 @@ export function HUD() {
     const t = setTimeout(() => setHit(false), 120);
     return () => clearTimeout(t);
   }, [s.hitMarker]);
+
+  const [streakVisible, setStreakVisible] = useState(false);
+  useEffect(() => {
+    if (!s.streakAt) return;
+    setStreakVisible(true);
+    const t = setTimeout(() => setStreakVisible(false), 2600);
+    return () => clearTimeout(t);
+  }, [s.streakAt]);
 
   useEffect(() => {
     if (tp) document.exitPointerLock?.();
@@ -448,12 +516,28 @@ export function HUD() {
               Without Vehicles (On Foot)
             </button>
           </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {(["chill", "normal", "chaos"] as Difficulty[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => selectDifficulty(d)}
+                className={`rounded border px-2 py-1.5 text-xs font-bold transition-colors ${
+                  s.difficulty === d
+                    ? "border-amber-400 bg-amber-500 text-black"
+                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {DIFFICULTY_TUNING[d].label}
+              </button>
+            ))}
+          </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {!s.vehiclesEnabled
-              ? `${naval ? "Archipelago" : "Neon City"} · Pure infantry combat — no cars, tanks, planes, ships, hydrofoils, or Iron Man.`
+              ? `${naval ? "Archipelago" : "Neon City"} · Pure infantry vs ${TOTAL_BOTS} bots (incl. 4 Gold Bosses!).`
               : naval
-                ? "Continuous islands, coconut beaches, bridges, tanks, Iron Man, ships, hydrofoils & 5 subs."
-                : "Original Neon City with skyscrapers, maglev train, Skyport, tanks, Iron Man & 2 hydrofoils."}
+                ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
+                : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
@@ -462,13 +546,27 @@ export function HUD() {
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
             {s.vehiclesEnabled && (
               <>
-                <li>E enter/exit Iron Man suit (1-9 powers + Mach 40), tanks, ships, hydrofoils, subs, or cars</li>
-                <li>E fly aircraft · Jet: W/S throttle, A/D turn, Shift afterburner · Space nuke/missile</li>
+                <li>E enter/exit 4 Iron Man suits (1-9 powers), tanks, ships, hydrofoils, subs, or cars</li>
+                <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
               </>
             )}
-            <li>M teleport menu ({naval ? "tanks, hydrofoils, ships, subs & islands" : "tanks, hydrofoils, districts, train & Skyport"}) · N mute audio</li>
+            <li>M teleport menu ({naval ? "Iron Man, tanks, hydrofoils, ships, subs & islands" : "Iron Man, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
           </ul>
-          <div className="mt-6 flex items-center justify-center gap-3">
+          <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
+            <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(s.volume * 100)}
+              onChange={(e) => {
+                sound.unlock();
+                s.setVolume(Number(e.target.value) / 100);
+              }}
+              className="w-40 accent-primary"
+            />
+          </div>
+          <div className="mt-4 flex items-center justify-center gap-3">
             <button
               onClick={startMatch}
               className="rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
@@ -492,19 +590,49 @@ export function HUD() {
   }
 
   if (s.phase === "dead" || s.phase === "won") {
+    const acc = s.shotsFired > 0 ? Math.round((s.shotsHit / s.shotsFired) * 100) : 0;
     return (
-      <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/70">
-        <div className="rounded-lg border border-border bg-card p-8 text-center text-card-foreground">
+      <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/75">
+        <div className="w-[min(460px,92vw)] rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-2xl">
           <h2 className="text-3xl font-black">
             {s.phase === "won" ? "WINNER WINNER CHICKEN DINNER!" : `You placed #${s.alive}`}
           </h2>
-          <p className="mt-2 text-muted-foreground">Kills: {s.kills}</p>
+          <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
+            {s.mapId === "naval" ? "Archipelago" : "Neon City"} · {DIFFICULTY_TUNING[s.difficulty].label} Mode
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-2.5 text-left text-sm">
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Eliminations</div>
+              <div className="text-xl font-black">{s.kills}</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Bosses Slain</div>
+              <div className="text-xl font-black text-amber-400">{s.bossKills} / 4</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Accuracy</div>
+              <div className="text-xl font-black">{acc}% <span className="text-xs font-normal text-muted-foreground">({s.shotsHit}/{s.shotsFired})</span></div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Damage Dealt</div>
+              <div className="text-xl font-black">{s.damageDealt.toLocaleString()}</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Vehicles Destroyed</div>
+              <div className="text-xl font-black">{s.vehiclesDestroyed}</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[11px] text-muted-foreground">Peak Speed</div>
+              <div className="text-xl font-black">{s.maxSpeedKmh.toLocaleString()} km/h</div>
+            </div>
+          </div>
+          <div className="mt-3 text-xs text-muted-foreground">Dynamites Detonated: {s.dynamiteDetonated}</div>
           <button
             onClick={() => {
               document.exitPointerLock?.();
               startMatch();
             }}
-            className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground"
+            className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
           >
             PLAY AGAIN
           </button>
@@ -531,6 +659,11 @@ export function HUD() {
           <div key={f.id} className="rounded bg-card/70 px-2 py-0.5">{f.text}</div>
         ))}
       </div>
+      {streakVisible && s.streakText && (
+        <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 animate-pulse rounded border-2 border-amber-400 bg-red-950/90 px-5 py-1.5 text-lg font-black tracking-widest text-amber-300 shadow-lg">
+          ⚡ {s.streakText}
+        </div>
+      )}
       {!s.inZone && (
         <div className="absolute left-1/2 top-16 -translate-x-1/2 rounded bg-destructive px-4 py-1 font-bold text-destructive-foreground">
           OUTSIDE THE ZONE — MOVE!
@@ -552,6 +685,20 @@ export function HUD() {
         </div>
       )}
       <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+        {s.vehicleName && s.vehicleMaxHp > 0 && (
+          <div className="w-80 rounded bg-card/80 px-2.5 py-1 text-xs">
+            <div className="mb-0.5 flex justify-between font-bold text-amber-300">
+              <span>{s.vehicleName}</span>
+              <span>{Math.round(s.vehicleHp)} / {s.vehicleMaxHp} HP</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded bg-black/50">
+              <div
+                className={`h-full transition-all ${s.vehicleHp < s.vehicleMaxHp * 0.45 ? "bg-red-500" : "bg-amber-400"}`}
+                style={{ width: `${Math.max(0, Math.min(100, (s.vehicleHp / s.vehicleMaxHp) * 100))}%` }}
+              />
+            </div>
+          </div>
+        )}
         <div className="w-80 space-y-1">
           <div className="h-2.5 overflow-hidden rounded bg-card/70">
             <div className="h-full bg-sky-400 transition-all" style={{ width: `${s.inIronMan && s.ironManShield ? 100 : s.shield}%` }} />

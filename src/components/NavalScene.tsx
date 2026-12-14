@@ -796,18 +796,24 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
     navalFleet.hydrofoils.forEach((h, i) => {
       const g = hydrofoilRefs.current[i];
       if (g) {
-        const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * (water ? 0.12 : 0.04);
-        g.position.set(h.x, h.y + bob, h.z);
-        g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
+        g.visible = !h.destroyed;
+        if (!h.destroyed) {
+          const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * (water ? 0.12 : 0.04);
+          g.position.set(h.x, h.y + bob, h.z);
+          g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
+        }
       }
       const fl = foilFlameRefs.current[i];
       if (fl) {
-        const mach = Math.abs(h.speed) / SPEED_OF_SOUND_NAVAL;
-        const stretch = 0.6 + Math.min(mach, 30) * 0.16;
-        fl.scale.set(1, stretch, 1);
-        (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
+        fl.visible = !h.destroyed && Math.abs(h.speed) > 6;
+        if (fl.visible) {
+          const mach = Math.abs(h.speed) / SPEED_OF_SOUND_NAVAL;
+          const stretch = 0.6 + Math.min(mach, 30) * 0.16;
+          fl.scale.set(1, stretch, 1);
+          (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
+        }
       }
-      if (water && wakeRef.current && !h.airborne && h.y < 1.35 && Math.abs(h.speed) > 2) {
+      if (water && wakeRef.current && !h.destroyed && !h.airborne && h.y < 1.35 && Math.abs(h.speed) > 2) {
         const wx = h.x + Math.sin(h.yaw) * 9;
         const wz = h.z + Math.cos(h.yaw) * 9;
         CHILD_OBJ.position.set(wx, 0.06, wz);

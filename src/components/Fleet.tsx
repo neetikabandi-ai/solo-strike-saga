@@ -6,12 +6,13 @@ import { runtime, trainCars } from "../lib/runtime";
 import { POIS, TOWER_TOPS } from "../lib/world";
 import { useGameStore } from "../store/useGameStore";
 
-function FighterJet() {
+function FighterJet({ damaged }: { damaged: boolean }) {
+  const hull = damaged ? "#3f3f46" : "#7d858c";
   return (
     <group>
       <mesh position={[0, 1.6, 0]} rotation-x={Math.PI / 2} castShadow>
         <capsuleGeometry args={[0.8, 9, 4, 10]} />
-        <meshStandardMaterial color="#7d858c" metalness={0.5} roughness={0.4} />
+        <meshStandardMaterial color={hull} metalness={0.5} roughness={0.4} />
       </mesh>
       <mesh position={[0, 1.6, -6.2]} rotation-x={-Math.PI / 2}>
         <coneGeometry args={[0.8, 2.6, 10]} />
@@ -41,12 +42,13 @@ function FighterJet() {
   );
 }
 
-function Helicopter({ rotor }: { rotor: (el: THREE.Mesh | null) => void }) {
+function Helicopter({ rotor, damaged }: { rotor: (el: THREE.Mesh | null) => void; damaged: boolean }) {
+  const hull = damaged ? "#27272a" : "#3e4a3a";
   return (
     <group>
       <mesh position={[0, 1.6, 0]} castShadow>
         <sphereGeometry args={[1.5, 12, 10]} />
-        <meshStandardMaterial color="#3e4a3a" roughness={0.6} />
+        <meshStandardMaterial color={hull} roughness={0.6} />
       </mesh>
       <mesh position={[0, 1.8, -1]}>
         <sphereGeometry args={[1.05, 10, 8]} />
@@ -81,17 +83,19 @@ export function Aircraft() {
     runtime.aircraft.forEach((a, i) => {
       const g = groups.current[i];
       if (!g) return;
+      g.visible = !a.destroyed;
+      if (a.destroyed) return;
       g.position.set(a.x, a.y, a.z);
       g.rotation.set(a.kind === "jet" ? a.pitch * 0.6 : -a.speed * 0.008, a.yaw, 0, "YXZ");
       const r = rotors.current[i];
-      if (r) r.rotation.y += dt * (runtime.piloting === i ? 30 : 0.4);
+      if (r) r.rotation.y += dt * (runtime.piloting === i || a.pilotBotId !== null ? 28 : 0.4);
     });
   });
   return (
     <>
       {runtime.aircraft.map((a, i) => (
         <group key={a.id} ref={(el) => { groups.current[i] = el; }}>
-          {a.kind === "jet" ? <FighterJet /> : <Helicopter rotor={(el) => { rotors.current[i] = el; }} />}
+          {a.kind === "jet" ? <FighterJet damaged={a.hp < a.maxHp * 0.45} /> : <Helicopter damaged={a.hp < a.maxHp * 0.45} rotor={(el) => { rotors.current[i] = el; }} />}
         </group>
       ))}
     </>

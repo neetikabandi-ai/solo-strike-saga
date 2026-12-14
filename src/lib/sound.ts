@@ -187,6 +187,17 @@ class SoundEngine {
     }
   }
 
+  public getVolume() {
+    return this.volume;
+  }
+
+  public setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master && this.ctx && !this.muted) {
+      this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
+    }
+  }
+
   public toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;
@@ -316,6 +327,26 @@ class SoundEngine {
   public killChime() {
     this.playTone(587.3, 587.3, 0.1, "triangle", 0.2, 0);
     this.playTone(880, 880, 0.18, "triangle", 0.22, 0.075);
+  }
+
+  public streakChime(streak: number) {
+    const mult = 1 + Math.min(streak - 2, 4) * 0.1;
+    this.playTone(523.25 * mult, 523.25 * mult, 0.09, "triangle", 0.22, 0);
+    this.playTone(659.25 * mult, 659.25 * mult, 0.1, "triangle", 0.24, 0.07);
+    this.playTone(1046.5 * mult, 1046.5 * mult, 0.22, "sine", 0.26, 0.14);
+  }
+
+  public bossAlert() {
+    this.playTone(220, 196, 0.18, "sawtooth", 0.24, 0);
+    this.playTone(440, 587.3, 0.26, "triangle", 0.26, 0.11);
+    this.playTone(880, 1174.6, 0.34, "sine", 0.24, 0.22);
+  }
+
+  public vehicleExplode(dist = 0) {
+    if (this.muted || dist > 260) return;
+    const att = Math.max(0.08, 1 - dist / 260);
+    this.playNoise("lowpass", 1400, 110, 0.55, 0.52 * att, 0.8);
+    this.playTone(110, 26, 0.48, "sawtooth", 0.45 * att);
   }
 
   public hurt(shielded: boolean) {

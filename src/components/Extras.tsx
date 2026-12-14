@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
-import { TANK_COUNT } from "../lib/fleet";
+import { IRON_MAN_COUNT, TANK_COUNT } from "../lib/fleet";
 import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { TRAIN_Y } from "../lib/world";
 import { PADS, VEHICLE_SPOTS } from "../lib/world";
@@ -38,18 +38,22 @@ export function LaunchPads() {
 
 function Car({ id }: { id: number }) {
   const g = useRef<THREE.Group>(null);
+  const bodyMat = useRef<THREE.MeshStandardMaterial>(null);
   useFrame(() => {
     const v = runtime.vehicles[id];
     if (!g.current || !v) return;
+    g.current.visible = !v.destroyed;
+    if (v.destroyed) return;
     g.current.position.set(v.x, v.y, v.z);
     g.current.rotation.y = v.yaw;
+    if (bodyMat.current) bodyMat.current.color.set(v.hp < v.maxHp * 0.45 ? "#3f3f46" : "#e2572b");
   });
   const wheels: [number, number][] = [[-1, -1.3], [1, -1.3], [-1, 1.3], [1, 1.3]];
   return (
     <group ref={g}>
       <mesh position={[0, 0.8, 0]} castShadow>
         <boxGeometry args={[2, 0.6, 3.6]} />
-        <meshStandardMaterial color="#e2572b" />
+        <meshStandardMaterial ref={bodyMat} color="#e2572b" />
       </mesh>
       <mesh position={[0, 1.4, 0.3]} castShadow>
         <boxGeometry args={[1.7, 0.6, 1.6]} />
@@ -85,12 +89,16 @@ const SHELL_BLAST_POOL = 12;
 function TankMesh({ id }: { id: number }) {
   const hull = useRef<THREE.Group>(null);
   const turret = useRef<THREE.Group>(null);
+  const hullMat = useRef<THREE.MeshStandardMaterial>(null);
   useFrame(() => {
     const tk = runtime.tanks[id];
     if (!hull.current || !tk) return;
+    hull.current.visible = !tk.destroyed;
+    if (tk.destroyed) return;
     hull.current.position.set(tk.x, tk.y, tk.z);
     hull.current.rotation.y = tk.yaw;
     if (turret.current) turret.current.rotation.y = tk.turretYaw - tk.yaw;
+    if (hullMat.current) hullMat.current.color.set(tk.hp < tk.maxHp * 0.45 ? "#27272a" : "#4b5a3e");
   });
 
   const trackZ = [-2.0, -1.0, 0, 1.0, 2.0];
@@ -99,7 +107,7 @@ function TankMesh({ id }: { id: number }) {
       {/* Armored lower & upper hull */}
       <mesh position={[0, 0.85, 0]} castShadow receiveShadow>
         <boxGeometry args={[3.1, 0.95, 5.2]} />
-        <meshStandardMaterial color="#4b5a3e" roughness={0.68} metalness={0.35} />
+        <meshStandardMaterial ref={hullMat} color="#4b5a3e" roughness={0.68} metalness={0.35} />
       </mesh>
       <mesh position={[0, 1.38, -0.25]} castShadow>
         <boxGeometry args={[2.5, 0.32, 4.0]} />
@@ -450,27 +458,38 @@ export function Dynamites() {
   );
 }
 
-/** Standing Red & Gold Iron Man Suit (visible when parked) + Poison Aura sphere when active. */
-export function IronManSuitMesh() {
+/** Individual Red & Gold Iron Man Suit (rendered when parked or flown by a bot) + Poison Aura sphere. */
+function IronManSuitInstance({ id }: { id: number }) {
   const suitGroup = useRef<THREE.Group>(null);
+  const beaconRef = useRef<THREE.Mesh>(null);
+  const thrustRef = useRef<THREE.Mesh>(null);
   const auraGroup = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const auraSphere = useRef<THREE.Mesh>(null);
 
   useFrame(({ clock }) => {
-    const im = runtime.ironMan;
+    const im = runtime.ironMen[id];
     const t = clock.elapsedTime;
+    const activePlayerHere = runtime.ironManMounted && runtime.ironManIdx === id;
     if (suitGroup.current) {
-      suitGroup.current.visible = !im.mounted;
-      if (!im.mounted) {
+      if (!im || activePlayerHere || (im.pilotBotId !== null && im.invisible)) {
+        suitGroup.current.visible = false;
+      } else {
+        suitGroup.current.visible = true;
         suitGroup.current.position.set(im.x, im.y, im.z);
-        suitGroup.current.rotation.y = im.yaw;
+        const tilt = im.pilotBotId !== null ? -Math.min(0.65, Math.abs(im.speed) * 0.012) : 0;
+        suitGroup.current.rotation.set(tilt, im.yaw, 0, "YXZ");
+        if (beaconRef.current) beaconRef.current.visible = im.pilotBotId === null;
+        if (thrustRef.current) {
+          thrustRef.current.visible = im.pilotBotId !== null && im.speed > 4;
+          (thrustRef.current.material as THREE.MeshBasicMaterial).color.set(im.mach40 ? "#fb923c" : "#38bdf8");
+        }
       }
     }
     if (auraGroup.current) {
-      const showAura = im.mounted && im.poisonAura;
+      const showAura = !!im && (activePlayerHere || im.pilotBotId !== null) && im.poisonAura && (!im.invisible || activePlayerHere);
       auraGroup.current.visible = showAura;
-      if (showAura) {
+      if (showAura && im) {
         auraGroup.current.position.set(im.x, im.y + 1, im.z);
         if (ringRef.current) {
           ringRef.current.rotation.z = t * 1.4;
@@ -484,6 +503,7 @@ export function IronManSuitMesh() {
     }
   });
 
+  const isSolo = id === 0;
   return (
     <group>
       <group ref={suitGroup}>
@@ -545,10 +565,15 @@ export function IronManSuitMesh() {
             <meshBasicMaterial color="#38bdf8" toneMapped={false} />
           </mesh>
         ))}
-        {/* Beacon ring underneath so player easily spots the suit */}
-        <mesh position={[0, 0.05, 0]} rotation-x={-Math.PI / 2}>
+        {/* Flight Thruster plume for airborne bot Iron Man pilots */}
+        <mesh ref={thrustRef} position={[0, -0.5, 0.2]} visible={false}>
+          <coneGeometry args={[0.35, 1.6, 8]} />
+          <meshBasicMaterial color="#38bdf8" transparent opacity={0.8} toneMapped={false} />
+        </mesh>
+        {/* Beacon ring underneath parked suit (Gold VIP for Suit 1 Solo Only) */}
+        <mesh ref={beaconRef} position={[0, 0.05, 0]} rotation-x={-Math.PI / 2}>
           <ringGeometry args={[1.0, 1.35, 24]} />
-          <meshBasicMaterial color="#f59e0b" side={THREE.DoubleSide} transparent opacity={0.75} toneMapped={false} />
+          <meshBasicMaterial color={isSolo ? "#facc15" : "#fb7185"} side={THREE.DoubleSide} transparent opacity={0.78} toneMapped={false} />
         </mesh>
       </group>
 
@@ -563,6 +588,17 @@ export function IronManSuitMesh() {
           <meshBasicMaterial color="#a3e635" transparent opacity={0.55} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
         </mesh>
       </group>
+    </group>
+  );
+}
+
+/** Renders all 4 Iron Man suits on the map. */
+export function IronManSuitMesh() {
+  return (
+    <group>
+      {Array.from({ length: IRON_MAN_COUNT }, (_, i) => (
+        <IronManSuitInstance key={i} id={i} />
+      ))}
     </group>
   );
 }

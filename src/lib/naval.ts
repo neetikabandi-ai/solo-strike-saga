@@ -59,6 +59,9 @@ export type NavalHydrofoil = {
   id: number;
   name: string;
   pilotBotId: number | null;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
   homeX: number;
   homeZ: number;
   homeYaw: number;
@@ -694,6 +697,8 @@ export type NavalVessel = {
   id: number;
   kind: "liner" | "corvette";
   name: string;
+  pilotBotId: number | null;
+  fireCd: number;
   x: number;
   y: number;
   z: number;
@@ -712,6 +717,8 @@ export type NavalVessel = {
 export type NavalSubmarine = {
   id: number;
   name: string;
+  pilotBotId: number | null;
+  fireCd: number;
   x: number;
   y: number;
   z: number;
@@ -720,7 +727,18 @@ export type NavalSubmarine = {
   route: { x: number; z: number; rx: number; rz: number; rate: number; phase: number };
 };
 
-export type NavalMissile = { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; life: number };
+export type NavalMissile = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  yaw: number;
+  life: number;
+  shooterBotId?: number | null;
+};
 
 export const navalFleet: {
   vessels: NavalVessel[];
@@ -768,6 +786,9 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
       id,
       name: `Hydrofoil ${id + 1}`,
       pilotBotId: null,
+      hp: 380,
+      maxHp: 380,
+      destroyed: false,
       homeX: x,
       homeZ: z,
       homeYaw: yaw,
@@ -793,14 +814,14 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
     ms.speed = 0;
   }
   navalFleet.vessels.splice(0, navalFleet.vessels.length,
-    { id: 0, kind: "liner", name: "Oceanic Empress", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 180, z: 5, rx: 120, rz: 95, rate: 0.09, phase: 0 }, deckW: 18, deckL: 86, deckY: 8 },
-    { id: 1, kind: "liner", name: "Aurora Star", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 395, z: 345, rx: 75, rz: 70, rate: 0.085, phase: 1.1 }, deckW: 18, deckL: 86, deckY: 8 },
-    { id: 2, kind: "corvette", name: "Corvette One", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 680, z: -130, rx: 100, rz: 90, rate: 0.11, phase: 2.1 }, deckW: 10, deckL: 42, deckY: 5 },
-    { id: 3, kind: "corvette", name: "Corvette Two", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: -700, z: 70, rx: 90, rz: 105, rate: 0.1, phase: 4.2 }, deckW: 10, deckL: 42, deckY: 5 },
-    { id: 4, kind: "corvette", name: "Corvette Three", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 65, z: -515, rx: 120, rz: 55, rate: 0.115, phase: 0.8 }, deckW: 10, deckL: 42, deckY: 5 },
-    { id: 5, kind: "corvette", name: "Corvette Four", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: -375, z: 250, rx: 85, rz: 65, rate: 0.11, phase: 2.8 }, deckW: 10, deckL: 42, deckY: 5 },
-    { id: 6, kind: "corvette", name: "Corvette Five", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 110, z: 605, rx: 115, rz: 55, rate: 0.11, phase: 4.9 }, deckW: 10, deckL: 42, deckY: 5 },
-    { id: 7, kind: "corvette", name: "Corvette Six", x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 290, z: -180, rx: 65, rz: 60, rate: 0.125, phase: 5.1 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 0, kind: "liner", name: "Oceanic Empress", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 180, z: 5, rx: 120, rz: 95, rate: 0.09, phase: 0 }, deckW: 18, deckL: 86, deckY: 8 },
+    { id: 1, kind: "liner", name: "Aurora Star", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 395, z: 345, rx: 75, rz: 70, rate: 0.085, phase: 1.1 }, deckW: 18, deckL: 86, deckY: 8 },
+    { id: 2, kind: "corvette", name: "Corvette One", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 680, z: -130, rx: 100, rz: 90, rate: 0.11, phase: 2.1 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 3, kind: "corvette", name: "Corvette Two", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: -700, z: 70, rx: 90, rz: 105, rate: 0.1, phase: 4.2 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 4, kind: "corvette", name: "Corvette Three", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 65, z: -515, rx: 120, rz: 55, rate: 0.115, phase: 0.8 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 5, kind: "corvette", name: "Corvette Four", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: -375, z: 250, rx: 85, rz: 65, rate: 0.11, phase: 2.8 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 6, kind: "corvette", name: "Corvette Five", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 110, z: 605, rx: 115, rz: 55, rate: 0.11, phase: 4.9 }, deckW: 10, deckL: 42, deckY: 5 },
+    { id: 7, kind: "corvette", name: "Corvette Six", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 290, z: -180, rx: 65, rz: 60, rate: 0.125, phase: 5.1 }, deckW: 10, deckL: 42, deckY: 5 },
   );
   navalFleet.submarines.splice(0, navalFleet.submarines.length,
     ...[
@@ -812,6 +833,8 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
     ].map((route, id) => ({
       id,
       name: `Missile Sub ${id + 1}`,
+      pilotBotId: null,
+      fireCd: 0,
       x: route.x + Math.cos(route.phase) * route.rx,
       y: 0.8,
       z: route.z + Math.sin(route.phase) * route.rz,
@@ -842,11 +865,11 @@ export function updateNavalFleet(time: number, pilotedSubmarineId: number, pilot
     vessel.prevY = vessel.y;
     vessel.prevZ = vessel.z;
     vessel.prevYaw = vessel.yaw;
-    if (vessel.id === pilotedVesselId) continue;
+    if (vessel.id === pilotedVesselId || vessel.pilotBotId !== null) continue;
     updateRoute(vessel, time);
   }
   for (const submarine of navalFleet.submarines) {
-    if (submarine.id === pilotedSubmarineId) continue;
+    if (submarine.id === pilotedSubmarineId || submarine.pilotBotId !== null) continue;
     updateRoute(submarine, time);
     submarine.y = 0.8;
   }
@@ -886,26 +909,26 @@ export function updateHydrofoilSpeed(speed: number, throttle: number, afterburne
   return speed * Math.exp(-0.35 * dt);
 }
 
-export function makeNavalMissile(sub: NavalSubmarine, id: number): NavalMissile {
+export function makeNavalMissile(sub: NavalSubmarine, id: number, shooterBotId: number | null = null): NavalMissile {
   const vx = -Math.sin(sub.yaw) * NAVAL_MISSILE_SPEED;
   const vz = -Math.cos(sub.yaw) * NAVAL_MISSILE_SPEED;
-  return { id, x: sub.x + vx * 0.035, y: sub.y + 2.2, z: sub.z + vz * 0.035, vx, vy: 0, vz, yaw: sub.yaw, life: 3.2 };
+  return { id, x: sub.x + vx * 0.035, y: sub.y + 2.2, z: sub.z + vz * 0.035, vx, vy: 0, vz, yaw: sub.yaw, life: 3.2, shooterBotId };
 }
 
-export function makeVesselShot(v: { x: number; z: number; yaw: number; deckY: number }, id: number): NavalMissile {
+export function makeVesselShot(v: { x: number; z: number; yaw: number; deckY: number }, id: number, shooterBotId: number | null = null): NavalMissile {
   const speed = 340;
   const vx = -Math.sin(v.yaw) * speed;
   const vz = -Math.cos(v.yaw) * speed;
-  return { id, x: v.x + vx * 0.08, y: v.deckY + 2.2, z: v.z + vz * 0.08, vx, vy: 0, vz, yaw: v.yaw, life: 2.4 };
+  return { id, x: v.x + vx * 0.08, y: v.deckY + 2.2, z: v.z + vz * 0.08, vx, vy: 0, vz, yaw: v.yaw, life: 2.4, shooterBotId };
 }
 
-export function makeHydrofoilShot(h: NavalHydrofoil, id: number): NavalMissile {
+export function makeHydrofoilShot(h: NavalHydrofoil, id: number, shooterBotId: number | null = null): NavalMissile {
   const speed = Math.max(600, Math.abs(h.speed) + 450);
   const cp = Math.cos(h.pitch);
   const vx = -Math.sin(h.yaw) * cp * speed;
   const vy = Math.sin(h.pitch) * speed;
   const vz = -Math.cos(h.yaw) * cp * speed;
-  return { id, x: h.x - Math.sin(h.yaw) * 7, y: h.y + 1.4, z: h.z - Math.cos(h.yaw) * 7, vx, vy, vz, yaw: h.yaw, life: 2.0 };
+  return { id, x: h.x - Math.sin(h.yaw) * 7, y: h.y + 1.4, z: h.z - Math.cos(h.yaw) * 7, vx, vy, vz, yaw: h.yaw, life: 2.0, shooterBotId };
 }
 
 export function shipOnDeck(x: number, z: number, y: number) {
