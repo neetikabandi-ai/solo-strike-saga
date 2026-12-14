@@ -316,18 +316,27 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               {runtime.ironMen.map((im, i) => (
                 <button
                   key={im.id}
+                  disabled={im.locked}
                   onClick={() => goIronMan(i)}
-                  className="rounded border-2 border-amber-500/70 bg-red-950/60 px-3 py-2 text-left text-sm hover:bg-red-700 transition-colors"
+                  className={`rounded border-2 px-3 py-2 text-left text-sm transition-colors ${
+                    im.locked
+                      ? "border-rose-700/60 bg-zinc-900/80 opacity-65 cursor-not-allowed"
+                      : "border-amber-500/70 bg-red-950/60 hover:bg-red-700"
+                  }`}
                 >
                   <div className="font-bold flex items-center justify-between text-amber-300">
                     <span>{im.name}</span>
-                    {im.pilotBotId !== null ? (
+                    {im.locked ? (
+                      <span className="text-[10px] bg-rose-700 text-white px-1.5 py-0.5 rounded font-black">LOCKED BOT</span>
+                    ) : im.pilotBotId !== null ? (
                       <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black">BOT PILOTING</span>
                     ) : (
                       <span className="text-[10px] bg-amber-500 text-black px-1.5 py-0.5 rounded font-black">SUIT UP</span>
                     )}
                   </div>
-                  <div className="text-[10px] opacity-80">({Math.round(im.x)}, {Math.round(im.z)}) · {im.soloOnly ? "Player Reserved" : "Bot-Capable (2-9)"}</div>
+                  <div className="text-[10px] opacity-80">
+                    ({Math.round(im.x)}, {Math.round(im.z)}) · {im.locked ? "Occupied from start · Cannot remove pilot" : im.soloOnly ? "Player Reserved" : "Bot-Capable (2-9)"}
+                  </div>
                 </button>
               ))}
             </div>

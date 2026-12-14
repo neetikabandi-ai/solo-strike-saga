@@ -373,31 +373,35 @@ export function Player() {
         height.current = sb.y;
       } else if (t.ironMan !== undefined && runtime.ironMen[t.ironMan]) {
         const im = runtime.ironMen[t.ironMan]!;
-        if (im.pilotBotId !== null) {
-          const prevBot = runtime.bots[im.pilotBotId];
-          if (prevBot && prevBot.vehicle?.kind === "ironman" && prevBot.vehicle.id === im.id) {
-            prevBot.vehicle = null;
-            prevBot.vehicleTime = 0;
+        if (im.locked) {
+          store.pushFeed(`${im.name} is permanently locked to its bot pilot!`);
+        } else {
+          if (im.pilotBotId !== null) {
+            const prevBot = runtime.bots[im.pilotBotId];
+            if (prevBot && prevBot.vehicle?.kind === "ironman" && prevBot.vehicle.id === im.id) {
+              prevBot.vehicle = null;
+              prevBot.vehicleTime = 0;
+            }
+            im.pilotBotId = null;
           }
-          im.pilotBotId = null;
+          sound.vehicleMount("ironman");
+          runtime.ridingTrain = -1;
+          im.mounted = true;
+          runtime.ironManIdx = t.ironMan;
+          runtime.ironMan = im;
+          runtime.ironManMounted = true;
+          look.yaw = im.yaw;
+          pos.set(im.x, im.y, im.z);
+          height.current = im.y;
+          set({
+            inIronMan: true,
+            ironManInvisible: im.invisible,
+            ironManMach40: im.mach40,
+            ironManPoison: im.poisonAura,
+            ironManShield: im.unlimitedShield,
+            dynamiteSelected: false,
+          });
         }
-        sound.vehicleMount("ironman");
-        runtime.ridingTrain = -1;
-        im.mounted = true;
-        runtime.ironManIdx = t.ironMan;
-        runtime.ironMan = im;
-        runtime.ironManMounted = true;
-        look.yaw = im.yaw;
-        pos.set(im.x, im.y, im.z);
-        height.current = im.y;
-        set({
-          inIronMan: true,
-          ironManInvisible: im.invisible,
-          ironManMach40: im.mach40,
-          ironManPoison: im.poisonAura,
-          ironManShield: im.unlimitedShield,
-          dynamiteSelected: false,
-        });
       } else if (t.tank !== undefined && runtime.tanks[t.tank]) {
         const tk = runtime.tanks[t.tank]!;
         if (tk.driverBotId !== null) {
@@ -1691,7 +1695,7 @@ export function Player() {
     if (store.vehiclesEnabled) {
       let bestImDist = 5;
       for (const im of runtime.ironMen) {
-        if (im.mounted || im.pilotBotId !== null || Math.abs(im.y - height.current) >= 5) continue;
+        if (im.locked || im.mounted || im.pilotBotId !== null || Math.abs(im.y - height.current) >= 5) continue;
         const d = Math.hypot(im.x - pos.x, im.z - pos.z);
         if (d < bestImDist) { bestImDist = d; nearIronMan = im.id; }
       }

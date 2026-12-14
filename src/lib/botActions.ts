@@ -27,7 +27,7 @@ export const BOT_CAR_BOARD_RANGE = 38;
 export const BOT_AIRCRAFT_BOARD_RANGE = 85;
 export const BOT_HYDROFOIL_BOARD_RANGE = 65;
 export const BOT_TANK_BOARD_RANGE = 42;
-export const BOT_IRONMAN_BOARD_RANGE = 50;
+export const BOT_IRONMAN_BOARD_RANGE = 130;
 export const BOT_SUB_BOARD_RANGE = 58;
 export const BOT_SHIP_BOARD_RANGE = 68;
 

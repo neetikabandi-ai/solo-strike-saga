@@ -54,6 +54,7 @@ export type IronManSuit = {
   id: number;
   name: string;
   soloOnly: boolean;
+  locked: boolean;
   pilotBotId: number | null;
   x: number;
   y: number;
@@ -302,8 +303,9 @@ export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
   const spots = mapId === "naval" ? NAVAL_IRONMAN_SPOTS : CITY_IRONMAN_SPOTS;
   return spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
     id,
-    name: id === 0 ? "Iron Man 1 (Solo)" : `Iron Man ${id + 1}`,
+    name: id === 0 ? "Iron Man 1 (Solo)" : id === 3 ? "Iron Man 4 (Locked Bot)" : `Iron Man ${id + 1}`,
     soloOnly: id === 0,
+    locked: id === 3,
     pilotBotId: null,
     x,
     y,
@@ -327,6 +329,7 @@ export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
 export function assignStartingIronManBots(suits: IronManSuit[], firstBotId: number, count = 2) {
   return suits
     .filter((s) => !s.soloOnly && s.pilotBotId === null)
+    .sort((a, b) => Number(b.locked) - Number(a.locked))
     .slice(0, Math.max(0, count))
     .map((suit, idx) => {
       const botId = firstBotId + idx;
