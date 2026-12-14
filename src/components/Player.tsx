@@ -451,6 +451,31 @@ export function Player() {
         height.current = v.y + v.deckY;
         pos.set(v.x, height.current, v.z);
         look.yaw = v.yaw;
+      } else if (t.boss) {
+        runtime.ridingTrain = -1;
+        let bestBoss: (typeof runtime.bots)[number] | null = null;
+        let bestDist = Infinity;
+        for (const b of runtime.bots) {
+          if (!b.alive || !b.isBoss) continue;
+          const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            bestBoss = b;
+          }
+        }
+        if (bestBoss) {
+          const aimX = clampMap(bestBoss.pos.x + 12);
+          const aimZ = clampMap(bestBoss.pos.z);
+          const baseY = Math.max(groundAt(aimX, aimZ, 400), 0);
+          const spot = findFree(aimX, aimZ, 0.8, baseY);
+          const gy = Math.max(groundAt(spot.x, spot.z, 400), 0);
+          pos.set(spot.x, gy, spot.z);
+          height.current = gy;
+          look.yaw = Math.atan2(-(bestBoss.pos.x - pos.x), -(bestBoss.pos.z - pos.z));
+          store.pushFeed(`Teleported near ${bestBoss.name}`);
+        } else {
+          store.pushFeed("No bosses remaining!");
+        }
       } else if (t.train) {
         const lead = trainCars[0]!;
         runtime.ridingTrain = -1;

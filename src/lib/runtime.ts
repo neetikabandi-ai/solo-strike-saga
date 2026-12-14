@@ -67,7 +67,7 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; boss?: boolean },
   sub: -1,
   vessel: -1,
   mooredShip: -1,

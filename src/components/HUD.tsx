@@ -233,6 +233,22 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, ironMan };
     onClose();
   };
+  const goBoss = () => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, boss: true };
+    onClose();
+  };
+
+  const aliveBosses = runtime.bots.filter((b) => b.alive && b.isBoss);
+  let nearestBoss: (typeof aliveBosses)[number] | null = null;
+  let nearestBossDist = Infinity;
+  for (const b of aliveBosses) {
+    const d = Math.hypot(b.pos.x - runtime.player.x, b.pos.z - runtime.player.z);
+    if (d < nearestBossDist) {
+      nearestBossDist = d;
+      nearestBoss = b;
+    }
+  }
 
   const Btn = ({ d, train = false }: { d: { name: string; x: number; z: number }; train?: boolean }) => (
     <button
@@ -266,6 +282,31 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
             </label>
             <button onClick={onClose} className="rounded border border-border px-3 py-1 text-sm">Close (M)</button>
           </div>
+        </div>
+
+        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt · {aliveBosses.length} / 4 Alive</h3>
+        <div className="mb-5 grid grid-cols-1 gap-2">
+          <button
+            disabled={!nearestBoss}
+            onClick={goBoss}
+            className={`rounded border-2 px-3 py-2 text-left text-sm transition-colors ${
+              nearestBoss
+                ? "border-amber-400 bg-amber-950/60 hover:bg-amber-600 hover:text-black"
+                : "border-border bg-muted opacity-40 cursor-not-allowed"
+            }`}
+          >
+            <div className="flex items-center justify-between font-bold text-amber-300">
+              <span>👑 TP to Nearest Boss{nearestBoss ? ` · ${nearestBoss.name}` : ""}</span>
+              <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
+                {nearestBoss ? `${Math.round(nearestBossDist)}m` : "ALL SLAIN"}
+              </span>
+            </div>
+            <div className="text-[10px] opacity-80">
+              {nearestBoss
+                ? `(${Math.round(nearestBoss.pos.x)}, ${Math.round(nearestBoss.pos.z)}) · Drops Mythic Upgrade & Supplies`
+                : "All 4 bosses have been eliminated"}
+            </div>
+          </button>
         </div>
 
         {vehiclesEnabled && runtime.ironMen.length > 0 && (
