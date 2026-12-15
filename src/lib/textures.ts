@@ -47,6 +47,115 @@ export function makeGroundTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Classic Level-0 Backrooms damp yellow patterned wallpaper with wooden baseboard. */
+export function makeBackroomsWallTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+
+  ctx.fillStyle = "#ddd08e";
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle vertical striped diamond-chevron wallpaper pattern
+  ctx.strokeStyle = "#c5b56c";
+  ctx.lineWidth = 2;
+  ctx.globalAlpha = 0.55;
+  for (let x = 16; x < size; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, size);
+    ctx.stroke();
+    for (let y = 16; y < size; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 9);
+      ctx.lineTo(x + 7, y);
+      ctx.lineTo(x, y + 9);
+      ctx.lineTo(x - 7, y);
+      ctx.closePath();
+      ctx.stroke();
+    }
+  }
+
+  // Subtle damp/aged spots + lower baseboard grime
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = i % 3 === 0 ? "#b8a75e" : "#ebe0a6";
+    ctx.globalAlpha = 0.08 + Math.random() * 0.12;
+    ctx.fillRect(Math.random() * size, Math.random() * size, 2 + Math.random() * 6, 2 + Math.random() * 6);
+  }
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = "#8a7a3e";
+  ctx.fillRect(0, size - 30, size, 16);
+
+  // Brown baseboard strip
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#5c472c";
+  ctx.fillRect(0, size - 14, size, 14);
+  ctx.fillStyle = "#725938";
+  ctx.fillRect(0, size - 16, size, 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Iconic Backrooms moist office carpet tile texture. */
+export function makeBackroomsCarpetTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+
+  ctx.fillStyle = "#c9ba76";
+  ctx.fillRect(0, 0, size, size);
+
+  const fibers = ["#bfb06b", "#d4c686", "#b1a25f", "#dfd397", "#9f9050"];
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = fibers[(Math.random() * fibers.length) | 0]!;
+    ctx.globalAlpha = 0.16 + Math.random() * 0.28;
+    const r = 1.5 + Math.random() * 9;
+    ctx.beginPath();
+    ctx.ellipse(
+      Math.random() * size,
+      Math.random() * size,
+      r,
+      r * (0.5 + Math.random()),
+      Math.random() * Math.PI,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // Commercial carpet tile grid seams
+  ctx.globalAlpha = 0.28;
+  ctx.strokeStyle = "#8d7e42";
+  ctx.lineWidth = 2;
+  const step = size / 4;
+  for (let i = 0; i <= 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * step, 0);
+    ctx.lineTo(i * step, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i * step);
+    ctx.lineTo(size, i * step);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(90, 90);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** Concrete wall texture with panel seams and grime. */
 export function makeConcreteTexture(): THREE.CanvasTexture {
   const size = 256;

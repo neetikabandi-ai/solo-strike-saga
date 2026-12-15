@@ -175,13 +175,21 @@ export function initRun() {
           [470, -365], [-340, 0], [180, -300], [-690, 200], [680, 120],
           [-260, -180], [280, -140], [100, 390],
         ]
-      : [
-          [0, 18], [0, -18], [-32, 0], [32, 0], [-470, 25], [-470, -25],
-          [600, -480], [545, -430], [645, -430], [600, 510], [-300, -300],
-          [260, -200], [-220, 320], [220, 260], [-600, -560], [-600, 560],
-          [0, -600], [0, 620], [144, 144], [-144, 144], [144, -144], [-144, -144],
-          [384, -96], [-384, 96], [288, 384], [-288, -384], [490, -500], [-432, 60],
-        ];
+      : currentMap === "backrooms"
+        ? [
+            [0, 20], [0, -20], [-24, 0], [24, 0], [144, 144], [-144, 144],
+            [144, -144], [-144, -144], [336, 144], [-336, 144], [336, -144], [-336, -144],
+            [528, -336], [590, -456], [-456, 0], [0, -456], [0, 420], [456, 0],
+            [-480, -480], [480, 480], [-480, 480], [-240, -240], [240, -240], [-240, 240],
+            [336, 528], [-336, -528], [528, 144], [-528, -144],
+          ]
+        : [
+            [0, 18], [0, -18], [-32, 0], [32, 0], [-470, 25], [-470, -25],
+            [600, -480], [545, -430], [645, -430], [600, 510], [-300, -300],
+            [260, -200], [-220, 320], [220, 260], [-600, -560], [-600, 560],
+            [0, -600], [0, 620], [144, 144], [-144, 144], [144, -144], [-144, -144],
+            [384, -96], [-384, 96], [288, 384], [-288, -384], [490, -500], [-432, 60],
+          ];
   runtime.dynamites = dynSeeds.map(([dx, dz], id) => {
     const base = currentMap === "naval" ? groundAt(dx, dz, 25) : 0;
     const spot = findFree(dx, dz, 0.8, base);
@@ -191,7 +199,7 @@ export function initRun() {
   runtime.dynamiteBlasts = [];
   runtime.dynamiteVersion++;
   runtime.missileCd = 0;
-  runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit() : [];
+  runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit(currentMap) : [];
   runtime.tanks = vehiclesEnabled ? makeTanks(currentMap) : [];
   for (const tk of runtime.tanks) {
     const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : 0;
@@ -202,7 +210,7 @@ export function initRun() {
   }
   resetNavalFleet(currentMap, vehiclesEnabled);
   for (const hf of navalFleet.hydrofoils) {
-    if (currentMap === "city") {
+    if (currentMap !== "naval") {
       const spot = findFree(hf.homeX, hf.homeZ, 3, 0);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;

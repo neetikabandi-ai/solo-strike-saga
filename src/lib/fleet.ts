@@ -1,3 +1,4 @@
+import { BACKROOMS_TRANSIT_LANES } from "./backrooms";
 import { CELL_W, mulberry32, TOWER_TOPS } from "./world";
 import type { MapId } from "./naval";
 
@@ -155,11 +156,23 @@ const NAVAL_JET_SPOTS = [
   [-95, 16],
 ] as const;
 
+const BACKROOMS_JET_SPOTS = [
+  [575, -456],
+  [605, -456],
+  [635, -456],
+  [665, -456],
+  [690, -456],
+  [580, -440],
+  [620, -440],
+  [645, -606],
+] as const;
+
 export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
   const list: Aircraft[] = [];
-  const jets = mapId === "naval" ? NAVAL_JET_SPOTS : JET_SPOTS;
-  const jetY = mapId === "naval" ? 16.8 : 0.4;
-  const jetYaw = mapId === "naval" ? -Math.PI / 2 : Math.PI / 2;
+  const jets =
+    mapId === "naval" ? NAVAL_JET_SPOTS : mapId === "backrooms" ? BACKROOMS_JET_SPOTS : JET_SPOTS;
+  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? 0.56 : 0.4;
+  const jetYaw = mapId === "city" ? Math.PI / 2 : -Math.PI / 2;
   jets.forEach(([x, z], i) => {
     const home = { x, y: jetY, z, yaw: jetYaw };
     list.push({ id: i, kind: "jet", pilotBotId: null, hp: 500, maxHp: 500, destroyed: false, nukeCd: 4 + (i % 4), gunCd: 0, ...home, pitch: 0, speed: 0, home });
@@ -206,8 +219,15 @@ const NAVAL_TANK_SPOTS: [number, number, number][] = [
   [585, 150, -Math.PI / 2],
 ];
 
+const BACKROOMS_TANK_SPOTS: [number, number, number][] = [
+  [0, -144, 0],
+  [565, -470, Math.PI / 2],
+  [-336, 144, -Math.PI / 2],
+];
+
 export function makeTanks(mapId: MapId = "city"): Tank[] {
-  const spots = mapId === "naval" ? NAVAL_TANK_SPOTS : CITY_TANK_SPOTS;
+  const spots =
+    mapId === "naval" ? NAVAL_TANK_SPOTS : mapId === "backrooms" ? BACKROOMS_TANK_SPOTS : CITY_TANK_SPOTS;
   return spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
     id,
     name: `Tank ${id + 1}`,
@@ -236,21 +256,43 @@ export function assignStartingTanks(tanks: Tank[], firstBotId: number, botCount 
 const BUS_COLORS = ["#d9a227", "#c4472f", "#2f6fb0", "#3d8b55"];
 const half = CELL_W / 2;
 
-/** Street lines sit at 24 + 48k, so loop edges are chosen to land on them. */
-export function makeTransit(): Transit[] {
+/** Street lines sit at 24 + 48k in Neon City, or along clear corridor avenues in Backrooms. */
+export function makeTransit(mapId: MapId = "city"): Transit[] {
   const rnd = mulberry32(4242);
   const list: Transit[] = [];
+  const lanes = BACKROOMS_TRANSIT_LANES;
   for (let i = 0; i < BUS_COUNT + TAXI_COUNT; i++) {
     const bus = i < BUS_COUNT;
-    const cx = Math.round((rnd() - 0.5) * 22) * CELL_W;
-    const cz = Math.round((rnd() - 0.5) * 22) * CELL_W;
-    const hx = (1 + Math.floor(rnd() * 5)) * CELL_W + half;
-    const hz = (1 + Math.floor(rnd() * 5)) * CELL_W + half;
+    let cx: number;
+    let cz: number;
+    let hx: number;
+    let hz: number;
+    if (mapId === "backrooms") {
+      const ix0 = Math.floor(rnd() * (lanes.length - 1));
+      const ix1 = ix0 + 1 + Math.floor(rnd() * (lanes.length - 1 - ix0));
+      const iz0 = Math.floor(rnd() * (lanes.length - 1));
+      const iz1 = iz0 + 1 + Math.floor(rnd() * (lanes.length - 1 - iz0));
+      const x0 = lanes[ix0]!;
+      const x1 = lanes[ix1]!;
+      const z0 = lanes[iz0]!;
+      const z1 = lanes[iz1]!;
+      cx = (x0 + x1) / 2;
+      cz = (z0 + z1) / 2;
+      hx = (x1 - x0) / 2;
+      hz = (z1 - z0) / 2;
+    } else {
+      const rcX = Math.round((rnd() - 0.5) * 22) * CELL_W;
+      const rcZ = Math.round((rnd() - 0.5) * 22) * CELL_W;
+      hx = (1 + Math.floor(rnd() * 5)) * CELL_W + half;
+      hz = (1 + Math.floor(rnd() * 5)) * CELL_W + half;
+      cx = Math.max(-700 + hx, Math.min(700 - hx, rcX));
+      cz = Math.max(-700 + hz, Math.min(700 - hz, rcZ));
+    }
     list.push({
       id: i,
       kind: bus ? "bus" : "taxi",
-      cx: Math.max(-700 + hx, Math.min(700 - hx, cx)),
-      cz: Math.max(-700 + hz, Math.min(700 - hz, cz)),
+      cx,
+      cz,
       hx,
       hz,
       speed: bus ? 11 + rnd() * 3 : 17 + rnd() * 5,
@@ -299,8 +341,16 @@ const NAVAL_IRONMAN_SPOTS: [number, number, number][] = [
   [560, 3, 130],
 ];
 
+const BACKROOMS_IRONMAN_SPOTS: [number, number, number][] = [
+  [0, 0, 22],
+  [570, 0, -490],
+  [-430, 0, 0],
+  [0, 0, 420],
+];
+
 export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
-  const spots = mapId === "naval" ? NAVAL_IRONMAN_SPOTS : CITY_IRONMAN_SPOTS;
+  const spots =
+    mapId === "naval" ? NAVAL_IRONMAN_SPOTS : mapId === "backrooms" ? BACKROOMS_IRONMAN_SPOTS : CITY_IRONMAN_SPOTS;
   return spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
     id,
     name: id === 0 ? "Iron Man 1 (Solo)" : id === 3 ? "Iron Man 4 (Locked Bot)" : `Iron Man ${id + 1}`,

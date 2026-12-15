@@ -1,4 +1,5 @@
-import * as THREE from "three";
+﻿import * as THREE from "three";
+import { BACKROOMS_WORLD } from "./backrooms";
 import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
@@ -68,7 +69,7 @@ export type ChestSpot = { x: number; z: number; y: number; rot: number };
 type Group = { minX: number; maxX: number; minZ: number; maxZ: number; top: number; items: Box[] };
 
 const inRect = (x: number, z: number, x0: number, x1: number, z0: number, z1: number) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
-/** Areas reserved for landmarks — no generic blocks there. */
+/** Areas reserved for landmarks â€” no generic blocks there. */
 function landmark(x: number, z: number) {
   return (
     inRect(x, z, -72, 72, -72, 72) || // laser tag
@@ -235,7 +236,7 @@ function build() {
     chests.push({ x, z, y: H, rot: 0 });
   };
 
-  /** Floating stacked rooms linked by stair flights — the Infinity Castle maze. */
+  /** Floating stacked rooms linked by stair flights â€” the Infinity Castle maze. */
   const labyrinth = (x: number, z: number, levels: number, nc: string) => {
     let px = x, pz = z;
     const S = 9;
@@ -578,7 +579,7 @@ export let currentMap: MapId = "city";
 let activeGroups: Group[] = GROUPS;
 const GCELL = 48;
 const GGRID = new Map<number, number[]>();
-let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length));
+let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length, BACKROOMS_WORLD.groups.length));
 let stampId = 0;
 function rebuildGrid() {
   GRID.clear();
@@ -593,7 +594,7 @@ function rebuildGrid() {
         arr.push(b);
       }
   }
-  activeGroups = currentMap === "naval" ? NAVAL_GROUPS : GROUPS;
+  activeGroups = currentMap === "naval" ? NAVAL_GROUPS : currentMap === "backrooms" ? BACKROOMS_WORLD.groups : GROUPS;
   if (STAMP.length < activeGroups.length) STAMP = new Uint32Array(activeGroups.length);
   GGRID.clear();
   activeGroups.forEach((g, idx) => {
@@ -686,7 +687,7 @@ export function resolveLanding(x: number, z: number, y: number, r = 0.7): { x: n
   return { ...fallback, y: groundAt(fallback.x, fallback.z, y + STEP) };
 }
 
-/** Nearest free spot to (x, z) — used when landing from the sky. */
+/** Nearest free spot to (x, z) â€” used when landing from the sky. */
 export function findFree(x: number, z: number, r = 0.8, y = 0): { x: number; z: number } {
   if (!collides(x, z, r, y)) return { x, z };
   for (let rad = 2; rad < 80; rad += 2) {
@@ -716,7 +717,7 @@ export function moveWithCollision(pos: THREE.Vector3, dx: number, dz: number, ra
   pos.z = clampMap(pos.z);
 }
 
-/** Ray vs axis-aligned boxes — used for bullets and line of sight. */
+/** Ray vs axis-aligned boxes â€” used for bullets and line of sight. */
 function rayBox(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number) {
   let t0 = 0;
   let t1 = maxDist;
@@ -741,7 +742,7 @@ function rayBox(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, minX
 
 
 
-/** Ray vs boxes (grid + per-building broadphase) — bullets and line of sight. */
+/** Ray vs boxes (grid + per-building broadphase) â€” bullets and line of sight. */
 export function rayBlocked(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): boolean {
   stampId++;
   const step = 8;
@@ -827,12 +828,17 @@ const NAVAL_DATA = {
   chests: ARCHIPELAGO_WORLD.chests, pads: ARCHIPELAGO_WORLD.pads, vehicles: ARCHIPELAGO_WORLD.vehicleSpots,
   tops: ARCHIPELAGO_WORLD.tops, pois: ARCHIPELAGO_WORLD.pois, neon: ARCHIPELAGO_WORLD.neon, lamps: ARCHIPELAGO_WORLD.lamps,
 };
+const BACKROOMS_DATA = {
+  obstacles: BACKROOMS_WORLD.boxes,
+  chests: BACKROOMS_WORLD.chests, pads: BACKROOMS_WORLD.pads, vehicles: BACKROOMS_WORLD.vehicleSpots,
+  tops: BACKROOMS_WORLD.tops, pois: BACKROOMS_WORLD.pois, neon: BACKROOMS_WORLD.neon, lamps: BACKROOMS_WORLD.lamps,
+};
 const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
 /** Swap every shared world table in place so all importers see the chosen map. */
 export function setWorldMap(id: MapId) {
   if (id === currentMap) return;
   currentMap = id;
-  const d = id === "naval" ? NAVAL_DATA : CITY_DATA;
+  const d = id === "naval" ? NAVAL_DATA : id === "backrooms" ? BACKROOMS_DATA : CITY_DATA;
   swap(OBSTACLES, d.obstacles); swap(CHEST_SPOTS, d.chests); swap(PADS, d.pads); swap(VEHICLE_SPOTS, d.vehicles);
   swap(TOWER_TOPS, d.tops); swap(POIS, d.pois); swap(NEON, d.neon); swap(LAMPS, d.lamps);
   rebuildGrid();

@@ -23,11 +23,18 @@ export function GameCanvas() {
   const mapId = useGameStore((s) => s.mapId);
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const naval = mapId === "naval";
+  const backrooms = mapId === "backrooms";
+  const city = mapId === "city";
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!wrap.current) return;
     return installInput(wrap.current);
   }, []);
+
+  const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : "#070a14";
+  const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : "#1a0f2e";
+  const fogNear = naval ? 200 : backrooms ? 45 : 40;
+  const fogFar = naval ? 1050 : backrooms ? 540 : 260;
 
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0">
@@ -36,14 +43,23 @@ export function GameCanvas() {
         dpr={naval ? [1, 1.25] : [1, 1.5]}
         camera={{ position: [0, 10, 14], fov: 70, far: naval ? 1600 : 2500, near: 0.05 }}
       >
-        <color attach="background" args={[naval ? "#8ecae6" : "#070a14"]} />
-        <fog attach="fog" args={[naval ? "#b8dce8" : "#1a0f2e", naval ? 200 : 40, naval ? 1050 : 260]} />
-        <hemisphereLight args={[naval ? "#e0f2fe" : "#6d5bd0", naval ? "#38bdf8" : "#0b1024", naval ? 1.35 : 0.9]} />
-        <ambientLight intensity={naval ? 0.55 : 0.35} color={naval ? "#e0f2fe" : "#8fa3ff"} />
+        <color attach="background" args={[bgColor]} />
+        <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
+        <hemisphereLight
+          args={[
+            naval ? "#e0f2fe" : backrooms ? "#fff8d6" : "#6d5bd0",
+            naval ? "#38bdf8" : backrooms ? "#7a6b3b" : "#0b1024",
+            naval ? 1.35 : backrooms ? 1.18 : 0.9,
+          ]}
+        />
+        <ambientLight
+          intensity={naval ? 0.55 : backrooms ? 0.52 : 0.35}
+          color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : "#8fa3ff"}
+        />
         <directionalLight
-          position={naval ? [160, 220, 120] : [60, 90, 40]}
-          intensity={naval ? 1.45 : 0.8}
-          color={naval ? "#fff7ed" : "#9fb4ff"}
+          position={naval ? [160, 220, 120] : backrooms ? [95, 180, 75] : [60, 90, 40]}
+          intensity={naval ? 1.45 : backrooms ? 1.25 : 0.8}
+          color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : "#9fb4ff"}
           castShadow
           shadow-mapSize-width={naval ? 1024 : 2048}
           shadow-mapSize-height={naval ? 1024 : 2048}
@@ -55,15 +71,16 @@ export function GameCanvas() {
         />
         <Environment>
           {naval && <color attach="background" args={["#bae6fd"]} />}
+          {backrooms && <color attach="background" args={["#e8dfaa"]} />}
           <Lightformer
             intensity={1}
-            color={naval ? "#ffffff" : "#f0abfc"}
+            color={naval ? "#ffffff" : backrooms ? "#fef9c3" : "#f0abfc"}
             position={[0, 5, 0]}
             scale={[10, 10, 1]}
           />
           <Lightformer
             intensity={0.8}
-            color={naval ? "#bae6fd" : "#22d3ee"}
+            color={naval ? "#bae6fd" : backrooms ? "#fde68a" : "#22d3ee"}
             position={[-5, 1, -1]}
             rotation-y={Math.PI / 2}
             scale={[20, 1, 1]}
@@ -82,8 +99,8 @@ export function GameCanvas() {
           <Dynamites key={`dyn-${mapId}`} />
           {vehiclesEnabled && <IronManSuitMesh key={`im-${mapId}`} />}
           <GliderAvatar />
-          {!naval && vehiclesEnabled && <MaglevTrain />}
-          {!naval && <AirportAircraft />}
+          {city && vehiclesEnabled && <MaglevTrain />}
+          {city && <AirportAircraft />}
           {vehiclesEnabled && <Aircraft key={`air-${mapId}`} />}
           {!naval && vehiclesEnabled && <TransitFleet />}
           {naval && <NavalScene key={`naval-${vehiclesEnabled}`} />}

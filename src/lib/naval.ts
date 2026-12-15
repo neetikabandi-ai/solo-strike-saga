@@ -1,4 +1,4 @@
-export type MapId = "city" | "naval";
+export type MapId = "city" | "naval" | "backrooms";
 
 export type NavalMat = "sand" | "grass" | "wood" | "metal" | "concrete" | "rock";
 
@@ -770,6 +770,12 @@ const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [
   [-432, 60, -Math.PI / 2],
 ];
 
+const BACKROOMS_HYDROFOIL_SPOTS: [number, number, number][] = [
+  [0, 144, -Math.PI / 2],
+  [-336, -144, Math.PI / 2],
+  [528, -336, 0],
+];
+
 export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) {
   navalFleet.missiles.splice(0, navalFleet.missiles.length);
   if (!vehiclesEnabled) {
@@ -778,7 +784,12 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
     navalFleet.submarines.splice(0, navalFleet.submarines.length);
     return;
   }
-  const spots = mapId === "city" ? CITY_HYDROFOIL_SPOTS : HYDROFOIL_SPOTS;
+  const spots =
+    mapId === "city"
+      ? CITY_HYDROFOIL_SPOTS
+      : mapId === "backrooms"
+        ? BACKROOMS_HYDROFOIL_SPOTS
+        : HYDROFOIL_SPOTS;
   navalFleet.hydrofoils.splice(
     0,
     navalFleet.hydrofoils.length,
@@ -802,7 +813,7 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
       airborne: false,
     })),
   );
-  if (mapId === "city") {
+  if (mapId !== "naval") {
     navalFleet.vessels.splice(0, navalFleet.vessels.length);
     navalFleet.submarines.splice(0, navalFleet.submarines.length);
     return;

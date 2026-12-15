@@ -1,9 +1,12 @@
-import { useFrame, useLoader } from "@react-three/fiber";
+﻿import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { runtime } from "../lib/runtime";
+import type { MapId } from "../lib/naval";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES, type Box } from "../lib/world";
 import {
+  makeBackroomsCarpetTexture,
+  makeBackroomsWallTexture,
   makeConcreteTexture,
   makeGroundTexture,
   makeWaterColorTexture,
@@ -112,7 +115,8 @@ export function Ground() {
     t.repeat.set(160, 160);
     return t;
   }, []);
-  useEffect(() => () => tex.dispose(), [tex]);
+  const carpetTex = useMemo(() => makeBackroomsCarpetTexture(), []);
+  useEffect(() => () => { tex.dispose(); carpetTex.dispose(); }, [tex, carpetTex]);
 
   if (mapId === "naval") {
     return (
@@ -121,6 +125,21 @@ export function Ground() {
           <FastTexturedOcean />
         </Suspense>
       </AssetBoundary>
+    );
+  }
+
+  if (mapId === "backrooms") {
+    return (
+      <group>
+        <mesh rotation-x={-Math.PI / 2} receiveShadow>
+          <planeGeometry args={[MAP_SIZE + 40, MAP_SIZE + 40]} />
+          <meshStandardMaterial map={carpetTex} color="#f5e9b5" roughness={0.95} metalness={0.02} />
+        </mesh>
+        <mesh rotation-x={-Math.PI / 2} position-y={-0.6}>
+          <planeGeometry args={[6000, 6000]} />
+          <meshStandardMaterial color="#1f1c12" roughness={0.9} metalness={0.05} />
+        </mesh>
+      </group>
     );
   }
 
@@ -314,14 +333,18 @@ function NavalTexturedStructures() {
   );
 }
 
-function ProceduralStructures({ mapId }: { mapId: "city" | "naval" }) {
+function ProceduralStructures({ mapId }: { mapId: MapId }) {
   const concrete = useMemo(() => makeConcreteTexture(), []);
   const windows = useMemo(() => makeWindowTexture(), []);
-  useEffect(() => () => { concrete.dispose(); windows.dispose(); }, [concrete, windows]);
-  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower"), [mapId]);
+  const backroomsWall = useMemo(() => makeBackroomsWallTexture(), []);
+  useEffect(() => () => { concrete.dispose(); windows.dispose(); backroomsWall.dispose(); }, [concrete, windows, backroomsWall]);
+  const backrooms = mapId === "backrooms";
+  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower" && (!backrooms || (b.kind !== "floor" && b.kind !== "step"))), [mapId, backrooms]);
+  const decks = useMemo(() => (backrooms ? OBSTACLES.filter((b) => b.visual !== false && (b.kind === "floor" || b.kind === "step")) : []), [mapId, backrooms]);
   const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
   const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
   const solidRef = useRef<THREE.InstancedMesh>(null);
+  const deckRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
   const neonRef = useRef<THREE.InstancedMesh>(null);
@@ -330,7 +353,8 @@ function ProceduralStructures({ mapId }: { mapId: "city" | "naval" }) {
 
   useLayoutEffect(() => {
     populateBoxInstances(solidRef, solids);
-    populateBoxInstances(towerRef, towers, true);
+    if (backrooms) populateBoxInstances(deckRef, decks);
+    populateBoxInstances(towerRef, towers, !backrooms);
     rocks.forEach((b, i) => {
       if (mapId === "naval") {
         M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
@@ -359,24 +383,34 @@ function ProceduralStructures({ mapId }: { mapId: "city" | "naval" }) {
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [solids, towers, rocks, mapId]);
+  }, [solids, decks, towers, rocks, mapId, backrooms]);
 
   return (
     <group>
-      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} receiveShadow={mapId === "city"}>
+      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} castShadow={backrooms} receiveShadow={mapId === "city" || backrooms}>
         <boxGeometry />
-        <meshStandardMaterial map={concrete} roughness={0.8} />
+        <meshStandardMaterial map={backrooms ? backroomsWall : concrete} roughness={backrooms ? 0.88 : 0.8} />
       </instancedMesh>
-      <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
+      {backrooms && decks.length > 0 && (
+        <instancedMesh ref={deckRef} args={[undefined, undefined, decks.length]} receiveShadow>
+          <boxGeometry />
+          <meshStandardMaterial map={concrete} roughness={0.85} />
+        </instancedMesh>
+      )}
+      <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city" || backrooms} receiveShadow={mapId === "city" || backrooms}>
         <boxGeometry />
-        <meshStandardMaterial
-          map={windows}
-          emissiveMap={windows}
-          emissive={mapId === "naval" ? "#b7d5e8" : "#ffd9a0"}
-          emissiveIntensity={mapId === "naval" ? 0.2 : 0.9}
-          roughness={0.4}
-          metalness={0.4}
-        />
+        {backrooms ? (
+          <meshStandardMaterial map={backroomsWall} roughness={0.86} />
+        ) : (
+          <meshStandardMaterial
+            map={windows}
+            emissiveMap={windows}
+            emissive={mapId === "naval" ? "#b7d5e8" : "#ffd9a0"}
+            emissiveIntensity={mapId === "naval" ? 0.2 : 0.9}
+            roughness={0.4}
+            metalness={0.4}
+          />
+        )}
       </instancedMesh>
       {NEON.length > 0 && (
         <instancedMesh ref={neonRef} args={[undefined, undefined, NEON.length]}>
@@ -417,7 +451,7 @@ export function Structures() {
       </AssetBoundary>
     );
   }
-  return <ProceduralStructures mapId="city" />;
+  return <ProceduralStructures mapId={mapId} />;
 }
 
 function Trees() {

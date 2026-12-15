@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
+import { BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
@@ -10,8 +11,8 @@ import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
 export function selectMap(id: MapId) {
   sound.unlock();
   sound.uiClick();
-  useGameStore.getState().setMap(id);
   setWorldMap(id);
+  useGameStore.getState().setMap(id);
   initRun();
 }
 
@@ -66,6 +67,37 @@ function Minimap() {
     return canvas;
   }, []);
 
+  const backroomsMapCanvas = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const S = 160;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const cctx = canvas.getContext("2d");
+    if (!cctx) return null;
+    const half = MAP_HALF;
+    const toPx = (v: number) => ((v + half) / (half * 2)) * S;
+    const sc = S / (half * 2);
+    cctx.fillStyle = "#cbbd78";
+    cctx.fillRect(0, 0, S, S);
+    for (const b of BACKROOMS_WORLD.boxes) {
+      if (b.kind === "floor") {
+        cctx.fillStyle = b.color === "#38bdf8" ? "#38bdf8" : "#a39454";
+      } else if (b.kind === "step") {
+        continue;
+      } else {
+        cctx.fillStyle = b.color === "#6e1f1f" ? "#7f1d1d" : b.kind === "tower" ? "#713f12" : "#78692f";
+      }
+      cctx.fillRect(
+        toPx(b.x - b.w / 2),
+        toPx(b.z - b.d / 2),
+        Math.max(1, b.w * sc),
+        Math.max(1, b.d * sc),
+      );
+    }
+    return canvas;
+  }, []);
+
   useEffect(() => {
     let id = 0;
     const draw = () => {
@@ -75,11 +107,15 @@ function Minimap() {
         const S = c.width;
         const st = useGameStore.getState();
         const naval = st.mapId === "naval";
+        const backrooms = st.mapId === "backrooms";
         const half = naval ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
         const m = (v: number) => ((v + half) / (half * 2)) * S;
         const sc = S / (half * 2);
-        ctx.fillStyle = naval ? "#38bdf8" : "#141827";
+        ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : "#141827";
         ctx.fillRect(0, 0, S, S);
+        if (backrooms && backroomsMapCanvas) {
+          ctx.drawImage(backroomsMapCanvas, 0, 0);
+        }
         if (naval) {
           if (terrainMapCanvas) ctx.drawImage(terrainMapCanvas, 0, 0);
           if (st.vehiclesEnabled) {
@@ -179,7 +215,7 @@ function Minimap() {
     };
     draw();
     return () => cancelAnimationFrame(id);
-  }, [terrainMapCanvas]);
+  }, [terrainMapCanvas, backroomsMapCanvas]);
   return <canvas ref={ref} width={160} height={160} className="rounded border-2 border-foreground/40" />;
 }
 
@@ -195,7 +231,10 @@ const STRUCTURES = [
 ];
 
 function TeleportMenu({ onClose }: { onClose: () => void }) {
-  const naval = useGameStore((s) => s.mapId === "naval");
+  const mapId = useGameStore((s) => s.mapId);
+  const naval = mapId === "naval";
+  const backrooms = mapId === "backrooms";
+  const city = mapId === "city";
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const volume = useGameStore((s) => s.volume);
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
@@ -267,7 +306,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-background/70">
       <div className="max-h-[90vh] w-[min(720px,94vw)] overflow-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-black tracking-widest">TELEPORT · {naval ? "ARCHIPELAGO" : "NEON CITY"}</h2>
+          <h2 className="text-2xl font-black tracking-widest">TELEPORT · {naval ? "ARCHIPELAGO" : backrooms ? "THE BACKROOMS" : "NEON CITY"}</h2>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-xs font-bold">
               <span>🔊 {Math.round(volume * 100)}%</span>
@@ -431,7 +470,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground text-cyan-400">Live Transports</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <Btn d={{ name: "Train Roof", x: 0, z: 0 }} train={true} />
+              {city && <Btn d={{ name: "Train Roof", x: 0, z: 0 }} train={true} />}
               <button onClick={() => go(0, 0, false, "bus")} className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm font-bold">Nearest Bus</button>
               <button onClick={() => go(0, 0, false, "taxi")} className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm font-bold">Nearest Taxi</button>
             </div>
@@ -457,9 +496,9 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </>
         )}
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : "Districts"}</h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : backrooms ? "Maze Sectors" : "Districts"}</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{POIS.map((d) => <Btn key={d.name} d={d} />)}</div>
-        {!naval && (
+        {city && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Structures</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{STRUCTURES.map((d) => <Btn key={d.name} d={d} />)}</div>
@@ -506,41 +545,47 @@ export function HUD() {
   }, [s.streakAt]);
 
   useEffect(() => {
-    if (tp) document.exitPointerLock?.();
-    else if (s.phase === "playing" || s.phase === "dive") document.getElementById("game-wrap")?.requestPointerLock?.();
+    try {
+      if (tp) document.exitPointerLock?.();
+      else if (s.phase === "playing" || s.phase === "dive") {
+        void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
+      }
+    } catch {
+      // Ignore pointer-lock denial when document focus is absent
+    }
   }, [tp]);
 
   if (s.phase === "menu") {
     const naval = s.mapId === "naval";
+    const backrooms = s.mapId === "backrooms";
+    const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : "Neon City";
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
-        <div className="max-w-md rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
+        <div className="max-w-lg rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
           <p className="mt-2 text-muted-foreground">Solo vs {TOTAL_BOTS} bots. Stay in the zone. Be the last one standing.</p>
 
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => selectMap("city")}
-              className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
-                !naval
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-              }`}
-            >
-              Neon City
-            </button>
-            <button
-              type="button"
-              onClick={() => selectMap("naval")}
-              className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
-                naval
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-              }`}
-            >
-              Archipelago
-            </button>
+          <div className="mt-5 grid grid-cols-3 gap-2">
+            {(
+              [
+                ["city", "Neon City"],
+                ["naval", "Archipelago"],
+                ["backrooms", "The Backrooms"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectMap(id)}
+                className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
+                  s.mapId === id
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           <div className="mt-2.5 grid grid-cols-2 gap-2">
             <button
@@ -584,10 +629,12 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {!s.vehiclesEnabled
-              ? `${naval ? "Archipelago" : "Neon City"} · Pure infantry vs ${TOTAL_BOTS} bots (incl. 4 Gold Bosses!).`
+              ? `${mapLabel} · Pure infantry vs ${TOTAL_BOTS} bots (incl. 4 Gold Bosses!).`
               : naval
                 ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
-                : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
+                : backrooms
+                  ? "The Backrooms · Huge open-top maze with buses, taxis, cars, 3 tanks, hydrofoils, 4 Iron Man suits & Breach Airfield!"
+                  : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
@@ -596,11 +643,11 @@ export function HUD() {
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
             {s.vehiclesEnabled && (
               <>
-                <li>E enter/exit 4 Iron Man suits (1-9 powers), tanks, ships, hydrofoils, subs, or cars</li>
+                <li>E enter/exit 4 Iron Man suits (1-9 powers), buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
                 <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
               </>
             )}
-            <li>M teleport menu ({naval ? "Iron Man, tanks, hydrofoils, ships, subs & islands" : "Iron Man, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
+            <li>M teleport menu ({naval ? "Iron Man, tanks, hydrofoils, ships, subs & islands" : backrooms ? "Iron Man, buses, taxis, tanks, hydrofoils & maze sectors" : "Iron Man, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
           </ul>
           <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
             <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
@@ -621,7 +668,7 @@ export function HUD() {
               onClick={startMatch}
               className="rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
             >
-              DROP IN · {naval ? "ARCHIPELAGO" : "NEON CITY"}
+              DROP IN · {mapLabel.toUpperCase()}
             </button>
             <button
               type="button"
@@ -648,7 +695,7 @@ export function HUD() {
             {s.phase === "won" ? "WINNER WINNER CHICKEN DINNER!" : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
-            {s.mapId === "naval" ? "Archipelago" : "Neon City"} · {DIFFICULTY_TUNING[s.difficulty].label} Mode
+            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} · {DIFFICULTY_TUNING[s.difficulty].label} Mode
           </p>
           <div className="mt-5 grid grid-cols-2 gap-2.5 text-left text-sm">
             <div className="rounded bg-secondary/70 px-3 py-2">

@@ -1539,7 +1539,7 @@ export function Player() {
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
     }
     let floor = groundAt(pos.x, pos.z, height.current);
-    if (height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
+    if (currentMap === "city" && height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
     const onGround = height.current <= floor + 0.001;
     if (k.has("Space") && onGround && vy.current <= 0) {
       vy.current = 7.2;
@@ -1584,7 +1584,7 @@ export function Player() {
         }
       }
     }
-    const car = !naval ? carUnder(pos.x, pos.z) : -1;
+    const car = currentMap === "city" ? carUnder(pos.x, pos.z) : -1;
     if (car >= 0 && height.current >= TRAIN_ROOF - 1.5 && height.current <= TRAIN_ROOF + 1.1 && vy.current <= 0) {
       floor = Math.max(floor, TRAIN_ROOF);
       const pc = prevCars[car]!, nc = trainCars[car]!;
@@ -1713,7 +1713,7 @@ export function Player() {
     if (height.current < 2) for (const v of runtime.transit) if (Math.hypot(v.x - pos.x, v.z - pos.z) < (v.kind === "bus" ? 6 : 4)) nearRide = v.id;
 
     let nearTrainCar = -1;
-    if (!naval && store.vehiclesEnabled) for (let i = 0; i < trainCars.length; i++) {
+    if (currentMap === "city" && store.vehiclesEnabled) for (let i = 0; i < trainCars.length; i++) {
       const tc = trainCars[i]!;
       const d = Math.hypot(tc.x - pos.x, tc.z - pos.z);
       if (d < 4.5 && Math.abs(height.current - TRAIN_Y) < 4.5) {
