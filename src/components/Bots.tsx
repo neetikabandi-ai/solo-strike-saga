@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
 import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
@@ -62,21 +63,34 @@ const TARGET = new THREE.Vector3();
 const RAY = new THREE.Vector3();
 const HIT = new THREE.Vector3();
 
+const BOT_POOL_SIZE = 68;
+const MAX_PROXIES = 520;
+const pooledBotIds = new Int32Array(BOT_POOL_SIZE).fill(-1);
+const isPooledMask = new Uint8Array(MAX_PROXIES);
+const poolCandidates: { id: number; d2: number }[] = [];
+const PM = new THREE.Matrix4();
+const PQ = new THREE.Quaternion();
+const PP = new THREE.Vector3();
+const PS = new THREE.Vector3();
+
 export function Bots() {
   const runSeed = useGameStore((s) => s.runSeed);
   const [, force] = useState(0);
 
   // Re-mount every bot when a new match starts.
   useEffect(() => {
+    pooledBotIds.fill(-1);
+    isPooledMask.fill(0);
     force((n) => n + 1);
   }, [runSeed]);
 
-  useFrame((_, rawDelta) => {
+  useFrame(({ camera }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const store = useGameStore.getState();
     if (store.phase !== "playing") return;
 
     if (runtime.grace > 0) runtime.grace -= dt;
+    if (currentMap === "backrooms") updateBackroomsFlow(store.zoneX, store.zoneZ);
 
     const player = runtime.player;
     const tune = DIFFICULTY_TUNING[store.difficulty];
@@ -106,25 +120,49 @@ export function Bots() {
         dist < SIGHT &&
         !rayBlocked(EYE, RAY, dist - 0.6);
 
-      // find / keep a bot target
-      let foe = runtime.bots.find((b) => b.id === bot.target && b.alive);
-      if (!foe) {
+      // find / keep a bot target (O(1) lookup + throttled bounding scan for 500-bot perf)
+      let foe = bot.target >= 0 ? runtime.bots[bot.target] : undefined;
+      if (foe && !foe.alive) foe = undefined;
+      bot.scan -= dt;
+      if (!foe && bot.scan <= 0) {
+        bot.scan = 0.28 + Math.random() * 0.35;
         bot.target = -1;
-        let best = Infinity;
+        let best1Id = -1;
+        let best1D2 = SIGHT * SIGHT;
+        let best2Id = -1;
+        let best2D2 = SIGHT * SIGHT;
         for (const other of runtime.bots) {
           if (other === bot || !other.alive) continue;
+          const dx = other.pos.x - bot.pos.x;
+          if (dx > SIGHT || dx < -SIGHT) continue;
+          const dz = other.pos.z - bot.pos.z;
+          if (dz > SIGHT || dz < -SIGHT) continue;
+          const dy = other.pos.y - bot.pos.y;
+          if (dy > 26 || dy < -26) continue;
           if (other.vehicle?.kind === "ironman" && runtime.ironMen[other.vehicle.id]?.invisible) continue;
-          const d = Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z);
-          if (d < SIGHT && d < best) {
-            TARGET.set(other.pos.x, other.pos.y + 1.4, other.pos.z);
-            RAY.copy(TARGET).sub(EYE).normalize();
-            if (!rayBlocked(EYE, RAY, d - 0.6)) {
-              best = d;
-              bot.target = other.id;
-            }
+          const d2 = dx * dx + dz * dz;
+          if (d2 < best1D2) {
+            best2D2 = best1D2;
+            best2Id = best1Id;
+            best1D2 = d2;
+            best1Id = other.id;
+          } else if (d2 < best2D2) {
+            best2D2 = d2;
+            best2Id = other.id;
           }
         }
-        foe = runtime.bots.find((b) => b.id === bot.target && b.alive);
+        for (const cid of [best1Id, best2Id]) {
+          if (cid < 0) continue;
+          const other = runtime.bots[cid]!;
+          const d = Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z);
+          TARGET.set(other.pos.x, other.pos.y + 1.4, other.pos.z);
+          RAY.copy(TARGET).sub(EYE).normalize();
+          if (!rayBlocked(EYE, RAY, d - 0.6)) {
+            bot.target = other.id;
+            foe = other;
+            break;
+          }
+        }
       }
 
       // prefer whichever enemy is closer; player only after grace
@@ -189,20 +227,38 @@ export function Bots() {
 
       if (bot.repath <= 0) {
         bot.repath = 1.4 + Math.random() * 1.6;
+        const groundMazeBot =
+          currentMap === "backrooms" && (!bot.vehicle || bot.vehicle.kind === "car" || bot.vehicle.kind === "tank");
         if (outside) {
-          // run straight for the safe zone, no detours
-          bot.dest.set(store.zoneX, 0, store.zoneZ);
-          bot.repath = 0.5;
+          if (groundMazeBot) {
+            const wp = getBackroomsFlowTarget(bot.pos.x, bot.pos.y, bot.pos.z, store.zoneX, store.zoneZ, !!bot.vehicle);
+            bot.dest.set(wp.x, 0, wp.z);
+          } else {
+            // run straight for the safe zone, no detours
+            bot.dest.set(store.zoneX, 0, store.zoneZ);
+          }
+          bot.repath = 0.45;
         } else if (engaged && lowHp) {
-          // retreat away from the enemy, toward the zone center
-          const ax = bot.pos.x - enemyX + (store.zoneX - bot.pos.x) * 0.02;
-          const az = bot.pos.z - enemyZ + (store.zoneZ - bot.pos.z) * 0.02;
-          const n = Math.hypot(ax, az) || 1;
-          bot.dest.set(bot.pos.x + (ax / n) * 25, 0, bot.pos.z + (az / n) * 25);
+          if (groundMazeBot) {
+            const wp = getBackroomsFlowTarget(bot.pos.x, bot.pos.y, bot.pos.z, store.zoneX, store.zoneZ, !!bot.vehicle);
+            bot.dest.set(wp.x, 0, wp.z);
+          } else {
+            // retreat away from the enemy, toward the zone center
+            const ax = bot.pos.x - enemyX + (store.zoneX - bot.pos.x) * 0.02;
+            const az = bot.pos.z - enemyZ + (store.zoneZ - bot.pos.z) * 0.02;
+            const n = Math.hypot(ax, az) || 1;
+            bot.dest.set(bot.pos.x + (ax / n) * 25, 0, bot.pos.z + (az / n) * 25);
+          }
         } else if (mustRotate) {
-          const ang = Math.random() * Math.PI * 2;
-          const r = store.zoneRadius * 0.4 * Math.random();
-          bot.dest.set(store.zoneX + Math.cos(ang) * r, 0, store.zoneZ + Math.sin(ang) * r);
+          if (groundMazeBot) {
+            const wp = getBackroomsFlowTarget(bot.pos.x, bot.pos.y, bot.pos.z, store.zoneX, store.zoneZ, !!bot.vehicle);
+            bot.dest.set(wp.x, 0, wp.z);
+            bot.repath = 0.7;
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const r = store.zoneRadius * 0.4 * Math.random();
+            bot.dest.set(store.zoneX + Math.cos(ang) * r, 0, store.zoneZ + Math.sin(ang) * r);
+          }
         } else if (engaged) {
           // close in, but keep a fighting distance and strafe
           const side = Math.random() > 0.5 ? 1 : -1;
@@ -273,6 +329,9 @@ export function Bots() {
           }
           if (!Number.isNaN(seekX)) {
             bot.dest.set(seekX, 0, seekZ);
+          } else if (currentMap === "backrooms") {
+            const ex = getBackroomsExploreTarget(bot.pos.x, bot.pos.y, bot.pos.z, bot.id, runtime.clock);
+            bot.dest.set(ex.x, 0, ex.z);
           } else {
             const ang = Math.random() * Math.PI * 2;
             const r = 12 + Math.random() * 25;
@@ -402,8 +461,14 @@ export function Bots() {
           hf.airborne = inAir;
 
           if (inAir) {
-            const homeGround = groundAt(hf.homeX, hf.homeZ, 25) + 0.85;
-            const targetAlt = returning ? homeGround : wantsShift ? 55 + (bot.id % 5) * 14 : 28;
+            const homeGround = groundAt(hf.homeX, hf.homeZ, 60) + 0.85;
+            const targetAlt = returning
+              ? homeGround
+              : currentMap === "backrooms"
+                ? 72 + (bot.id % 5) * 10
+                : wantsShift
+                  ? 55 + (bot.id % 5) * 14
+                  : 28;
             const altErr = targetAlt - hf.y;
             const targetPitch = returning
               ? THREE.MathUtils.clamp(altErr * 0.015, -0.55, 0.25)
@@ -501,7 +566,7 @@ export function Bots() {
           im.omniMissileCd = Math.max(0, im.omniMissileCd - dt);
 
           // Bot Iron Man uses ALL powers except Slot 1 Mega Nuke!
-          im.unlimitedShield = engaged || bot.shield < bot.maxShield * 0.65;
+          im.unlimitedShield = im.locked || engaged || bot.shield < bot.maxShield * 0.65;
           if (im.unlimitedShield) bot.shield = Math.min(bot.maxShield, bot.shield + 45 * dt);
 
           im.poisonAura = engaged && enemyDist < 42;
@@ -528,7 +593,8 @@ export function Bots() {
           // Ability 6: Mach 40 burst or 120 km/h normal flight
           const targetX = engaged ? enemyX : bot.dest.x;
           const targetZ = engaged ? enemyZ : bot.dest.z;
-          const targetY = (engaged ? (fightPlayer ? player.y : (foe?.pos.y ?? 0)) + 16 : groundAt(targetX, targetZ, 60) + 28);
+          const baseAlt = engaged ? (fightPlayer ? player.y : (foe?.pos.y ?? 0)) + 16 : groundAt(targetX, targetZ, 60) + 28;
+          const targetY = currentMap === "backrooms" ? Math.max(baseAlt, 52) : baseAlt;
           const dx = targetX - im.x;
           const dz = targetZ - im.z;
           const dy = targetY - im.y;
@@ -804,10 +870,15 @@ export function Bots() {
         const sp = outside ? BOT_SPEED * 1.7 : mustRotate || lowHp ? BOT_SPEED * 1.4 : BOT_SPEED;
         const bx = bot.pos.x, bz = bot.pos.z;
         moveWithCollision(bot.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.55, bot.pos.y);
-        // stuck on a wall? slide sideways
-        if (Math.hypot(bot.pos.x - bx, bot.pos.z - bz) < sp * dt * 0.2) {
-          const side = bot.id % 2 ? 1 : -1;
-          moveWithCollision(bot.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.55, bot.pos.y);
+        // stuck on a wall or interior pillar? steer diagonally then sideways
+        if (Math.hypot(bot.pos.x - bx, bot.pos.z - bz) < sp * dt * 0.25) {
+          const side = ((bot.id + Math.floor(runtime.clock * 0.3)) % 2) ? 1 : -1;
+          const rx = (DIR.x * 0.707 - DIR.z * side * 0.707) * sp * dt;
+          const rz = (DIR.z * 0.707 + DIR.x * side * 0.707) * sp * dt;
+          moveWithCollision(bot.pos, rx, rz, 0.55, bot.pos.y);
+          if (Math.hypot(bot.pos.x - bx, bot.pos.z - bz) < sp * dt * 0.2) {
+            moveWithCollision(bot.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.55, bot.pos.y);
+          }
         }
         if (currentMap === "naval") {
           bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.2);
@@ -982,7 +1053,7 @@ export function Bots() {
       bot.fireCd -= dt;
       if (bot.landed && !bot.vehicle && bot.fireCd <= 0) {
         let baitDyn: Dynamite | null = null;
-        if (runtime.dynamites.length > 0 && Math.random() < 0.45) {
+        if (runtime.dynamites.length > 0 && Math.random() < (runtime.bots.length > 150 ? 0.12 : 0.45)) {
           for (const d of runtime.dynamites) {
             if (d.exploded) continue;
             const dBot = Math.hypot(d.x - bot.pos.x, d.z - bot.pos.z);
@@ -1065,13 +1136,123 @@ export function Bots() {
       sound.matchResult(true);
       useGameStore.setState({ phase: "won", alive: 1 });
     }
+
+    if (runtime.bots.length > 150) {
+      poolCandidates.length = 0;
+      const cx = camera.position.x;
+      const cy = camera.position.y;
+      const cz = camera.position.z;
+      for (const b of runtime.bots) {
+        if (b.isBoss || b.vehicle || (!b.alive && b.dying >= 6)) continue;
+        const dx = b.pos.x - cx;
+        const dy = b.pos.y - cy;
+        const dz = b.pos.z - cz;
+        poolCandidates.push({ id: b.id, d2: dx * dx + dy * dy + dz * dz });
+      }
+      poolCandidates.sort((a, b) => a.d2 - b.d2);
+      isPooledMask.fill(0);
+      const count = Math.min(BOT_POOL_SIZE, poolCandidates.length);
+      for (let i = 0; i < BOT_POOL_SIZE; i++) {
+        const id = i < count ? poolCandidates[i]!.id : -1;
+        pooledBotIds[i] = id;
+        if (id >= 0 && id < MAX_PROXIES) isPooledMask[id] = 1;
+      }
+    }
+  });
+
+  const usePooled = runtime.bots.length > 150;
+  return (
+    <group>
+      {usePooled ? (
+        <>
+          {runtime.bots.filter((b) => b.isBoss).map((bot) => (
+            <BotView key={`${runSeed}-boss-${bot.id}`} bot={bot} />
+          ))}
+          {Array.from({ length: BOT_POOL_SIZE }, (_, slotIdx) => (
+            <PooledBotSlot key={`${runSeed}-pool-${slotIdx}`} slotIdx={slotIdx} />
+          ))}
+          <DistantBotProxies />
+        </>
+      ) : (
+        runtime.bots.map((bot) => (
+          <BotView key={`${runSeed}-${bot.id}`} bot={bot} />
+        ))
+      )}
+    </group>
+  );
+}
+
+function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
+  const group = useRef<THREE.Group>(null);
+  const [clip, setClip] = useState<SoldierClip>("idle");
+
+  useFrame(() => {
+    if (!group.current) return;
+    const botId = pooledBotIds[slotIdx]!;
+    const bot = botId >= 0 ? runtime.bots[botId] : undefined;
+    if (!bot || bot.vehicle || (!bot.alive && bot.dying >= 6)) {
+      group.current.visible = false;
+      return;
+    }
+    group.current.visible = true;
+    group.current.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
+    group.current.rotation.y = bot.yaw;
+    group.current.scale.setScalar(1);
+    const next: SoldierClip = !bot.alive
+      ? "die"
+      : bot.moving
+        ? bot.aware
+          ? "sprint"
+          : "walk"
+        : "idle";
+    setClip((c) => (c === next ? c : next));
+  });
+
+  return (
+    <group ref={group} visible={false}>
+      <Soldier url="/models/enemy.glb" tint="#b08a6a" clip={clip} />
+    </group>
+  );
+}
+
+function DistantBotProxies() {
+  const bodyRef = useRef<THREE.InstancedMesh>(null);
+  const headRef = useRef<THREE.InstancedMesh>(null);
+  const matBody = useMemo(() => new THREE.MeshStandardMaterial({ color: "#8c6d53", roughness: 0.9 }), []);
+  const matHead = useMemo(() => new THREE.MeshStandardMaterial({ color: "#d6b89c", roughness: 0.85 }), []);
+  useEffect(() => () => { matBody.dispose(); matHead.dispose(); }, [matBody, matHead]);
+
+  useFrame(() => {
+    if (!bodyRef.current || !headRef.current) return;
+    let count = 0;
+    for (const bot of runtime.bots) {
+      if (bot.isBoss || bot.vehicle || !bot.alive) continue;
+      if (bot.id < MAX_PROXIES && isPooledMask[bot.id]) continue;
+      if (count >= MAX_PROXIES) break;
+      PQ.setFromAxisAngle(TARGET.set(0, 1, 0), bot.yaw);
+      PP.set(bot.pos.x, bot.pos.y + 0.85, bot.pos.z);
+      PS.set(0.65, 1.35, 0.45);
+      PM.compose(PP, PQ, PS);
+      bodyRef.current.setMatrixAt(count, PM);
+      PP.set(bot.pos.x, bot.pos.y + 1.72, bot.pos.z);
+      PS.set(0.38, 0.38, 0.38);
+      PM.compose(PP, PQ, PS);
+      headRef.current.setMatrixAt(count, PM);
+      count++;
+    }
+    bodyRef.current.count = headRef.current.count = count;
+    bodyRef.current.instanceMatrix.needsUpdate = true;
+    headRef.current.instanceMatrix.needsUpdate = true;
   });
 
   return (
     <group>
-      {runtime.bots.map((bot) => (
-        <BotView key={`${runSeed}-${bot.id}`} bot={bot} />
-      ))}
+      <instancedMesh ref={bodyRef} args={[undefined, undefined, MAX_PROXIES]} material={matBody} frustumCulled={false}>
+        <boxGeometry />
+      </instancedMesh>
+      <instancedMesh ref={headRef} args={[undefined, undefined, MAX_PROXIES]} material={matHead} frustumCulled={false}>
+        <boxGeometry />
+      </instancedMesh>
     </group>
   );
 }

@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
-import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y } from "./backrooms";
+import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_COUNT, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
+import { getTotalBots, useGameStore } from "../store/useGameStore";
 
 export { TRAIN_Y };
 
@@ -218,30 +218,37 @@ export function initRun() {
   resetNavalFleet(currentMap, vehiclesEnabled);
   for (const hf of navalFleet.hydrofoils) {
     if (currentMap !== "naval") {
-      const spot = findFree(hf.homeX, hf.homeZ, 3, 0);
+      const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : 0;
+      const spot = findFree(hf.homeX, hf.homeZ, 3, hfBase);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;
       hf.x = spot.x;
       hf.z = spot.z;
+      hf.y = groundAt(hf.x, hf.z, hfBase + 4) + 0.85;
+    } else {
+      hf.y = groundAt(hf.x, hf.z, 25) + 0.85;
     }
-    hf.y = (currentMap === "naval" ? groundAt(hf.x, hf.z, 25) : 0) + 0.85;
   }
   runtime.bombs = [];
   runtime.blasts = [];
+
+  if (currentMap === "backrooms") updateBackroomsFlow(0, 0);
 
   const startingHelicopters = vehiclesEnabled ? assignStartingHelicopters(runtime.aircraft) : [];
   const jetStartBot = startingHelicopters.length;
   const startingJets = vehiclesEnabled ? assignStartingJets(runtime.aircraft, jetStartBot) : [];
   const foilStartBot = jetStartBot + startingJets.length;
   const startingHydrofoils = vehiclesEnabled
-    ? assignStartingHydrofoilPilots(navalFleet.hydrofoils, foilStartBot, currentMap === "naval" ? 4 : 1)
+    ? assignStartingHydrofoilPilots(navalFleet.hydrofoils, foilStartBot, currentMap === "city" ? 1 : 4)
     : [];
   const carStartBot = foilStartBot + startingHydrofoils.length;
   const startingCarDrivers = vehiclesEnabled ? assignStartingCarDrivers(runtime.vehicles, carStartBot) : [];
   const tankStartBot = carStartBot + startingCarDrivers.length;
   const startingTanks = vehiclesEnabled ? assignStartingTanks(runtime.tanks, tankStartBot) : [];
   const ironStartBot = tankStartBot + startingTanks.length;
-  const startingIronMen = vehiclesEnabled ? assignStartingIronManBots(runtime.ironMen, ironStartBot, 2) : [];
+  const startingIronMen = vehiclesEnabled
+    ? assignStartingIronManBots(runtime.ironMen, ironStartBot, currentMap === "backrooms" ? 3 : 2)
+    : [];
   const subStartBot = ironStartBot + startingIronMen.length;
   const startingSubmarines =
     vehiclesEnabled && currentMap === "naval" ? assignStartingSubmarines(navalFleet.submarines, subStartBot, 2) : [];
@@ -250,7 +257,8 @@ export function initRun() {
     vehiclesEnabled && currentMap === "naval" ? assignStartingShips(navalFleet.vessels, shipStartBot, 3) : [];
   const diff = useGameStore.getState().difficulty;
   const tune = DIFFICULTY_TUNING[diff];
-  runtime.bots = Array.from({ length: TOTAL_BOTS }, (_, i) => {
+  const totalBots = getTotalBots(currentMap);
+  runtime.bots = Array.from({ length: totalBots }, (_, i) => {
     const jump = b.dur * (0.08 + Math.random() * 0.85);
     busPos(jump / b.dur, TMP);
     let tx = TMP.x + (Math.random() - 0.5) * 240;
@@ -306,10 +314,11 @@ export function initRun() {
     const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? startingTank?.x ?? startingIronMan?.x ?? startingSub?.x ?? startingShip?.x ?? spot.x;
     const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, floorHint + 1.5) : 0);
     const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? startingTank?.z ?? startingIronMan?.z ?? startingSub?.z ?? startingShip?.z ?? spot.z;
-    const isBoss = i >= TOTAL_BOTS - BOT_BOSS_COUNT;
+    const isBoss = i >= totalBots - BOT_BOSS_COUNT;
+    const isLockedIronMan = !!startingIronMan?.locked;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
-    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);
-    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
+    const maxHealth = Math.round((isBoss || isLockedIronMan ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);
+    const maxShield = Math.round((isBoss || isLockedIronMan ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
     return {
       id: i,
       name: isBoss ? `[BOSS] ${rawName}` : rawName,

@@ -6,7 +6,7 @@ import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { TOTAL_BOTS, useGameStore } from "../store/useGameStore";
+import { getTotalBots, useGameStore } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -576,7 +576,7 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="max-w-lg rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
-          <p className="mt-2 text-muted-foreground">Solo vs {TOTAL_BOTS} bots. Stay in the zone. Be the last one standing.</p>
+          <p className="mt-2 text-muted-foreground">Solo vs {getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
 
           <div className="mt-5 grid grid-cols-3 gap-2">
             {(
@@ -642,11 +642,11 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {!s.vehiclesEnabled
-              ? `${mapLabel} · Pure infantry vs ${TOTAL_BOTS} bots (incl. 4 Gold Bosses!).`
+              ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. 4 Gold Bosses!).`
               : naval
                 ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
                 : backrooms
-                  ? "The Backrooms · 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis & Iron Man on the Top Layer!"
+                  ? "The Backrooms · 500 bots, 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis, Hydrofoils & Iron Man on Top Layer!"
                   : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 

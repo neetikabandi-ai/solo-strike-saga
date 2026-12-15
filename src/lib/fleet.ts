@@ -384,7 +384,7 @@ export function assignStartingIronManBots(suits: IronManSuit[], firstBotId: numb
     .map((suit, idx) => {
       const botId = firstBotId + idx;
       suit.pilotBotId = botId;
-      suit.y = Math.max(suit.y, 18);
+      suit.y = Math.max(suit.y + 18, 18);
       suit.speed = 28;
       return { botId, suitId: suit.id };
     });

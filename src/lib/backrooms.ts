@@ -191,8 +191,27 @@ function buildBackrooms() {
     stairMapByUpperLayer[BACKROOMS_INTERIOR_LAYERS]!.set(idxOf(ci, cj), spec);
   }
 
-  // ---------------- 1. Build 7 Stacked Intricate Maze Layers ----------------
+  // Navigation graph across all 7 maze layers (bits: 1=-X, 2=+X, 4=-Z, 8=+Z, 16=UP, 32=DOWN)
   const totalLayers = BACKROOMS_INTERIOR_LAYERS + 1; // 0..5 covered + 6 = TOP open-air maze
+  const cellCount = cols * cols;
+  const nodeCount = totalLayers * cellCount;
+  const navOpen = new Uint8Array(nodeCount);
+  const stairDir = new Uint8Array(nodeCount); // 1 = alongX, 2 = alongZ
+  const nodeOf = (layer: number, ci: number, cj: number) => layer * cellCount + (cj + B_N) * cols + (ci + B_N);
+
+  for (let layer = 0; layer < BACKROOMS_INTERIOR_LAYERS; layer++) {
+    for (const st of stairsByLayer[layer]!) {
+      const nLo = nodeOf(layer, st.ci, st.cj);
+      const nHi = nodeOf(layer + 1, st.ci, st.cj);
+      navOpen[nLo] |= 16;
+      navOpen[nHi] |= 32;
+      const d = st.alongX ? 1 : 2;
+      stairDir[nLo] = d;
+      stairDir[nHi] = d;
+    }
+  }
+
+  // ---------------- 1. Build 7 Stacked Intricate Maze Layers ----------------
   for (let layer = 0; layer < totalLayers; layer++) {
     const yBase = layer * BACKROOMS_LAYER_H;
     const isTop = layer === BACKROOMS_INTERIOR_LAYERS;
@@ -424,13 +443,34 @@ function buildBackrooms() {
           !inSkyShaft(wx, wz) &&
           !(isTop && inTopAirfield(wx, wz)) &&
           !(layer === 0 && blocksTransitLane(wx, wz, WALL_T, B_CELL, 0));
+        if (!has && ci < B_N) {
+          navOpen[nodeOf(layer, ci, cj)] |= 2; // +X
+          navOpen[nodeOf(layer, ci + 1, cj)] |= 1; // -X
+        }
         if (has) {
-          if (runStart === null) runStart = cj;
+          if (runStart === null) runStart = ci < B_N ? cj : null;
         } else {
           flushE(cj - 1);
         }
       }
       flushE(B_N);
+    }
+
+    // Record North/South (-Z/+Z) passability on navOpen
+    for (let cj = -B_N + 1; cj <= B_N; cj++) {
+      const wz = cj * B_CELL - B_CELL / 2;
+      for (let ci = -B_N; ci <= B_N; ci++) {
+        const wx = ci * B_CELL;
+        const has =
+          !!northWall[idxOf(ci, cj)] &&
+          !inSkyShaft(wx, wz) &&
+          !(isTop && inTopAirfield(wx, wz)) &&
+          !(layer === 0 && blocksTransitLane(wx, wz, B_CELL, WALL_T, 0));
+        if (!has) {
+          navOpen[nodeOf(layer, ci, cj)] |= 4; // -Z
+          navOpen[nodeOf(layer, ci, cj - 1)] |= 8; // +Z
+        }
+      }
     }
 
     // Intricate sub-maze interior baffles & Backrooms columns inside open maze cells
@@ -684,7 +724,191 @@ function buildBackrooms() {
     vehicleSpots,
     tops,
     pois: BACKROOMS_POIS,
+    nav: {
+      cols,
+      cellCount,
+      totalLayers,
+      nodeCount,
+      navOpen,
+      stairDir,
+    },
   };
 }
 
 export const BACKROOMS_WORLD = buildBackrooms();
+
+const flowDist = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
+const flowNext = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
+const flowQueue = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
+let cachedFlowX = NaN;
+let cachedFlowZ = NaN;
+
+function cellClamp(v: number) {
+  return Math.max(-B_N, Math.min(B_N, Math.round(v / B_CELL)));
+}
+
+function nodeIndex(layer: number, ci: number, cj: number) {
+  const { cols, cellCount, totalLayers } = BACKROOMS_WORLD.nav;
+  const l = Math.max(0, Math.min(totalLayers - 1, layer));
+  const x = Math.max(-B_N, Math.min(B_N, ci));
+  const z = Math.max(-B_N, Math.min(B_N, cj));
+  return l * cellCount + (z + B_N) * cols + (x + B_N);
+}
+
+/** Recomputes a single O(V) multi-layer BFS flow-field toward (targetX, targetZ) across all 7 maze layers. */
+export function updateBackroomsFlow(targetX: number, targetZ: number) {
+  if (!Number.isNaN(cachedFlowX) && Math.hypot(targetX - cachedFlowX, targetZ - cachedFlowZ) <= 12) return;
+  cachedFlowX = targetX;
+  cachedFlowZ = targetZ;
+
+  const { cols, cellCount, totalLayers, navOpen } = BACKROOMS_WORLD.nav;
+  flowDist.fill(-1);
+  flowNext.fill(-1);
+  let head = 0;
+  let tail = 0;
+
+  const tCi = cellClamp(targetX);
+  const tCj = cellClamp(targetZ);
+  for (let l = 0; l < totalLayers; l++) {
+    const start = nodeIndex(l, tCi, tCj);
+    flowDist[start] = 0;
+    flowNext[start] = start;
+    flowQueue[tail++] = start;
+  }
+
+  while (head < tail) {
+    const cur = flowQueue[head++]!;
+    const layer = Math.floor(cur / cellCount);
+    const rem = cur - layer * cellCount;
+    const cj = Math.floor(rem / cols) - B_N;
+    const ci = (rem - (cj + B_N) * cols) - B_N;
+    const mask = navOpen[cur]!;
+    const nd = flowDist[cur]! + 1;
+
+    const pushNbr = (nbr: number) => {
+      if (flowDist[nbr] !== -1) return;
+      flowDist[nbr] = nd;
+      flowNext[nbr] = cur;
+      flowQueue[tail++] = nbr;
+    };
+
+    if ((mask & 1) && ci > -B_N) pushNbr(cur - 1);
+    if ((mask & 2) && ci < B_N) pushNbr(cur + 1);
+    if ((mask & 4) && cj > -B_N) pushNbr(cur - cols);
+    if ((mask & 8) && cj < B_N) pushNbr(cur + cols);
+    // Reverse link: if cur has stair DOWN from layer -> layer-1, then layer-1 can climb UP into cur;
+    // since every stair has symmetric UP on layer-1 and DOWN on layer, checking UP/DOWN suffices!
+    if ((mask & 16) && layer + 1 < totalLayers) pushNbr(cur + cellCount);
+    if ((mask & 32) && layer > 0) pushNbr(cur - cellCount);
+  }
+}
+
+/** Returns a walkable maze corridor or staircase waypoint guiding a bot safely toward targetX/Z. */
+export function getBackroomsFlowTarget(
+  x: number,
+  y: number,
+  z: number,
+  targetX: number,
+  targetZ: number,
+  groundOnly = false,
+): { x: number; z: number } {
+  const { cols, cellCount, totalLayers, navOpen, stairDir } = BACKROOMS_WORLD.nav;
+  const layer = Math.max(0, Math.min(totalLayers - 1, groundOnly ? 0 : Math.round(y / BACKROOMS_LAYER_H)));
+  const ci = cellClamp(x);
+  const cj = cellClamp(z);
+  const cur = nodeIndex(layer, ci, cj);
+
+  let next = flowNext[cur]!;
+  if (next < 0 || next === cur) return { x: targetX, z: targetZ };
+
+  let nLayer = Math.floor(next / cellCount);
+  // Vehicles on L0 cannot climb foot staircases; stay on layer 0 open corridors if possible
+  if (groundOnly && nLayer !== 0) {
+    const mask = navOpen[cur]!;
+    let bestNbr = -1;
+    let bestD = Infinity;
+    const cands: [number, number][] = [];
+    if (mask & 1) cands.push([ci - 1, cj]);
+    if (mask & 2) cands.push([ci + 1, cj]);
+    if (mask & 4) cands.push([ci, cj - 1]);
+    if (mask & 8) cands.push([ci, cj + 1]);
+    for (const [nci, ncj] of cands) {
+      const ni = nodeIndex(0, nci, ncj);
+      const d = flowDist[ni]!;
+      const score = d >= 0 ? d * 24 : Math.hypot(nci * B_CELL - targetX, ncj * B_CELL - targetZ);
+      if (score < bestD) {
+        bestD = score;
+        bestNbr = ni;
+      }
+    }
+    if (bestNbr >= 0) {
+      next = bestNbr;
+      nLayer = 0;
+    }
+  }
+
+  const rem = next - nLayer * cellCount;
+  const nCj = Math.floor(rem / cols) - B_N;
+  const nCi = rem - (nCj + B_N) * cols - B_N;
+  const cx = ci * B_CELL;
+  const cz = cj * B_CELL;
+
+  if (nLayer === layer + 1) {
+    const alongX = stairDir[cur] === 1;
+    if (alongX) {
+      if (Math.abs(z - cz) > 2.2 || (x > cx - 4 && y < layer * BACKROOMS_LAYER_H + 0.7)) {
+        return { x: cx - 7.5, z: cz };
+      }
+      return { x: cx + 8.5, z: cz };
+    }
+    if (Math.abs(x - cx) > 2.2 || (z > cz - 4 && y < layer * BACKROOMS_LAYER_H + 0.7)) {
+      return { x: cx, z: cz - 7.5 };
+    }
+    return { x: cx, z: cz + 8.5 };
+  }
+
+  if (nLayer === layer - 1) {
+    const alongX = stairDir[cur] === 1;
+    if (alongX) {
+      if (Math.abs(z - cz) > 2.2 || (x < cx + 4 && y > nLayer * BACKROOMS_LAYER_H + 4.5)) {
+        return { x: cx + 7.5, z: cz };
+      }
+      return { x: cx - 8.5, z: cz };
+    }
+    if (Math.abs(x - cx) > 2.2 || (z < cz + 4 && y > nLayer * BACKROOMS_LAYER_H + 4.5)) {
+      return { x: cx, z: cz + 7.5 };
+    }
+    return { x: cx, z: cz - 8.5 };
+  }
+
+  return { x: nCi * B_CELL, z: nCj * B_CELL };
+}
+
+/** Picks an open adjacent corridor or stair target when wandering the Backrooms maze. */
+export function getBackroomsExploreTarget(x: number, y: number, z: number, seed: number, clock: number): { x: number; z: number } {
+  const { navOpen, stairDir, totalLayers } = BACKROOMS_WORLD.nav;
+  const layer = Math.max(0, Math.min(totalLayers - 1, Math.round(y / BACKROOMS_LAYER_H)));
+  const ci = cellClamp(x);
+  const cj = cellClamp(z);
+  const cur = nodeIndex(layer, ci, cj);
+  const mask = navOpen[cur]!;
+  const opts: { x: number; z: number }[] = [];
+  const cx = ci * B_CELL;
+  const cz = cj * B_CELL;
+
+  if (mask & 1) opts.push({ x: (ci - 1) * B_CELL, z: cz });
+  if (mask & 2) opts.push({ x: (ci + 1) * B_CELL, z: cz });
+  if (mask & 4) opts.push({ x: cx, z: (cj - 1) * B_CELL });
+  if (mask & 8) opts.push({ x: cx, z: (cj + 1) * B_CELL });
+  if (mask & 16) {
+    const alongX = stairDir[cur] === 1;
+    opts.push(alongX ? { x: cx + 8.5, z: cz } : { x: cx, z: cz + 8.5 });
+  }
+  if (mask & 32) {
+    const alongX = stairDir[cur] === 1;
+    opts.push(alongX ? { x: cx - 8.5, z: cz } : { x: cx, z: cz - 8.5 });
+  }
+  if (opts.length === 0) return { x: cx, z: cz };
+  const h = Math.abs((seed * 73856093) ^ (Math.floor(clock * 0.4) * 19349663));
+  return opts[h % opts.length]!;
+}

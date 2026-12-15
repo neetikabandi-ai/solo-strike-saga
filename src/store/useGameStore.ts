@@ -8,6 +8,10 @@ export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
 export type FeedEntry = { id: number; text: string };
 
 export const TOTAL_BOTS = 119;
+export const BACKROOMS_BOTS = 500;
+export function getTotalBots(mapId: MapId): number {
+  return mapId === "backrooms" ? BACKROOMS_BOTS : TOTAL_BOTS;
+}
 export const START_ZONE = 820;
 /** Storm damage per second, by storm stage. */
 export const STORM_DPS = [1, 2, 4, 6, 8, 10, 12];
@@ -86,7 +90,7 @@ type GameState = Data & {
 let feedId = 0;
 let lastKillAt = 0;
 
-function initial(): Data {
+function initial(mapId: MapId = "city"): Data {
   return {
     health: 100,
     shield: 0,
@@ -116,7 +120,7 @@ function initial(): Data {
     vehicleHp: 0,
     vehicleMaxHp: 0,
     vehicleName: null,
-    alive: TOTAL_BOTS + 1,
+    alive: getTotalBots(mapId) + 1,
     zoneRadius: START_ZONE,
     zoneNext: START_ZONE,
     zoneX: 0,
@@ -146,16 +150,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ volume: sound.getVolume() });
   },
   setDifficulty: (difficulty) => set({ difficulty }),
-  setMap: (mapId) => set({ mapId }),
+  setMap: (mapId) =>
+    set((st) => (st.phase === "menu" ? { mapId, alive: getTotalBots(mapId) + 1 } : { mapId })),
   setVehiclesEnabled: (vehiclesEnabled) => set({ vehiclesEnabled }),
-  ...initial(),
+  ...initial("city"),
   start: () => {
     lastKillAt = 0;
-    set({ ...initial(), phase: "bus", runSeed: Date.now() });
+    set({ ...initial(get().mapId), phase: "bus", runSeed: Date.now() });
   },
   reset: () => {
     lastKillAt = 0;
-    set({ ...initial(), phase: "menu" });
+    set({ ...initial(get().mapId), phase: "menu" });
   },
   damage: (n) => {
     const s = get();

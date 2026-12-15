@@ -771,9 +771,12 @@ const CITY_HYDROFOIL_SPOTS: [number, number, number][] = [
 ];
 
 const BACKROOMS_HYDROFOIL_SPOTS: [number, number, number][] = [
-  [0, 144, -Math.PI / 2],
-  [-336, -144, Math.PI / 2],
-  [528, -336, 0],
+  [500, -490, -Math.PI / 2],
+  [-190, -140, 0.7],
+  [190, 140, -2.3],
+  [-380, 260, 0.4],
+  [380, -240, 2.1],
+  [0, 144, Math.PI],
 ];
 
 export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) {
@@ -804,7 +807,7 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
       homeZ: z,
       homeYaw: yaw,
       x,
-      y: 0.85,
+      y: mapId === "backrooms" ? 36.85 : 0.85,
       z,
       yaw,
       pitch: 0,
