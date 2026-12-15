@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
+import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y } from "./backrooms";
 import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
 import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_COUNT, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
@@ -156,11 +157,11 @@ export function initRun() {
   runtime.ironManIdx = -1;
   runtime.ironMen = vehiclesEnabled ? makeIronManSuits(currentMap) : [];
   for (const im of runtime.ironMen) {
-    const imBase = currentMap === "naval" ? groundAt(im.x, im.z, 25) : 0;
+    const imBase = currentMap === "naval" ? groundAt(im.x, im.z, 25) : im.y;
     const imSpot = findFree(im.x, im.z, 2.2, imBase);
     im.x = imSpot.x;
     im.z = imSpot.z;
-    im.y = currentMap === "naval" ? groundAt(imSpot.x, imSpot.z, 25) : 0;
+    im.y = currentMap === "naval" ? groundAt(imSpot.x, imSpot.z, 25) : groundAt(imSpot.x, imSpot.z, imBase + 2);
   }
   runtime.ironMan = runtime.ironMen[0] ?? makeIronManSuits(currentMap)[0]!;
   runtime.shells = [];
@@ -191,9 +192,15 @@ export function initRun() {
             [384, -96], [-384, 96], [288, 384], [-288, -384], [490, -500], [-432, 60],
           ];
   runtime.dynamites = dynSeeds.map(([dx, dz], id) => {
-    const base = currentMap === "naval" ? groundAt(dx, dz, 25) : 0;
+    const layerY =
+      currentMap === "backrooms"
+        ? id % 3 === 0
+          ? BACKROOMS_TOP_Y
+          : ((id * 2) % 6) * BACKROOMS_LAYER_H
+        : 0;
+    const base = currentMap === "naval" ? groundAt(dx, dz, 25) : layerY;
     const spot = findFree(dx, dz, 0.8, base);
-    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, 6);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, base + 2);
     return { id, x: spot.x, y, z: spot.z, rot: (id * 1.1) % (Math.PI * 2), exploded: false };
   });
   runtime.dynamiteBlasts = [];
@@ -263,7 +270,8 @@ export function initRun() {
     }
     const cx = clampMap(tx);
     const cz = clampMap(tz);
-    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : 0;
+    const brLayer = i % 3 === 0 ? BACKROOMS_TOP_Y : (i % 6) * BACKROOMS_LAYER_H;
+    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : 0;
     const spot = findFree(cx, cz, 0.8, floorHint);
     const startingAircraftId =
       startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId ??
@@ -296,7 +304,7 @@ export function initRun() {
       ? undefined
       : navalFleet.vessels.find((vs) => vs.id === startingShipId);
     const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? startingTank?.x ?? startingIronMan?.x ?? startingSub?.x ?? startingShip?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : 0);
+    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, floorHint + 1.5) : 0);
     const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? startingTank?.z ?? startingIronMan?.z ?? startingSub?.z ?? startingShip?.z ?? spot.z;
     const isBoss = i >= TOTAL_BOTS - BOT_BOSS_COUNT;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;

@@ -1,6 +1,7 @@
 ﻿import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
+import { BACKROOMS_WORLD } from "../lib/backrooms";
 import { runtime } from "../lib/runtime";
 import type { MapId } from "../lib/naval";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES, type Box } from "../lib/world";
@@ -345,6 +346,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
   const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
   const solidRef = useRef<THREE.InstancedMesh>(null);
   const deckRef = useRef<THREE.InstancedMesh>(null);
+  const hatchRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
   const neonRef = useRef<THREE.InstancedMesh>(null);
@@ -353,7 +355,24 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
   useLayoutEffect(() => {
     populateBoxInstances(solidRef, solids);
-    if (backrooms) populateBoxInstances(deckRef, decks);
+    if (backrooms) {
+      populateBoxInstances(deckRef, decks);
+      if (hatchRef.current) {
+        BACKROOMS_WORLD.hatches.forEach((h, i) => {
+          // Open hinged trapdoor / roof hatch tilted upward (~72 deg) above stair openings
+          Q.setFromEuler(new THREE.Euler(0, h.rotY, 1.15, "YXZ"));
+          P.set(h.x, h.y + h.w * 0.44, h.z);
+          S.set(h.w, 0.14, h.d);
+          M.compose(P, Q, S);
+          hatchRef.current?.setMatrixAt(i, M);
+          C.set(h.roof ? "#eab308" : "#9c7234");
+          hatchRef.current?.setColorAt(i, C);
+        });
+        hatchRef.current.instanceMatrix.needsUpdate = true;
+        if (hatchRef.current.instanceColor) hatchRef.current.instanceColor.needsUpdate = true;
+        hatchRef.current.computeBoundingSphere();
+      }
+    }
     populateBoxInstances(towerRef, towers, !backrooms);
     rocks.forEach((b, i) => {
       if (mapId === "naval") {
@@ -387,7 +406,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
   return (
     <group>
-      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} castShadow={backrooms} receiveShadow={mapId === "city" || backrooms}>
+      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} receiveShadow={mapId === "city" || backrooms}>
         <boxGeometry />
         <meshStandardMaterial map={backrooms ? backroomsWall : concrete} roughness={backrooms ? 0.88 : 0.8} />
       </instancedMesh>
@@ -395,6 +414,12 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
         <instancedMesh ref={deckRef} args={[undefined, undefined, decks.length]} receiveShadow>
           <boxGeometry />
           <meshStandardMaterial map={concrete} roughness={0.85} />
+        </instancedMesh>
+      )}
+      {backrooms && BACKROOMS_WORLD.hatches.length > 0 && (
+        <instancedMesh ref={hatchRef} args={[undefined, undefined, BACKROOMS_WORLD.hatches.length]}>
+          <boxGeometry />
+          <meshStandardMaterial roughness={0.55} metalness={0.35} />
         </instancedMesh>
       )}
       <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city" || backrooms} receiveShadow={mapId === "city" || backrooms}>

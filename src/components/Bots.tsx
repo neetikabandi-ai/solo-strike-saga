@@ -811,6 +811,15 @@ export function Bots() {
         }
         if (currentMap === "naval") {
           bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.2);
+        } else if (currentMap === "backrooms") {
+          const nextFloor = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.0);
+          if (nextFloor >= bot.pos.y - 1.4) bot.pos.y = nextFloor;
+          else bot.pos.y = Math.max(nextFloor, bot.pos.y - 18 * dt);
+        }
+      } else if (!bot.vehicle && currentMap === "backrooms") {
+        const nextFloor = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 0.6);
+        if (nextFloor < bot.pos.y - 0.1) {
+          bot.pos.y = Math.max(nextFloor, bot.pos.y - 18 * dt);
         }
       }
 

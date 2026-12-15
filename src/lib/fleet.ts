@@ -1,4 +1,4 @@
-import { BACKROOMS_TRANSIT_LANES } from "./backrooms";
+import { BACKROOMS_TOP_Y, BACKROOMS_TRANSIT_LANES } from "./backrooms";
 import { CELL_W, mulberry32, TOWER_TOPS } from "./world";
 import type { MapId } from "./naval";
 
@@ -157,21 +157,21 @@ const NAVAL_JET_SPOTS = [
 ] as const;
 
 const BACKROOMS_JET_SPOTS = [
+  [515, -456],
+  [545, -456],
   [575, -456],
   [605, -456],
   [635, -456],
   [665, -456],
-  [690, -456],
-  [580, -440],
-  [620, -440],
-  [645, -606],
+  [545, -420],
+  [625, -585],
 ] as const;
 
 export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
   const list: Aircraft[] = [];
   const jets =
     mapId === "naval" ? NAVAL_JET_SPOTS : mapId === "backrooms" ? BACKROOMS_JET_SPOTS : JET_SPOTS;
-  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? 0.56 : 0.4;
+  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : 0.4;
   const jetYaw = mapId === "city" ? Math.PI / 2 : -Math.PI / 2;
   jets.forEach(([x, z], i) => {
     const home = { x, y: jetY, z, yaw: jetYaw };
@@ -202,7 +202,7 @@ export function assignStartingJets(aircraft: Aircraft[], firstBotId: number, bot
       const botId = firstBotId + idx;
       a.pilotBotId = botId;
       a.speed = 42;
-      a.y = Math.max(a.y, 18);
+      a.y = Math.max(a.y, a.home.y + 18);
       return { botId, aircraftId: a.id };
     });
 }
@@ -342,10 +342,10 @@ const NAVAL_IRONMAN_SPOTS: [number, number, number][] = [
 ];
 
 const BACKROOMS_IRONMAN_SPOTS: [number, number, number][] = [
-  [0, 0, 22],
-  [570, 0, -490],
-  [-430, 0, 0],
-  [0, 0, 420],
+  [0, BACKROOMS_TOP_Y, 72],
+  [510, BACKROOMS_TOP_Y, -420],
+  [-432, BACKROOMS_TOP_Y, 0],
+  [0, BACKROOMS_TOP_Y, 396],
 ];
 
 export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {

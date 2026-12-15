@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
-import { BACKROOMS_WORLD } from "../lib/backrooms";
+import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
@@ -81,12 +81,20 @@ function Minimap() {
     cctx.fillStyle = "#cbbd78";
     cctx.fillRect(0, 0, S, S);
     for (const b of BACKROOMS_WORLD.boxes) {
-      if (b.kind === "floor") {
+      if (b.kind === "step") continue;
+      if (b.y0 >= BACKROOMS_TOP_Y) {
+        cctx.fillStyle =
+          b.kind === "floor"
+            ? "#94864b"
+            : b.color === "#6e1f1f"
+              ? "#7f1d1d"
+              : b.kind === "tower"
+                ? "#713f12"
+                : "#78692f";
+      } else if (b.y0 === 0 && b.kind === "floor") {
         cctx.fillStyle = b.color === "#38bdf8" ? "#38bdf8" : "#a39454";
-      } else if (b.kind === "step") {
-        continue;
       } else {
-        cctx.fillStyle = b.color === "#6e1f1f" ? "#7f1d1d" : b.kind === "tower" ? "#713f12" : "#78692f";
+        continue;
       }
       cctx.fillRect(
         toPx(b.x - b.w / 2),
@@ -94,6 +102,11 @@ function Minimap() {
         Math.max(1, b.w * sc),
         Math.max(1, b.d * sc),
       );
+    }
+    for (const h of BACKROOMS_WORLD.hatches) {
+      if (!h.roof) continue;
+      cctx.fillStyle = "#facc15";
+      cctx.fillRect(toPx(h.x) - 1, toPx(h.z) - 1, 2, 2);
     }
     return canvas;
   }, []);
@@ -633,7 +646,7 @@ export function HUD() {
               : naval
                 ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
                 : backrooms
-                  ? "The Backrooms · Huge open-top maze with buses, taxis, cars, 3 tanks, hydrofoils, 4 Iron Man suits & Breach Airfield!"
+                  ? "The Backrooms · 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis & Iron Man on the Top Layer!"
                   : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 

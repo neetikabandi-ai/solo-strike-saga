@@ -47,13 +47,13 @@ export function GameCanvas() {
         <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
         <hemisphereLight
           args={[
-            naval ? "#e0f2fe" : backrooms ? "#fff8d6" : "#6d5bd0",
-            naval ? "#38bdf8" : backrooms ? "#7a6b3b" : "#0b1024",
-            naval ? 1.35 : backrooms ? 1.18 : 0.9,
+            naval ? "#e0f2fe" : backrooms ? "#fffbeb" : "#6d5bd0",
+            naval ? "#38bdf8" : backrooms ? "#b8a762" : "#0b1024",
+            naval ? 1.35 : backrooms ? 1.35 : 0.9,
           ]}
         />
         <ambientLight
-          intensity={naval ? 0.55 : backrooms ? 0.52 : 0.35}
+          intensity={naval ? 0.55 : backrooms ? 0.78 : 0.35}
           color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : "#8fa3ff"}
         />
         <directionalLight
