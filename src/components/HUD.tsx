@@ -38,6 +38,14 @@ export function startMatch() {
   useGameStore.getState().start();
 }
 
+export function returnToMenu() {
+  sound.unlock();
+  sound.uiClick();
+  document.exitPointerLock?.();
+  useGameStore.getState().reset();
+  initRun();
+}
+
 function Minimap() {
   const ref = useRef<HTMLCanvasElement>(null);
   const terrainMapCanvas = useMemo(() => {
@@ -558,6 +566,13 @@ export function HUD() {
   }, [s.streakAt]);
 
   useEffect(() => {
+    if (s.phase === "menu" || s.phase === "dead" || s.phase === "won") {
+      setTp(false);
+      document.exitPointerLock?.();
+    }
+  }, [s.phase]);
+
+  useEffect(() => {
     try {
       if (tp) document.exitPointerLock?.();
       else if (s.phase === "playing" || s.phase === "dive") {
@@ -738,13 +753,10 @@ export function HUD() {
           </div>
           <div className="mt-3 text-xs text-muted-foreground">Dynamites Detonated: {s.dynamiteDetonated}</div>
           <button
-            onClick={() => {
-              document.exitPointerLock?.();
-              startMatch();
-            }}
+            onClick={returnToMenu}
             className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
           >
-            PLAY AGAIN
+            MAIN MENU
           </button>
         </div>
       </div>
