@@ -627,3 +627,107 @@ export function IronManSuitMesh() {
     </group>
   );
 }
+
+const RUBBLE_COLOR = new THREE.Color();
+const DEB_OBJ = new THREE.Object3D();
+
+/** Renders broken map rubble chunks (matching real collision hitboxes), ground cracks, & flying debris shards. */
+export function BreakableDebris() {
+  const rubbleRef = useRef<THREE.InstancedMesh>(null);
+  const craterRef = useRef<THREE.InstancedMesh>(null);
+  const crackRef = useRef<THREE.InstancedMesh>(null);
+  const fxRef = useRef<THREE.InstancedMesh>(null);
+  const lastVer = useRef(-1);
+
+  useFrame(() => {
+    if (lastVer.current !== runtime.worldVersion) {
+      lastVer.current = runtime.worldVersion;
+
+      if (rubbleRef.current) {
+        const list = runtime.rubble;
+        const count = Math.min(list.length, 650);
+        for (let i = 0; i < count; i++) {
+          const r = list[i]!;
+          DEB_OBJ.position.set(r.x, r.y0 + r.h / 2, r.z);
+          DEB_OBJ.rotation.set(r.tiltX, r.rotY, r.tiltZ);
+          DEB_OBJ.scale.set(r.w, r.h, r.d);
+          DEB_OBJ.updateMatrix();
+          rubbleRef.current.setMatrixAt(i, DEB_OBJ.matrix);
+          RUBBLE_COLOR.set(r.color).multiplyScalar(0.85);
+          rubbleRef.current.setColorAt(i, RUBBLE_COLOR);
+        }
+        rubbleRef.current.count = count;
+        rubbleRef.current.instanceMatrix.needsUpdate = true;
+        if (rubbleRef.current.instanceColor) rubbleRef.current.instanceColor.needsUpdate = true;
+      }
+
+      if (craterRef.current && crackRef.current) {
+        const cracks = runtime.cracks;
+        const cCount = Math.min(cracks.length, 220);
+        let segCount = 0;
+        for (let i = 0; i < cCount; i++) {
+          const c = cracks[i]!;
+          DEB_OBJ.position.set(c.x, c.y + 0.025, c.z);
+          DEB_OBJ.rotation.set(0, c.rot, 0);
+          DEB_OBJ.scale.set(c.radius * 0.62, 1, c.radius * 0.62);
+          DEB_OBJ.updateMatrix();
+          craterRef.current.setMatrixAt(i, DEB_OBJ.matrix);
+
+          for (let arm = 0; arm < 7; arm++) {
+            const ang = c.rot + (arm / 7) * Math.PI * 2 + (arm % 2 ? 0.22 : -0.18);
+            const len = c.radius * (0.65 + (arm % 3) * 0.25);
+            const dist = len * 0.52;
+            DEB_OBJ.position.set(c.x + Math.cos(ang) * dist, c.y + 0.04, c.z + Math.sin(ang) * dist);
+            DEB_OBJ.rotation.set(0, -ang, 0);
+            DEB_OBJ.scale.set(len, 0.04, 0.16 + (arm % 2) * 0.1);
+            DEB_OBJ.updateMatrix();
+            crackRef.current.setMatrixAt(segCount++, DEB_OBJ.matrix);
+          }
+        }
+        craterRef.current.count = cCount;
+        craterRef.current.instanceMatrix.needsUpdate = true;
+        crackRef.current.count = segCount;
+        crackRef.current.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    if (fxRef.current) {
+      const fx = runtime.debrisFx;
+      const fCount = Math.min(fx.length, 180);
+      for (let i = 0; i < fCount; i++) {
+        const d = fx[i]!;
+        DEB_OBJ.position.set(d.x, d.y, d.z);
+        DEB_OBJ.rotation.set(d.rx, d.ry, 0);
+        DEB_OBJ.scale.setScalar(d.size * Math.min(1, d.life));
+        DEB_OBJ.updateMatrix();
+        fxRef.current.setMatrixAt(i, DEB_OBJ.matrix);
+        RUBBLE_COLOR.set(d.color);
+        fxRef.current.setColorAt(i, RUBBLE_COLOR);
+      }
+      fxRef.current.count = fCount;
+      fxRef.current.instanceMatrix.needsUpdate = true;
+      if (fxRef.current.instanceColor) fxRef.current.instanceColor.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group>
+      <instancedMesh ref={rubbleRef} args={[undefined, undefined, 650]} castShadow receiveShadow frustumCulled={false}>
+        <boxGeometry />
+        <meshStandardMaterial roughness={0.92} metalness={0.05} />
+      </instancedMesh>
+      <instancedMesh ref={craterRef} args={[undefined, undefined, 220]} frustumCulled={false}>
+        <cylinderGeometry args={[1, 1, 0.04, 14]} />
+        <meshBasicMaterial color="#161310" transparent opacity={0.6} depthWrite={false} />
+      </instancedMesh>
+      <instancedMesh ref={crackRef} args={[undefined, undefined, 220 * 7]} frustumCulled={false}>
+        <boxGeometry />
+        <meshBasicMaterial color="#0d0b09" transparent opacity={0.78} depthWrite={false} />
+      </instancedMesh>
+      <instancedMesh ref={fxRef} args={[undefined, undefined, 180]} frustumCulled={false}>
+        <boxGeometry />
+        <meshStandardMaterial roughness={0.85} />
+      </instancedMesh>
+    </group>
+  );
+}

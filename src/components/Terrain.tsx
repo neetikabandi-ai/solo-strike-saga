@@ -171,13 +171,17 @@ export function Ground() {
 function populateBoxInstances(ref: React.RefObject<THREE.InstancedMesh | null>, items: Box[], tintOffset = false) {
   const mesh = ref.current;
   if (!mesh) return;
-  items.forEach((b, i) => {
+  const maxN = mesh.instanceMatrix.count;
+  const count = Math.min(items.length, maxN);
+  for (let i = 0; i < count; i++) {
+    const b = items[i]!;
     M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
     mesh.setMatrixAt(i, M);
     C.set(b.color);
     if (tintOffset) C.offsetHSL(0, 0, 0.1);
     mesh.setColorAt(i, C);
-  });
+  }
+  mesh.count = count;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   mesh.computeBoundingSphere();
@@ -252,8 +256,43 @@ function NavalTexturedStructures() {
   const towerRef = useRef<THREE.InstancedMesh>(null);
   const lampRef = useRef<THREE.InstancedMesh>(null);
   const bulbRef = useRef<THREE.InstancedMesh>(null);
+  const syncedVersion = useRef(-1);
+
+  const syncNavalInstances = () => {
+    const sand: Box[] = [];
+    const grass: Box[] = [];
+    const wood: Box[] = [];
+    const metal: Box[] = [];
+    const concrete: Box[] = [];
+    const rock: Box[] = [];
+    const tower: Box[] = [];
+    for (const b of OBSTACLES) {
+      if (b.visual === false) continue;
+      if (b.kind === "tower") tower.push(b);
+      else if (b.kind === "rock" || b.mat === "rock") rock.push(b);
+      else if (b.mat === "sand") sand.push(b);
+      else if (b.mat === "grass") grass.push(b);
+      else if (b.mat === "wood") wood.push(b);
+      else if (b.mat === "metal") metal.push(b);
+      else concrete.push(b);
+    }
+    populateBoxInstances(sandRef, sand);
+    populateBoxInstances(grassRef, grass);
+    populateBoxInstances(woodRef, wood);
+    populateBoxInstances(metalRef, metal);
+    populateBoxInstances(concreteRef, concrete);
+    populateBoxInstances(rockRef, rock);
+    populateBoxInstances(towerRef, tower, true);
+  };
+
+  useFrame(() => {
+    if (syncedVersion.current === runtime.worldVersion) return;
+    syncedVersion.current = runtime.worldVersion;
+    syncNavalInstances();
+  });
 
   useLayoutEffect(() => {
+    syncedVersion.current = runtime.worldVersion;
     populateBoxInstances(sandRef, groups.sand);
     populateBoxInstances(grassRef, groups.grass);
     populateBoxInstances(woodRef, groups.wood);
@@ -278,43 +317,43 @@ function NavalTexturedStructures() {
   return (
     <group>
       {groups.sand.length > 0 && (
-        <instancedMesh ref={sandRef} args={[undefined, undefined, groups.sand.length]}>
+        <instancedMesh ref={sandRef} args={[undefined, undefined, groups.sand.length + 256]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.sand} roughness={0.92} metalness={0.02} />
         </instancedMesh>
       )}
       {groups.grass.length > 0 && (
-        <instancedMesh ref={grassRef} args={[undefined, undefined, groups.grass.length]}>
+        <instancedMesh ref={grassRef} args={[undefined, undefined, groups.grass.length + 256]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.grass} roughness={0.88} metalness={0.02} />
         </instancedMesh>
       )}
       {groups.wood.length > 0 && (
-        <instancedMesh ref={woodRef} args={[undefined, undefined, groups.wood.length]}>
+        <instancedMesh ref={woodRef} args={[undefined, undefined, groups.wood.length + 256]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.wood} bumpMap={mats.woodBump} bumpScale={0.06} roughness={0.82} />
         </instancedMesh>
       )}
       {groups.metal.length > 0 && (
-        <instancedMesh ref={metalRef} args={[undefined, undefined, groups.metal.length]}>
+        <instancedMesh ref={metalRef} args={[undefined, undefined, groups.metal.length + 256]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.metal} roughness={0.48} metalness={0.35} />
         </instancedMesh>
       )}
       {groups.concrete.length > 0 && (
-        <instancedMesh ref={concreteRef} args={[undefined, undefined, groups.concrete.length]}>
+        <instancedMesh ref={concreteRef} args={[undefined, undefined, groups.concrete.length + 256]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.concrete} roughness={0.85} />
         </instancedMesh>
       )}
       {groups.rock.length > 0 && (
-        <instancedMesh ref={rockRef} args={[undefined, undefined, groups.rock.length]}>
+        <instancedMesh ref={rockRef} args={[undefined, undefined, groups.rock.length + 128]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={mats.rock} roughness={0.95} />
         </instancedMesh>
       )}
       {groups.tower.length > 0 && (
-        <instancedMesh ref={towerRef} args={[undefined, undefined, groups.tower.length]}>
+        <instancedMesh ref={towerRef} args={[undefined, undefined, groups.tower.length + 128]} frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial
             map={windows}
@@ -369,38 +408,67 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
   const neonRef = useRef<THREE.InstancedMesh>(null);
   const lampRef = useRef<THREE.InstancedMesh>(null);
   const bulbRef = useRef<THREE.InstancedMesh>(null);
+  const syncedVersion = useRef(-1);
+
+  const syncWorldMeshes = (sList: Box[], dList: Box[], tList: Box[], rList: Box[]) => {
+    populateBoxInstances(solidRef, sList);
+    if (backrooms) populateBoxInstances(deckRef, dList);
+    populateBoxInstances(towerRef, tList, !backrooms);
+    if (rockRef.current) {
+      const rCount = Math.min(rList.length, rockRef.current.instanceMatrix.count);
+      for (let i = 0; i < rCount; i++) {
+        const b = rList[i]!;
+        if (mapId === "naval") {
+          M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
+          rockRef.current.setMatrixAt(i, M);
+          rockRef.current.setColorAt(i, C.set(b.color));
+        } else {
+          M.compose(P.set(b.x, b.y0 + b.h * 0.35, b.z), Q.setFromAxisAngle(UP, i), S.set(b.w * 0.6, b.h * 0.7, b.d * 0.6));
+          rockRef.current.setMatrixAt(i, M);
+        }
+      }
+      rockRef.current.count = rCount;
+      rockRef.current.instanceMatrix.needsUpdate = true;
+      if (rockRef.current.instanceColor) rockRef.current.instanceColor.needsUpdate = true;
+      rockRef.current.computeBoundingSphere();
+    }
+  };
+
+  useFrame(() => {
+    if (syncedVersion.current === runtime.worldVersion) return;
+    syncedVersion.current = runtime.worldVersion;
+    const sList: Box[] = [];
+    const dList: Box[] = [];
+    const tList: Box[] = [];
+    const rList: Box[] = [];
+    for (const b of OBSTACLES) {
+      if (b.visual === false) continue;
+      if (b.kind === "tower") tList.push(b);
+      else if (b.kind === "rock") rList.push(b);
+      else if (backrooms && (b.kind === "floor" || b.kind === "step")) dList.push(b);
+      else sList.push(b);
+    }
+    syncWorldMeshes(sList, dList, tList, rList);
+  });
 
   useLayoutEffect(() => {
-    populateBoxInstances(solidRef, solids);
-    if (backrooms) {
-      populateBoxInstances(deckRef, decks);
-      if (hatchRef.current) {
-        BACKROOMS_WORLD.hatches.forEach((h, i) => {
-          // Open hinged trapdoor / roof hatch tilted upward (~72 deg) above stair openings
-          Q.setFromEuler(new THREE.Euler(0, h.rotY, 1.15, "YXZ"));
-          P.set(h.x, h.y + h.w * 0.44, h.z);
-          S.set(h.w, 0.14, h.d);
-          M.compose(P, Q, S);
-          hatchRef.current?.setMatrixAt(i, M);
-          C.set(h.roof ? "#eab308" : "#9c7234");
-          hatchRef.current?.setColorAt(i, C);
-        });
-        hatchRef.current.instanceMatrix.needsUpdate = true;
-        if (hatchRef.current.instanceColor) hatchRef.current.instanceColor.needsUpdate = true;
-        hatchRef.current.computeBoundingSphere();
-      }
+    syncedVersion.current = runtime.worldVersion;
+    syncWorldMeshes(solids, decks, towers, rocks);
+    if (backrooms && hatchRef.current) {
+      BACKROOMS_WORLD.hatches.forEach((h, i) => {
+        // Open hinged trapdoor / roof hatch tilted upward (~72 deg) above stair openings
+        Q.setFromEuler(new THREE.Euler(0, h.rotY, 1.15, "YXZ"));
+        P.set(h.x, h.y + h.w * 0.44, h.z);
+        S.set(h.w, 0.14, h.d);
+        M.compose(P, Q, S);
+        hatchRef.current?.setMatrixAt(i, M);
+        C.set(h.roof ? "#eab308" : "#9c7234");
+        hatchRef.current?.setColorAt(i, C);
+      });
+      hatchRef.current.instanceMatrix.needsUpdate = true;
+      if (hatchRef.current.instanceColor) hatchRef.current.instanceColor.needsUpdate = true;
+      hatchRef.current.computeBoundingSphere();
     }
-    populateBoxInstances(towerRef, towers, !backrooms);
-    rocks.forEach((b, i) => {
-      if (mapId === "naval") {
-        M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
-        rockRef.current?.setMatrixAt(i, M);
-        rockRef.current?.setColorAt(i, C.set(b.color));
-      } else {
-        M.compose(P.set(b.x, b.h * 0.35, b.z), Q.setFromAxisAngle(UP, i), S.set(b.w * 0.6, b.h * 0.7, b.d * 0.6));
-        rockRef.current?.setMatrixAt(i, M);
-      }
-    });
     NEON.forEach((n, i) => {
       M.compose(P.set(n.x, n.y, n.z), Q.identity(), S.set(n.w, n.h, n.d));
       neonRef.current?.setMatrixAt(i, M);
@@ -413,7 +481,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       M.compose(P.set(l.x, baseY + 7.1, l.z), Q.identity(), S.set(1, 1, 1));
       bulbRef.current?.setMatrixAt(i, M);
     });
-    for (const r of [rockRef, neonRef, lampRef, bulbRef]) {
+    for (const r of [neonRef, lampRef, bulbRef]) {
       if (!r.current) continue;
       r.current.instanceMatrix.needsUpdate = true;
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
@@ -423,7 +491,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
   return (
     <group>
-      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city" || backrooms}>
+      <instancedMesh ref={solidRef} args={[undefined, undefined, Math.max(1, solids.length + 640)]} castShadow={mapId === "city"} receiveShadow={mapId === "city" || backrooms} frustumCulled={false}>
         <boxGeometry />
         <meshStandardMaterial
           map={backrooms ? backroomsWall : concrete}
@@ -434,7 +502,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
         />
       </instancedMesh>
       {backrooms && decks.length > 0 && (
-        <instancedMesh ref={deckRef} args={[undefined, undefined, decks.length]} receiveShadow>
+        <instancedMesh ref={deckRef} args={[undefined, undefined, Math.max(1, decks.length + 640)]} receiveShadow frustumCulled={false}>
           <boxGeometry />
           <meshStandardMaterial map={concrete} bumpMap={concreteBump} bumpScale={0.04} roughness={0.82} />
         </instancedMesh>
@@ -445,7 +513,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
           <meshStandardMaterial roughness={0.42} metalness={0.5} />
         </instancedMesh>
       )}
-      <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city" || backrooms} receiveShadow={mapId === "city" || backrooms}>
+      <instancedMesh ref={towerRef} args={[undefined, undefined, Math.max(1, towers.length + 256)]} castShadow={mapId === "city" || backrooms} receiveShadow={mapId === "city" || backrooms} frustumCulled={false}>
         <boxGeometry />
         {backrooms ? (
           <meshStandardMaterial map={backroomsWall} bumpMap={backroomsWallBump} bumpScale={0.06} roughness={0.82} />

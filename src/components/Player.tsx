@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed } from "../lib/input";
-import { addTracer, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
+import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -318,6 +318,24 @@ export function Player() {
     for (let i = runtime.dynamiteBlasts.length - 1; i >= 0; i--) {
       runtime.dynamiteBlasts[i]!.life -= dt;
       if (runtime.dynamiteBlasts[i]!.life <= 0) runtime.dynamiteBlasts.splice(i, 1);
+    }
+    for (let i = runtime.debrisFx.length - 1; i >= 0; i--) {
+      const df = runtime.debrisFx[i]!;
+      df.vy -= GRAVITY * dt;
+      df.x += df.vx * dt;
+      df.y += df.vy * dt;
+      df.z += df.vz * dt;
+      df.rx += dt * 7;
+      df.ry += dt * 5;
+      const fg = groundAt(df.x, df.z, df.y + 0.5);
+      if (df.y <= fg) {
+        df.y = fg;
+        df.vy = Math.abs(df.vy) * 0.35;
+        df.vx *= 0.6;
+        df.vz *= 0.6;
+      }
+      df.life -= dt;
+      if (df.life <= 0) runtime.debrisFx.splice(i, 1);
     }
 
     // ---- teleport menu request -----------------------------------
@@ -644,13 +662,15 @@ export function Player() {
       b.vy -= GRAVITY * dt;
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       const g = groundAt(b.x, b.z, b.y + 1);
-      if (b.y <= g || b.y <= 0) {
+      if (b.y <= g || b.y <= 0 || collides(b.x, b.z, 0.45, b.y)) {
         const isPlayerBomb = b.shooterBotId === undefined || b.shooterBotId === null;
         sound.explosion("nuke", b.mega ? 0 : Math.hypot(b.x - pos.x, b.z - pos.z));
         runtime.bombs.splice(i, 1);
         const blastR = b.mega ? 2200 : (b.blastRadius ?? (isPlayerBomb ? NUKE_RADIUS : 110));
         const dmgR = b.mega ? MEGA_NUKE_RADIUS : blastR;
-        runtime.blasts.push({ x: b.x, y: Math.max(g, 0), z: b.z, life: 1.4, radius: blastR });
+        const impactY = Math.max(g, b.y, 0);
+        runtime.blasts.push({ x: b.x, y: impactY, z: b.z, life: 1.4, radius: blastR });
+        applyMapExplosion(b.x, impactY, b.z, b.mega ? 115 : isPlayerBomb ? 68 : 34, b.mega ? "mega" : "nuke");
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed || bot.id === b.shooterBotId) continue;
           if (Math.hypot(bot.pos.x - b.x, bot.pos.z - b.z) < dmgR && hurtBot(bot, isPlayerBomb ? 9999 : 220)) {

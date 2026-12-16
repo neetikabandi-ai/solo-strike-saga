@@ -737,11 +737,58 @@ function buildBackrooms() {
 
 export const BACKROOMS_WORLD = buildBackrooms();
 
+const baseNavOpen = new Uint8Array(BACKROOMS_WORLD.nav.navOpen);
 const flowDist = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
 const flowNext = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
 const flowQueue = new Int32Array(BACKROOMS_WORLD.nav.nodeCount);
 let cachedFlowX = NaN;
 let cachedFlowZ = NaN;
+
+export function resetBackroomsNav() {
+  BACKROOMS_WORLD.nav.navOpen.set(baseNavOpen);
+  cachedFlowX = NaN;
+  cachedFlowZ = NaN;
+}
+
+/** Opens maze corridor/floor links in navOpen where explosions blasted away walls or slabs. */
+export function breakBackroomsNavAt(x: number, y: number, z: number, radius: number) {
+  const { totalLayers, navOpen } = BACKROOMS_WORLD.nav;
+  const rCells = Math.max(1, Math.ceil(radius / B_CELL));
+  const c0 = cellClamp(x);
+  const r0 = cellClamp(z);
+  const l0 = Math.max(0, Math.min(totalLayers - 1, Math.floor((y - radius * 0.5) / BACKROOMS_LAYER_H)));
+  const l1 = Math.max(0, Math.min(totalLayers - 1, Math.ceil((y + radius) / BACKROOMS_LAYER_H)));
+
+  for (let l = l0; l <= l1; l++) {
+    for (let dc = -rCells; dc <= rCells; dc++) {
+      for (let dr = -rCells; dr <= rCells; dr++) {
+        const ci = c0 + dc;
+        const cj = r0 + dr;
+        if (ci < -B_N || ci > B_N || cj < -B_N || cj > B_N) continue;
+        if (Math.hypot(ci * B_CELL - x, cj * B_CELL - z) > radius + B_CELL * 0.6) continue;
+        const cur = nodeIndex(l, ci, cj);
+        if (ci < B_N) {
+          navOpen[cur] |= 2;
+          navOpen[nodeIndex(l, ci + 1, cj)] |= 1;
+        }
+        if (ci > -B_N) {
+          navOpen[cur] |= 1;
+          navOpen[nodeIndex(l, ci - 1, cj)] |= 2;
+        }
+        if (cj < B_N) {
+          navOpen[cur] |= 8;
+          navOpen[nodeIndex(l, ci, cj + 1)] |= 4;
+        }
+        if (cj > -B_N) {
+          navOpen[cur] |= 4;
+          navOpen[nodeIndex(l, ci, cj - 1)] |= 8;
+        }
+        if (l > 0) navOpen[cur] |= 32;
+      }
+    }
+  }
+  cachedFlowX = NaN;
+}
 
 function cellClamp(v: number) {
   return Math.max(-B_N, Math.min(B_N, Math.round(v / B_CELL)));

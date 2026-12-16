@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
-import { CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, setWorldMap, TRAIN_Y, VEHICLE_SPOTS } from "./world";
+import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
 import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_COUNT, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
@@ -42,6 +42,33 @@ export type Tracer = { id: number; from: THREE.Vector3; to: THREE.Vector3; life:
 export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; hp: number; maxHp: number; destroyed: boolean; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
 export type Dynamite = { id: number; x: number; y: number; z: number; rot: number; exploded: boolean };
+export type RubblePiece = {
+  x: number;
+  y0: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  rotY: number;
+  tiltX: number;
+  tiltZ: number;
+  color: string;
+  box: Box;
+};
+export type CraterCrack = { x: number; y: number; z: number; radius: number; rot: number };
+export type FlyingDebris = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  size: number;
+  color: string;
+  life: number;
+};
 
 export const DYNAMITE_BLAST_RADIUS = 16;
 export const DYNAMITE_VISUAL_RADIUS = 20;
@@ -84,6 +111,10 @@ export const runtime = {
   dynamites: [] as Dynamite[],
   dynamiteBlasts: [] as { x: number; y: number; z: number; life: number }[],
   dynamiteVersion: 0,
+  worldVersion: 0,
+  rubble: [] as RubblePiece[],
+  cracks: [] as CraterCrack[],
+  debrisFx: [] as FlyingDebris[],
   missileCd: 0,
   aircraft: makeAircraft() as Aircraft[],
   piloting: -1,
@@ -108,7 +139,11 @@ const TMP = new THREE.Vector3();
 
 export function initRun() {
   const vehiclesEnabled = useGameStore.getState().vehiclesEnabled;
-  setWorldMap(useGameStore.getState().mapId);
+  setWorldMap(useGameStore.getState().mapId, true);
+  runtime.rubble = [];
+  runtime.cracks = [];
+  runtime.debrisFx = [];
+  runtime.worldVersion++;
   const a = Math.random() * Math.PI * 2;
   const off = (Math.random() - 0.5) * 500;
   const px = -Math.sin(a) * off;
@@ -513,6 +548,93 @@ export function hitDynamiteAlongRay(
   return best ? { dynamite: best, dist: bestT } : null;
 }
 
+const MAX_RUBBLE = 650;
+const MAX_CRACKS = 220;
+const MAX_DEBRIS_FX = 180;
+
+export function applyMapExplosion(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  power: "dynamite" | "nuke" | "mega",
+  bumpVersion = true,
+) {
+  const { broken, craterY } = breakWorldAt(x, y, z, radius);
+  const defaultColor = currentMap === "backrooms" ? "#c2b36e" : currentMap === "naval" ? "#7a7f85" : "#4b5563";
+
+  runtime.cracks.push({
+    x: clampMap(x),
+    y: craterY,
+    z: clampMap(z),
+    radius: power === "mega" ? 26 : power === "nuke" ? 16 : 7.5,
+    rot: Math.random() * Math.PI * 2,
+  });
+  while (runtime.cracks.length > MAX_CRACKS) runtime.cracks.shift();
+
+  const rubbleCount =
+    broken.length > 0
+      ? Math.min(power === "dynamite" ? 8 : 14, 3 + Math.ceil(broken.length * 0.65))
+      : power === "dynamite"
+        ? 4
+        : 7;
+
+  for (let i = 0; i < rubbleCount; i++) {
+    const sample = broken[i % Math.max(1, broken.length)];
+    const spread = power === "mega" ? 36 : power === "nuke" ? 22 : 9.5;
+    const ang = (i / rubbleCount) * Math.PI * 2 + Math.random() * 0.8;
+    const dist = 1.6 + Math.random() * spread;
+    const rx = clampMap((sample && i < broken.length ? (sample.x + x) * 0.5 : x) + Math.cos(ang) * dist);
+    const rz = clampMap((sample && i < broken.length ? (sample.z + z) * 0.5 : z) + Math.sin(ang) * dist);
+    const ry0 = groundAt(rx, rz, craterY + 3.5);
+    const w = 1.15 + Math.random() * 1.45;
+    const d = 1.15 + Math.random() * 1.45;
+    const h = i % 2 === 0 ? 0.45 + Math.random() * 0.24 : 0.88 + Math.random() * 0.52;
+    const color = sample?.color ?? defaultColor;
+    const box: Box = { x: rx, z: rz, w, d, h, y0: ry0, kind: "rock", color, g: 0, visual: false };
+    addDynamicBox(box);
+    runtime.rubble.push({
+      x: rx,
+      y0: ry0,
+      z: rz,
+      w,
+      h,
+      d,
+      rotY: Math.random() * Math.PI * 2,
+      tiltX: (Math.random() - 0.5) * 0.35,
+      tiltZ: (Math.random() - 0.5) * 0.35,
+      color,
+      box,
+    });
+    while (runtime.rubble.length > MAX_RUBBLE) {
+      const oldest = runtime.rubble.shift();
+      if (oldest) removeDynamicBox(oldest.box);
+    }
+  }
+
+  const fxCount = power === "mega" ? 24 : power === "nuke" ? 18 : 10;
+  for (let i = 0; i < fxCount; i++) {
+    if (runtime.debrisFx.length >= MAX_DEBRIS_FX) runtime.debrisFx.shift();
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 6 + Math.random() * (power === "dynamite" ? 14 : 24);
+    runtime.debrisFx.push({
+      x: x + (Math.random() - 0.5) * 2,
+      y: Math.max(craterY + 0.6, y + 0.5),
+      z: z + (Math.random() - 0.5) * 2,
+      vx: Math.cos(ang) * spd,
+      vy: 7 + Math.random() * (power === "dynamite" ? 11 : 18),
+      vz: Math.sin(ang) * spd,
+      rx: Math.random() * Math.PI,
+      ry: Math.random() * Math.PI,
+      size: 0.4 + Math.random() * 0.65,
+      color: broken[i % Math.max(1, broken.length)]?.color ?? defaultColor,
+      life: 1.5 + Math.random() * 0.8,
+    });
+  }
+
+  if (bumpVersion) runtime.worldVersion++;
+}
+
 export function detonateDynamite(
   start: Dynamite,
   shooterBotId: number | null,
@@ -531,6 +653,7 @@ export function detonateDynamite(
     const d = queue.shift()!;
     runtime.dynamiteBlasts.push({ x: d.x, y: d.y, z: d.z, life: 1.05 });
     sound.explosion("dynamite", Math.hypot(d.x - playerPos.x, d.z - playerPos.z));
+    applyMapExplosion(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, "dynamite", false);
 
     for (const other of runtime.dynamites) {
       if (other.exploded) continue;
@@ -580,6 +703,7 @@ export function detonateDynamite(
   if (shooterBotId === null) useGameStore.getState().recordDynamiteDetonation(1);
   runtime.dynamites = runtime.dynamites.filter((x) => !x.exploded);
   runtime.dynamiteVersion++;
+  runtime.worldVersion++;
   return killedAny;
 }
 
@@ -601,6 +725,9 @@ export function detonateAllDynamite(
     total++;
     if (runtime.dynamiteBlasts.length < 48) {
       runtime.dynamiteBlasts.push({ x: d.x, y: d.y, z: d.z, life: 1.05 });
+    }
+    if (total <= 36) {
+      applyMapExplosion(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, "dynamite", false);
     }
     for (const b of runtime.bots) {
       if (!b.alive) continue;
@@ -630,6 +757,7 @@ export function detonateAllDynamite(
   sound.explosion("dynamite", 0);
   runtime.dynamites = [];
   runtime.dynamiteVersion++;
+  runtime.worldVersion++;
   return total;
 }
 

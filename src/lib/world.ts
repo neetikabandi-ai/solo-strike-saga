@@ -1,5 +1,5 @@
 ﻿import * as THREE from "three";
-import { BACKROOMS_WORLD } from "./backrooms";
+import { BACKROOMS_WORLD, breakBackroomsNavAt, resetBackroomsNav } from "./backrooms";
 import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
@@ -576,26 +576,85 @@ const NAVAL_GROUPS: Group[] = (() => {
   return out;
 })();
 export let currentMap: MapId = "city";
-let activeGroups: Group[] = GROUPS;
+let activeGroups: Group[] = [];
 const GCELL = 48;
 const GGRID = new Map<number, number[]>();
-let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length, BACKROOMS_WORLD.groups.length));
+let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length, BACKROOMS_WORLD.groups.length, 4096));
 let stampId = 0;
+
+function addBoxToGrid(b: Box) {
+  const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
+  const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
+  for (let cx = x0; cx <= x1; cx++)
+    for (let cz = z0; cz <= z1; cz++) {
+      const k = key(cx, cz);
+      let arr = GRID.get(k);
+      if (!arr) GRID.set(k, (arr = []));
+      arr.push(b);
+    }
+}
+
+function removeBoxFromGrid(b: Box) {
+  const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
+  const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
+  for (let cx = x0; cx <= x1; cx++)
+    for (let cz = z0; cz <= z1; cz++) {
+      const arr = GRID.get(key(cx, cz));
+      if (!arr) continue;
+      const idx = arr.indexOf(b);
+      if (idx >= 0) arr.splice(idx, 1);
+    }
+}
+
+function registerGroupForBox(b: Box, idx: number) {
+  const minX = b.x - b.w / 2 - 0.2;
+  const maxX = b.x + b.w / 2 + 0.2;
+  const minZ = b.z - b.d / 2 - 0.2;
+  const maxZ = b.z + b.d / 2 + 0.2;
+  const top = b.y0 + b.h;
+  const existing = activeGroups[idx];
+  if (existing) {
+    existing.minX = Math.min(existing.minX, minX);
+    existing.maxX = Math.max(existing.maxX, maxX);
+    existing.minZ = Math.min(existing.minZ, minZ);
+    existing.maxZ = Math.max(existing.maxZ, maxZ);
+    existing.top = Math.max(existing.top, top);
+    existing.items.push(b);
+  }
+  for (let cx = Math.floor(minX / GCELL); cx <= Math.floor(maxX / GCELL); cx++)
+    for (let cz = Math.floor(minZ / GCELL); cz <= Math.floor(maxZ / GCELL); cz++) {
+      const k = key(cx, cz);
+      let a = GGRID.get(k);
+      if (!a) GGRID.set(k, (a = []));
+      if (!a.includes(idx)) a.push(idx);
+    }
+}
+
 function rebuildGrid() {
   GRID.clear();
+  const byG = new Map<number, Box[]>();
   for (const b of OBSTACLES) {
-    const x0 = Math.floor((b.x - b.w / 2) / CELL), x1 = Math.floor((b.x + b.w / 2) / CELL);
-    const z0 = Math.floor((b.z - b.d / 2) / CELL), z1 = Math.floor((b.z + b.d / 2) / CELL);
-    for (let cx = x0; cx <= x1; cx++)
-      for (let cz = z0; cz <= z1; cz++) {
-        const k = key(cx, cz);
-        let arr = GRID.get(k);
-        if (!arr) GRID.set(k, (arr = []));
-        arr.push(b);
-      }
+    addBoxToGrid(b);
+    let arr = byG.get(b.g);
+    if (!arr) byG.set(b.g, (arr = []));
+    arr.push(b);
   }
-  activeGroups = currentMap === "naval" ? NAVAL_GROUPS : currentMap === "backrooms" ? BACKROOMS_WORLD.groups : GROUPS;
-  if (STAMP.length < activeGroups.length) STAMP = new Uint32Array(activeGroups.length);
+  const built: Group[] = [];
+  for (const items of byG.values()) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, top = 0;
+    for (const b of items) {
+      minX = Math.min(minX, b.x - b.w / 2);
+      maxX = Math.max(maxX, b.x + b.w / 2);
+      minZ = Math.min(minZ, b.z - b.d / 2);
+      maxZ = Math.max(maxZ, b.z + b.d / 2);
+      top = Math.max(top, b.y0 + b.h);
+    }
+    const idx = built.length;
+    for (const b of items) b.g = idx;
+    built.push({ minX: minX - 0.2, maxX: maxX + 0.2, minZ: minZ - 0.2, maxZ: maxZ + 0.2, top, items });
+  }
+  activeGroups = built;
+  if (STAMP.length < activeGroups.length + 1024) STAMP = new Uint32Array(activeGroups.length + 1024);
   GGRID.clear();
   activeGroups.forEach((g, idx) => {
     for (let cx = Math.floor(g.minX / GCELL); cx <= Math.floor(g.maxX / GCELL); cx++)
@@ -835,11 +894,152 @@ const BACKROOMS_DATA = {
 };
 const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
 /** Swap every shared world table in place so all importers see the chosen map. */
-export function setWorldMap(id: MapId) {
-  if (id === currentMap) return;
+export function setWorldMap(id: MapId, force = false) {
+  if (id === currentMap && !force) return;
   currentMap = id;
   const d = id === "naval" ? NAVAL_DATA : id === "backrooms" ? BACKROOMS_DATA : CITY_DATA;
-  swap(OBSTACLES, d.obstacles); swap(CHEST_SPOTS, d.chests); swap(PADS, d.pads); swap(VEHICLE_SPOTS, d.vehicles);
-  swap(TOWER_TOPS, d.tops); swap(POIS, d.pois); swap(NEON, d.neon); swap(LAMPS, d.lamps);
+  swap(OBSTACLES, d.obstacles.map((b) => ({ ...b })));
+  swap(CHEST_SPOTS, d.chests);
+  swap(PADS, d.pads);
+  swap(VEHICLE_SPOTS, d.vehicles);
+  swap(TOWER_TOPS, d.tops);
+  swap(POIS, d.pois);
+  swap(NEON, d.neon);
+  swap(LAMPS, d.lamps);
+  if (id === "backrooms") resetBackroomsNav();
   rebuildGrid();
+}
+
+export function addDynamicBox(b: Box) {
+  const idx = activeGroups.length;
+  b.g = idx;
+  activeGroups.push({
+    minX: b.x - b.w / 2 - 0.2,
+    maxX: b.x + b.w / 2 + 0.2,
+    minZ: b.z - b.d / 2 - 0.2,
+    maxZ: b.z + b.d / 2 + 0.2,
+    top: b.y0 + b.h,
+    items: [],
+  });
+  if (STAMP.length <= activeGroups.length) STAMP = new Uint32Array(activeGroups.length + 1024);
+  OBSTACLES.push(b);
+  addBoxToGrid(b);
+  registerGroupForBox(b, idx);
+}
+
+export function removeDynamicBox(b: Box) {
+  removeBoxFromGrid(b);
+  const g = activeGroups[b.g];
+  if (g) {
+    const gi = g.items.indexOf(b);
+    if (gi >= 0) g.items.splice(gi, 1);
+  }
+  const oi = OBSTACLES.indexOf(b);
+  if (oi >= 0) OBSTACLES.splice(oi, 1);
+}
+
+export type BrokenSample = { x: number; y0: number; z: number; color: string; mat?: NavalMat };
+
+/** Carves & breaks obstacles around an explosion and keeps collision GRID + raycast GGRID accurate. */
+export function breakWorldAt(bx: number, by: number, bz: number, radius: number): { broken: BrokenSample[]; craterY: number } {
+  const candidates = new Set<Box>();
+  const r2 = radius * radius;
+  const qR = radius + 2;
+  const x0 = Math.floor((bx - qR) / CELL), x1 = Math.floor((bx + qR) / CELL);
+  const z0 = Math.floor((bz - qR) / CELL), z1 = Math.floor((bz + qR) / CELL);
+  for (let cx = x0; cx <= x1; cx++) {
+    for (let cz = z0; cz <= z1; cz++) {
+      const arr = GRID.get(key(cx, cz));
+      if (arr) for (const b of arr) candidates.add(b);
+    }
+  }
+
+  const removed = new Set<Box>();
+  const remnants: Box[] = [];
+  const broken: BrokenSample[] = [];
+
+  for (const b of candidates) {
+    // Keep outer perimeter boundary walls intact so players never fall off the world edge
+    if ((b.w > 900 || b.d > 900) && (Math.abs(b.x) > 640 || Math.abs(b.z) > 640)) continue;
+
+    const hx = b.w / 2;
+    const hz = b.d / 2;
+    const cx = THREE.MathUtils.clamp(bx, b.x - hx, b.x + hx);
+    const cy = THREE.MathUtils.clamp(by, b.y0, b.y0 + b.h);
+    const cz = THREE.MathUtils.clamp(bz, b.z - hz, b.z + hz);
+    const dx = bx - cx;
+    const dy = by - cy;
+    const dz = bz - cz;
+    if (dx * dx + dy * dy + dz * dz > r2) continue;
+
+    removed.add(b);
+    removeBoxFromGrid(b);
+    const grp = activeGroups[b.g];
+    if (grp) {
+      const gi = grp.items.indexOf(b);
+      if (gi >= 0) grp.items.splice(gi, 1);
+    }
+
+    if (broken.length < 28) {
+      broken.push({ x: cx, y0: b.y0, z: cz, color: b.color, ...(b.mat ? { mat: b.mat } : {}) });
+    }
+
+    // Split long walls, floors, and bridges around the blast rather than deleting huge runs cleanly
+    if (b.w >= 12 && b.w >= b.d * 1.3) {
+      const cutR = Math.max(3.2, Math.sqrt(Math.max(9, r2 - dy * dy - dz * dz)));
+      const xMin = b.x - hx;
+      const xMax = b.x + hx;
+      const c0 = Math.max(xMin, bx - cutR);
+      const c1 = Math.min(xMax, bx + cutR);
+      if (c0 - xMin >= 1.2) {
+        const rem: Box = { ...b, x: (xMin + c0) / 2, w: c0 - xMin };
+        remnants.push(rem);
+      }
+      if (xMax - c1 >= 1.2) {
+        const rem: Box = { ...b, x: (c1 + xMax) / 2, w: xMax - c1 };
+        remnants.push(rem);
+      }
+    } else if (b.d >= 12 && b.d >= b.w * 1.3) {
+      const cutR = Math.max(3.2, Math.sqrt(Math.max(9, r2 - dy * dy - dx * dx)));
+      const zMin = b.z - hz;
+      const zMax = b.z + hz;
+      const c0 = Math.max(zMin, bz - cutR);
+      const c1 = Math.min(zMax, bz + cutR);
+      if (c0 - zMin >= 1.2) {
+        const rem: Box = { ...b, z: (zMin + c0) / 2, d: c0 - zMin };
+        remnants.push(rem);
+      }
+      if (zMax - c1 >= 1.2) {
+        const rem: Box = { ...b, z: (c1 + zMax) / 2, d: zMax - c1 };
+        remnants.push(rem);
+      }
+    } else if (b.kind === "tower" && b.h >= 16) {
+      // Leave a ruined concrete stump at the base of blasted skyscrapers/towers
+      const stumpH = by > b.y0 + 6 ? Math.min(b.h - 4, Math.max(3, by - b.y0 - radius * 0.45)) : Math.min(4.5, b.h * 0.25);
+      if (stumpH >= 2.2) {
+        remnants.push({ ...b, h: stumpH });
+      }
+    }
+  }
+
+  if (removed.size > 0 || remnants.length > 0) {
+    let write = 0;
+    for (let read = 0; read < OBSTACLES.length; read++) {
+      const item = OBSTACLES[read]!;
+      if (!removed.has(item)) OBSTACLES[write++] = item;
+    }
+    OBSTACLES.length = write;
+    for (const rem of remnants) {
+      OBSTACLES.push(rem);
+      addBoxToGrid(rem);
+      registerGroupForBox(rem, rem.g);
+    }
+  }
+
+  if (currentMap === "backrooms") {
+    breakBackroomsNavAt(bx, by, bz, radius);
+  }
+
+  const craterY = groundAt(bx, bz, by + 1.5);
+  return { broken, craterY };
 }
