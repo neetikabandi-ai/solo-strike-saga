@@ -7,9 +7,11 @@ import type { MapId } from "../lib/naval";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES, type Box } from "../lib/world";
 import {
   makeBackroomsCarpetTexture,
+  makeBackroomsWallBumpTexture,
   makeBackroomsWallTexture,
   makeConcreteTexture,
   makeGroundTexture,
+  makeSurfaceBumpTexture,
   makeWaterColorTexture,
   makeWaterNormalTexture,
   makeWindowTexture,
@@ -116,8 +118,15 @@ export function Ground() {
     t.repeat.set(160, 160);
     return t;
   }, []);
+  const roadBump = useMemo(() => makeSurfaceBumpTexture(160, 4), []);
   const carpetTex = useMemo(() => makeBackroomsCarpetTexture(), []);
-  useEffect(() => () => { tex.dispose(); carpetTex.dispose(); }, [tex, carpetTex]);
+  const carpetBump = useMemo(() => makeSurfaceBumpTexture(90, 4), []);
+  useEffect(() => () => {
+    tex.dispose();
+    roadBump.dispose();
+    carpetTex.dispose();
+    carpetBump.dispose();
+  }, [tex, roadBump, carpetTex, carpetBump]);
 
   if (mapId === "naval") {
     return (
@@ -134,7 +143,7 @@ export function Ground() {
       <group>
         <mesh rotation-x={-Math.PI / 2} receiveShadow>
           <planeGeometry args={[MAP_SIZE + 40, MAP_SIZE + 40]} />
-          <meshStandardMaterial map={carpetTex} color="#f5e9b5" roughness={0.95} metalness={0.02} />
+          <meshStandardMaterial map={carpetTex} bumpMap={carpetBump} bumpScale={0.06} color="#f5e9b5" roughness={0.93} metalness={0.02} />
         </mesh>
         <mesh rotation-x={-Math.PI / 2} position-y={-0.6}>
           <planeGeometry args={[6000, 6000]} />
@@ -148,12 +157,12 @@ export function Ground() {
     <group>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[MAP_SIZE + 40, MAP_SIZE + 40]} />
-        <meshStandardMaterial map={tex} color="#9aa0b4" roughness={0.55} metalness={0.2} />
+        <meshStandardMaterial map={tex} bumpMap={roadBump} bumpScale={0.05} color="#9aa0b4" roughness={0.5} metalness={0.22} />
       </mesh>
       {/* sea around the island */}
       <mesh rotation-x={-Math.PI / 2} position-y={-0.6}>
         <planeGeometry args={[6000, 6000]} />
-        <meshStandardMaterial color="#0b1330" roughness={0.15} metalness={0.6} />
+        <meshStandardMaterial color="#0b1330" roughness={0.14} metalness={0.72} />
       </mesh>
     </group>
   );
@@ -336,9 +345,17 @@ function NavalTexturedStructures() {
 
 function ProceduralStructures({ mapId }: { mapId: MapId }) {
   const concrete = useMemo(() => makeConcreteTexture(), []);
+  const concreteBump = useMemo(() => makeSurfaceBumpTexture(1, 4), []);
   const windows = useMemo(() => makeWindowTexture(), []);
   const backroomsWall = useMemo(() => makeBackroomsWallTexture(), []);
-  useEffect(() => () => { concrete.dispose(); windows.dispose(); backroomsWall.dispose(); }, [concrete, windows, backroomsWall]);
+  const backroomsWallBump = useMemo(() => makeBackroomsWallBumpTexture(), []);
+  useEffect(() => () => {
+    concrete.dispose();
+    concreteBump.dispose();
+    windows.dispose();
+    backroomsWall.dispose();
+    backroomsWallBump.dispose();
+  }, [concrete, concreteBump, windows, backroomsWall, backroomsWallBump]);
   const backrooms = mapId === "backrooms";
   const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower" && (!backrooms || (b.kind !== "floor" && b.kind !== "step"))), [mapId, backrooms]);
   const decks = useMemo(() => (backrooms ? OBSTACLES.filter((b) => b.visual !== false && (b.kind === "floor" || b.kind === "step")) : []), [mapId, backrooms]);
@@ -406,34 +423,40 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
   return (
     <group>
-      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} receiveShadow={mapId === "city" || backrooms}>
+      <instancedMesh ref={solidRef} args={[undefined, undefined, solids.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city" || backrooms}>
         <boxGeometry />
-        <meshStandardMaterial map={backrooms ? backroomsWall : concrete} roughness={backrooms ? 0.88 : 0.8} />
+        <meshStandardMaterial
+          map={backrooms ? backroomsWall : concrete}
+          bumpMap={backrooms ? backroomsWallBump : concreteBump}
+          bumpScale={backrooms ? 0.06 : 0.045}
+          roughness={backrooms ? 0.84 : 0.72}
+          metalness={backrooms ? 0.04 : 0.08}
+        />
       </instancedMesh>
       {backrooms && decks.length > 0 && (
         <instancedMesh ref={deckRef} args={[undefined, undefined, decks.length]} receiveShadow>
           <boxGeometry />
-          <meshStandardMaterial map={concrete} roughness={0.85} />
+          <meshStandardMaterial map={concrete} bumpMap={concreteBump} bumpScale={0.04} roughness={0.82} />
         </instancedMesh>
       )}
       {backrooms && BACKROOMS_WORLD.hatches.length > 0 && (
         <instancedMesh ref={hatchRef} args={[undefined, undefined, BACKROOMS_WORLD.hatches.length]}>
           <boxGeometry />
-          <meshStandardMaterial roughness={0.55} metalness={0.35} />
+          <meshStandardMaterial roughness={0.42} metalness={0.5} />
         </instancedMesh>
       )}
       <instancedMesh ref={towerRef} args={[undefined, undefined, towers.length]} castShadow={mapId === "city" || backrooms} receiveShadow={mapId === "city" || backrooms}>
         <boxGeometry />
         {backrooms ? (
-          <meshStandardMaterial map={backroomsWall} roughness={0.86} />
+          <meshStandardMaterial map={backroomsWall} bumpMap={backroomsWallBump} bumpScale={0.06} roughness={0.82} />
         ) : (
           <meshStandardMaterial
             map={windows}
             emissiveMap={windows}
             emissive={mapId === "naval" ? "#b7d5e8" : "#ffd9a0"}
-            emissiveIntensity={mapId === "naval" ? 0.2 : 0.9}
-            roughness={0.4}
-            metalness={0.4}
+            emissiveIntensity={mapId === "naval" ? 0.2 : 0.95}
+            roughness={0.32}
+            metalness={0.5}
           />
         )}
       </instancedMesh>

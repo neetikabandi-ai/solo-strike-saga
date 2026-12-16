@@ -156,6 +156,67 @@ export function makeBackroomsCarpetTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Tactile bump map for asphalt roads, concrete slabs, and urban ground. */
+export function makeSurfaceBumpTexture(repeat = 24, gridLines = 4): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 3200; i++) {
+    const v = 95 + ((Math.random() * 75) | 0);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(Math.random() * size, Math.random() * size, 2 + Math.random() * 4, 2 + Math.random() * 4);
+  }
+  ctx.strokeStyle = "#484848";
+  ctx.lineWidth = 2;
+  const step = size / gridLines;
+  for (let i = 0; i <= gridLines; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * step, 0);
+    ctx.lineTo(i * step, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i * step);
+    ctx.lineTo(size, i * step);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Vertical fluted wallpaper + recessed baseboard bump map for Backrooms corridors. */
+export function makeBackroomsWallBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#868686";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "#a8a8a8";
+  ctx.lineWidth = 2;
+  for (let x = 16; x < size; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, size);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#525252";
+  ctx.fillRect(0, size - 16, size, 3);
+  ctx.fillStyle = "#b4b4b4";
+  ctx.fillRect(0, size - 13, size, 13);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** Concrete wall texture with panel seams and grime. */
 export function makeConcreteTexture(): THREE.CanvasTexture {
   const size = 256;

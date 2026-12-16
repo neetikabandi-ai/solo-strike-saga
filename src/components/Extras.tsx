@@ -51,23 +51,33 @@ function Car({ id }: { id: number }) {
   const wheels: [number, number][] = [[-1, -1.3], [1, -1.3], [-1, 1.3], [1, 1.3]];
   return (
     <group ref={g}>
-      <mesh position={[0, 0.8, 0]} castShadow>
+      <mesh position={[0, 0.8, 0]} castShadow receiveShadow>
         <boxGeometry args={[2, 0.6, 3.6]} />
-        <meshStandardMaterial ref={bodyMat} color="#e2572b" />
+        <meshStandardMaterial ref={bodyMat} color="#e2572b" metalness={0.55} roughness={0.22} />
       </mesh>
       <mesh position={[0, 1.4, 0.3]} castShadow>
         <boxGeometry args={[1.7, 0.6, 1.6]} />
-        <meshStandardMaterial color="#1f2937" />
+        <meshStandardMaterial color="#111827" metalness={0.88} roughness={0.12} />
       </mesh>
       <mesh position={[0, 1.1, -1.6]}>
         <boxGeometry args={[1.8, 0.2, 0.3]} />
-        <meshStandardMaterial color="#fef3c7" emissive="#fef3c7" emissiveIntensity={0.5} />
+        <meshStandardMaterial color="#fef3c7" emissive="#fef3c7" emissiveIntensity={0.85} />
+      </mesh>
+      <mesh position={[0, 0.9, 1.81]}>
+        <boxGeometry args={[1.7, 0.16, 0.08]} />
+        <meshBasicMaterial color="#ef4444" toneMapped={false} />
       </mesh>
       {wheels.map(([x, z], i) => (
-        <mesh key={i} position={[x * 1.05, 0.45, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.45, 0.45, 0.35, 12]} />
-          <meshStandardMaterial color="#111" />
-        </mesh>
+        <group key={i} position={[x * 1.05, 0.45, z]} rotation={[0, 0, Math.PI / 2]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.45, 0.45, 0.35, 14]} />
+            <meshStandardMaterial color="#111" roughness={0.85} />
+          </mesh>
+          <mesh>
+            <cylinderGeometry args={[0.25, 0.25, 0.37, 10]} />
+            <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.25} />
+          </mesh>
+        </group>
       ))}
     </group>
   );
@@ -347,6 +357,7 @@ export function Dynamites() {
   const tapeRef = useRef<THREE.InstancedMesh>(null);
   const fuseRef = useRef<THREE.InstancedMesh>(null);
   const sparkRef = useRef<THREE.InstancedMesh>(null);
+  const coreRefs = useRef<(THREE.Mesh | null)[]>([]);
   const fireRefs = useRef<(THREE.Mesh | null)[]>([]);
   const shockRefs = useRef<(THREE.Mesh | null)[]>([]);
 
@@ -401,24 +412,34 @@ export function Dynamites() {
 
     for (let i = 0; i < DYN_BLAST_POOL; i++) {
       const b = runtime.dynamiteBlasts[i];
+      const cr = coreRefs.current[i];
       const f = fireRefs.current[i];
       const s = shockRefs.current[i];
+      if (cr) {
+        cr.visible = !!b;
+        if (b) {
+          const k = 1 - b.life / 1.05;
+          cr.position.set(b.x, b.y + 0.5, b.z);
+          cr.scale.setScalar(1.4 + k * (DYNAMITE_VISUAL_RADIUS * 0.52));
+          (cr.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.95 * (1 - k * 1.4));
+        }
+      }
       if (f) {
         f.visible = !!b;
         if (b) {
           const k = 1 - b.life / 1.05;
-          f.position.set(b.x, b.y, b.z);
-          f.scale.setScalar(3 + k * DYNAMITE_VISUAL_RADIUS);
-          (f.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+          f.position.set(b.x, b.y + 0.4, b.z);
+          f.scale.setScalar(2 + k * DYNAMITE_VISUAL_RADIUS);
+          (f.material as THREE.MeshBasicMaterial).opacity = 0.82 * (1 - k);
         }
       }
       if (s) {
         s.visible = !!b;
         if (b) {
           const k = 1 - b.life / 1.05;
-          s.position.set(b.x, b.y, b.z);
-          s.scale.setScalar(5 + k * (DYNAMITE_VISUAL_RADIUS * 1.25));
-          (s.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k);
+          s.position.set(b.x, b.y + 0.25, b.z);
+          s.scale.setScalar(2.6 + k * (DYNAMITE_VISUAL_RADIUS * 1.2));
+          (s.material as THREE.MeshBasicMaterial).opacity = 0.5 * (1 - k);
         }
       }
     }
@@ -444,12 +465,16 @@ export function Dynamites() {
       </instancedMesh>
       {Array.from({ length: DYN_BLAST_POOL }, (_, i) => (
         <group key={`db-${i}`}>
+          <mesh ref={(el) => { coreRefs.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 14, 10]} />
+            <meshBasicMaterial color="#fff7cc" transparent opacity={0.95} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
           <mesh ref={(el) => { fireRefs.current[i] = el; }} visible={false}>
-            <sphereGeometry args={[1, 16, 10]} />
-            <meshBasicMaterial color="#ff5a1f" transparent opacity={0.85} depthWrite={false} toneMapped={false} />
+            <sphereGeometry args={[1, 16, 12]} />
+            <meshBasicMaterial color="#ff5a1f" transparent opacity={0.82} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
           </mesh>
           <mesh ref={(el) => { shockRefs.current[i] = el; }} visible={false}>
-            <sphereGeometry args={[1, 16, 10]} />
+            <sphereGeometry args={[1, 16, 12]} />
             <meshBasicMaterial color="#fde047" transparent opacity={0.5} depthWrite={false} toneMapped={false} />
           </mesh>
         </group>

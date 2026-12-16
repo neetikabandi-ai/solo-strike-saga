@@ -43,8 +43,8 @@ export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
 export type Dynamite = { id: number; x: number; y: number; z: number; rot: number; exploded: boolean };
 
-export const DYNAMITE_BLAST_RADIUS = 52;
-export const DYNAMITE_VISUAL_RADIUS = 62;
+export const DYNAMITE_BLAST_RADIUS = 16;
+export const DYNAMITE_VISUAL_RADIUS = 20;
 
 const A = ["Jonesy", "Peely", "Fishstick", "Midas", "Raven", "Drift", "Ramirez", "Banshee", "Lynx", "Meowscles", "Brutus", "Skye", "Ruckus", "Aura", "Crystal", "Calamity"];
 const B = ["TTV", "YT", "Pro", "OG", "", "", "xX", "Sweaty", "Default", "Cranky"];
@@ -534,7 +534,7 @@ export function detonateDynamite(
 
     for (const other of runtime.dynamites) {
       if (other.exploded) continue;
-      if (Math.hypot(other.x - d.x, other.y - d.y, other.z - d.z) <= 36) {
+      if (Math.hypot(other.x - d.x, other.y - d.y, other.z - d.z) <= 14) {
         other.exploded = true;
         queue.push(other);
       }

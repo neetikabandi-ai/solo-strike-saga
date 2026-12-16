@@ -1063,9 +1063,9 @@ export function Bots() {
             const len = RAY.length();
             RAY.normalize();
             if (rayBlocked(EYE, RAY, Math.max(0, len - 0.6))) continue;
-            const playerNear = !playerCloaked && runtime.grace <= 0 && Math.hypot(player.x - d.x, player.z - d.z) < 28;
+            const playerNear = !playerCloaked && runtime.grace <= 0 && Math.hypot(player.x - d.x, player.z - d.z) < 15;
             const botNear = runtime.bots.some(
-              (o) => o !== bot && o.alive && Math.hypot(o.pos.x - d.x, o.pos.z - d.z) < 28,
+              (o) => o !== bot && o.alive && Math.hypot(o.pos.x - d.x, o.pos.z - d.z) < 15,
             );
             if (playerNear || botNear) {
               baitDyn = d;
