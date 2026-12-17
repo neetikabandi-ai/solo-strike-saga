@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed } from "../lib/input";
-import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
+import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -72,6 +72,64 @@ export function Player() {
         set({ inIronMan: false, ironManInvisible: false, ironManMach40: false, ironManPoison: false, ironManShield: false });
       }
     };
+    const inAnyVehicle =
+      runtime.driving >= 0 ||
+      runtime.tank >= 0 ||
+      runtime.piloting >= 0 ||
+      runtime.hydrofoil >= 0 ||
+      runtime.sub >= 0 ||
+      runtime.vessel >= 0 ||
+      runtime.mooredShip >= 0 ||
+      runtime.riding >= 0 ||
+      runtime.ridingTrain >= 0 ||
+      runtime.ironManMounted;
+    if (inAnyVehicle && runtime.jetpackActive) {
+      runtime.jetpackActive = false;
+      set({ jetpackActive: false });
+    }
+    let nearFuelName: string | null = null;
+    if (phase === "playing") {
+      const refuelRange =
+        runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted ? 14 : 7.5;
+      for (const fs of runtime.fuelStations) {
+        if (Math.abs(fs.y - height.current) <= 7.5 && Math.hypot(fs.x - pos.x, fs.z - pos.z) <= refuelRange) {
+          nearFuelName = fs.name;
+          if (runtime.jetpackFuel < JETPACK_MAX_FUEL) {
+            runtime.jetpackFuel = Math.min(JETPACK_MAX_FUEL, runtime.jetpackFuel + 48 * dt);
+          }
+          if (runtime.driving >= 0 && runtime.vehicles[runtime.driving]) {
+            const v = runtime.vehicles[runtime.driving]!;
+            if (!v.destroyed && v.hp < v.maxHp) {
+              v.hp = Math.min(v.maxHp, v.hp + 38 * dt);
+              syncVehicleHud("Sports Car", v.hp, v.maxHp);
+            }
+          } else if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
+            const tk = runtime.tanks[runtime.tank]!;
+            if (!tk.destroyed && tk.hp < tk.maxHp) {
+              tk.hp = Math.min(tk.maxHp, tk.hp + 45 * dt);
+              syncVehicleHud(tk.name, tk.hp, tk.maxHp);
+            }
+          } else if (runtime.hydrofoil >= 0 && navalFleet.hydrofoils[runtime.hydrofoil]) {
+            const hf = navalFleet.hydrofoils[runtime.hydrofoil]!;
+            if (!hf.destroyed && hf.hp < hf.maxHp) {
+              hf.hp = Math.min(hf.maxHp, hf.hp + 45 * dt);
+              syncVehicleHud(hf.name, hf.hp, hf.maxHp);
+            }
+          } else if (runtime.piloting >= 0 && runtime.aircraft[runtime.piloting]) {
+            const ac = runtime.aircraft[runtime.piloting]!;
+            if (!ac.destroyed && ac.hp < ac.maxHp) {
+              ac.hp = Math.min(ac.maxHp, ac.hp + 45 * dt);
+              syncVehicleHud(ac.kind === "jet" ? "Fighter Jet" : "Helicopter", ac.hp, ac.maxHp);
+            }
+          }
+          break;
+        }
+      }
+      const roundedFuel = Math.round(runtime.jetpackFuel);
+      if (roundedFuel !== Math.round(store.jetpackFuel) || runtime.jetpackActive !== store.jetpackActive) {
+        set({ jetpackFuel: runtime.jetpackFuel, jetpackActive: runtime.jetpackActive });
+      }
+    }
     const clearVehicleHud = () => {
       const cur = useGameStore.getState();
       if (cur.vehicleName !== null || cur.vehicleHp > 0 || cur.vehicleMaxHp > 0) {
@@ -143,6 +201,11 @@ export function Player() {
     } else if (runtime.ridingTrain >= 0) {
       audioMode = "train";
       audioSpeed = 28;
+    } else if (runtime.jetpackActive && runtime.jetpackFuel > 0) {
+      audioMode = "jetpack";
+      audioSpeed = (keys.has("KeyW") || keys.has("KeyS") || keys.has("KeyA") || keys.has("KeyD")) ? JETPACK_SPEED : 16;
+      audioAfterburner = true;
+      audioAirborne = true;
     }
     sound.updateContinuous({
       active: audioActive,
@@ -498,6 +561,15 @@ export function Player() {
         } else {
           store.pushFeed("No bosses remaining!");
         }
+      } else if (t.fuelStation !== undefined && runtime.fuelStations[t.fuelStation]) {
+        const fs = runtime.fuelStations[t.fuelStation]!;
+        runtime.ridingTrain = -1;
+        runtime.jetpackActive = false;
+        runtime.jetpackFuel = JETPACK_MAX_FUEL;
+        pos.set(fs.x, fs.y, fs.z);
+        height.current = fs.y;
+        set({ jetpackFuel: JETPACK_MAX_FUEL, jetpackActive: false });
+        store.pushFeed(`Teleported to ${fs.name} (Fuel 100%)`);
       } else if (t.train) {
         const lead = trainCars[0]!;
         runtime.ridingTrain = -1;
@@ -1545,29 +1617,67 @@ export function Player() {
       }
     }
 
-    // ---- on foot -------------------------------------------------
+    // ---- on foot & 180 km/h Jetpack ------------------------------
     const crouching = k.has("ControlLeft") || k.has("KeyC");
     const w = store.slots[store.slot] ?? null;
     const spec = w ? WEAPONS[w.kind] : null;
     const aiming = mouse.aiming && !!w;
+    let floor = groundAt(pos.x, pos.z, height.current);
+    if (currentMap === "city" && height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
+    const onGroundBefore = height.current <= floor + 0.05;
+
+    if (pressed.has("KeyJ") && !inAnyVehicle) {
+      if (runtime.jetpackActive) {
+        runtime.jetpackActive = false;
+      } else if (runtime.jetpackFuel > 0) {
+        runtime.jetpackActive = true;
+        vy.current = Math.max(vy.current, 6.5);
+        sound.jump();
+      } else {
+        store.pushFeed("Jetpack out of fuel! Visit any ⛽ Refuel Station.");
+      }
+      set({ jetpackActive: runtime.jetpackActive });
+    } else if (!onGroundBefore && pressed.has("Space") && !runtime.jetpackActive && runtime.jetpackFuel > 0) {
+      runtime.jetpackActive = true;
+      vy.current = Math.max(vy.current, 5.5);
+      set({ jetpackActive: true });
+    }
+
+    const jetFlying = runtime.jetpackActive && runtime.jetpackFuel > 0;
     const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
-    const speed = crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
+    const speed = jetFlying ? JETPACK_SPEED : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
     MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
     const moving = MOVE.lengthSq() > 0;
     if (moving) {
       MOVE.normalize().multiplyScalar(speed * dt);
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
+      if (jetFlying) store.updateMaxSpeed(180);
     }
-    let floor = groundAt(pos.x, pos.z, height.current);
-    if (currentMap === "city" && height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
     const onGround = height.current <= floor + 0.001;
-    if (k.has("Space") && onGround && vy.current <= 0) {
+    if (jetFlying) {
+      if (k.has("Space")) {
+        vy.current += (16 - vy.current) * (1 - Math.exp(-8 * dt));
+      } else if (crouching) {
+        vy.current += (-14 - vy.current) * (1 - Math.exp(-8 * dt));
+      } else {
+        vy.current *= Math.exp(-6 * dt);
+      }
+      if (!onGround || k.has("Space") || moving) {
+        runtime.jetpackFuel = Math.max(0, runtime.jetpackFuel - 8.5 * dt);
+        if (runtime.jetpackFuel <= 0) {
+          runtime.jetpackFuel = 0;
+          runtime.jetpackActive = false;
+          set({ jetpackFuel: 0, jetpackActive: false });
+          store.pushFeed("Jetpack fuel depleted! Find a ⛽ Refuel Station.");
+        }
+      }
+    } else if (k.has("Space") && onGround && vy.current <= 0) {
       vy.current = 7.2;
       sound.jump();
     }
     lastVy.current = vy.current;
-    vy.current -= GRAVITY * dt;
-    height.current += vy.current * dt;
+    if (!jetFlying) vy.current -= GRAVITY * dt;
+    height.current = Math.min(240, height.current + vy.current * dt);
 
     if (vy.current > 0 && collides(pos.x, pos.z, 0.3, height.current)) {
       height.current -= vy.current * dt;
@@ -1620,7 +1730,7 @@ export function Player() {
       }
     }
     if (height.current <= floor) {
-      if (wasAir.current && lastVy.current < -5) sound.land(-lastVy.current);
+      if (wasAir.current && !jetFlying && lastVy.current < -5) sound.land(-lastVy.current);
       wasAir.current = false;
       height.current = floor;
       vy.current = 0;
@@ -1798,11 +1908,14 @@ export function Player() {
             ? `Press E to ride ${runtime.transit[nearRide]!.kind}`
             : nearCar >= 0
               ? "Press E to drive"
-              : null;
+              : nearFuelName
+                ? `⛽ ${nearFuelName} · Jetpack Fuel ${Math.round(runtime.jetpackFuel)}%`
+                : null;
 
     if (prompt !== store.prompt) set({ prompt });
 
     if (nearIronMan >= 0 && pressed.has("KeyE")) {
+      runtime.jetpackActive = false;
       cancelActions();
       const im = runtime.ironMen[nearIronMan]!;
       sound.vehicleMount("ironman");

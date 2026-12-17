@@ -178,6 +178,10 @@ function Minimap() {
         ctx.stroke();
         ctx.fillStyle = "#facc15";
         for (const pd of PADS) ctx.fillRect(m(pd.x) - 1.5, m(pd.z) - 1.5, 3, 3);
+        ctx.fillStyle = "#22c55e";
+        for (const fs of runtime.fuelStations) {
+          ctx.fillRect(m(fs.x) - 2.5, m(fs.z) - 2.5, 5, 5);
+        }
         ctx.fillStyle = "#f97316";
         for (const v of runtime.vehicles) if (!v.destroyed) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
         ctx.fillStyle = "#84cc16";
@@ -296,6 +300,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const goBoss = () => {
     sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, boss: true };
+    onClose();
+  };
+  const goFuel = (fuelStation: number) => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, fuelStation };
     onClose();
   };
 
@@ -517,6 +526,20 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </>
         )}
 
+        <h3 className="mb-2 text-xs font-bold uppercase text-emerald-400">⛽ Refuelling Stations · Jetpack Fuel (180 km/h) & Vehicle Repair</h3>
+        <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {runtime.fuelStations.map((fs, i) => (
+            <button
+              key={fs.id}
+              onClick={() => goFuel(i)}
+              className="rounded border border-emerald-500/60 bg-emerald-950/50 px-2.5 py-2 text-left text-xs transition-colors hover:bg-emerald-600 hover:text-black"
+            >
+              <div className="font-bold text-emerald-300">⛽ {fs.name}</div>
+              <div className="text-[10px] opacity-75">({Math.round(fs.x)}, {Math.round(fs.z)}) · Y={Math.round(fs.y)}m</div>
+            </button>
+          ))}
+        </div>
+
         <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : backrooms ? "Maze Sectors" : "Districts"}</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{POIS.map((d) => <Btn key={d.name} d={d} />)}</div>
         {city && (
@@ -666,7 +689,8 @@ export function HUD() {
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
-            <li>WASD move · Shift sprint · C crouch · Space jump</li>
+            <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack (180 km/h)</b></li>
+            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Jetpack Fuel & repair vehicles (both modes!)</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
             {s.vehiclesEnabled && (
@@ -675,7 +699,7 @@ export function HUD() {
                 <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
               </>
             )}
-            <li>M teleport menu ({naval ? "Iron Man, tanks, hydrofoils, ships, subs & islands" : backrooms ? "Iron Man, buses, taxis, tanks, hydrofoils & maze sectors" : "Iron Man, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
+            <li>M teleport menu ({naval ? "Iron Man, fuel, tanks, hydrofoils, ships, subs & islands" : backrooms ? "Iron Man, fuel, buses, taxis, tanks, hydrofoils & maze sectors" : "Iron Man, fuel, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
           </ul>
           <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
             <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
@@ -822,6 +846,12 @@ export function HUD() {
           </div>
         )}
         <div className="w-80 space-y-1">
+          <div className="h-2 overflow-hidden rounded bg-card/70">
+            <div
+              className={`h-full transition-all ${s.jetpackActive ? "bg-emerald-400" : s.jetpackFuel < 25 ? "bg-red-500" : "bg-amber-400"}`}
+              style={{ width: `${Math.max(0, Math.min(100, s.jetpackFuel))}%` }}
+            />
+          </div>
           <div className="h-2.5 overflow-hidden rounded bg-card/70">
             <div className="h-full bg-sky-400 transition-all" style={{ width: `${s.inIronMan && s.ironManShield ? 100 : s.shield}%` }} />
           </div>
@@ -830,6 +860,9 @@ export function HUD() {
           </div>
           <div className="flex justify-between text-xs">
             <span>🛡 {s.inIronMan && s.ironManShield ? "∞" : s.shield}</span>
+            <span className={s.jetpackActive ? "font-bold text-emerald-300" : "text-amber-300"}>
+              🚀 {Math.round(s.jetpackFuel)}% {s.jetpackActive ? "· 180 KM/H (J)" : "(J)"}
+            </span>
             <span>❤ {Math.round(s.health)}</span>
           </div>
         </div>

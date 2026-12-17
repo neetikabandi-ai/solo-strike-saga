@@ -22,6 +22,8 @@ type Data = {
   slots: (Weapon | null)[];
   slot: number;
   dynamiteSelected: boolean;
+  jetpackFuel: number;
+  jetpackActive: boolean;
   inIronMan: boolean;
   ironManInvisible: boolean;
   ironManMach40: boolean;
@@ -97,6 +99,8 @@ function initial(mapId: MapId = "city"): Data {
     slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null],
     slot: 0,
     dynamiteSelected: false,
+    jetpackFuel: 100,
+    jetpackActive: false,
     inIronMan: false,
     ironManInvisible: false,
     ironManMach40: false,

@@ -10,6 +10,7 @@ export type ContinuousAudioState = {
     | "dive"
     | "glide"
     | "foot"
+    | "jetpack"
     | "car"
     | "tank"
     | "busRide"
@@ -589,6 +590,15 @@ class SoundEngine {
       case "glide":
         ambG = 0.095;
         ambF = 620;
+        break;
+      case "jetpack":
+        engG = 0.055 + Math.min(sp / 50, 1) * 0.05;
+        engFreq = 108 + Math.min(sp, 50) * 1.6;
+        engF = 400 + sp * 6;
+        jetG = 0.075 + Math.min(sp / 50, 1) * 0.095;
+        jetF = 660 + sp * 14;
+        ambG = 0.065;
+        ambF = 720;
         break;
       case "car":
       case "busRide":

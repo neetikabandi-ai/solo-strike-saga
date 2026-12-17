@@ -3,14 +3,17 @@ import { useEffect, useRef } from "react";
 import { sound } from "../lib/sound";
 import { START_ZONE, useGameStore } from "../store/useGameStore";
 
+export const MIN_FINAL_ZONE_RADIUS = 38;
+
 // Each stage: wait (seconds) then shrink over `shrink` seconds to `radius`.
+// Final circle stops at MIN_FINAL_ZONE_RADIUS so the storm never closes off the whole map.
 const STAGES = [
   { wait: 70, shrink: 45, radius: 420 },
   { wait: 40, shrink: 35, radius: 240 },
-  { wait: 30, shrink: 30, radius: 130 },
-  { wait: 25, shrink: 25, radius: 60 },
-  { wait: 20, shrink: 20, radius: 22 },
-  { wait: 15, shrink: 15, radius: 0 },
+  { wait: 30, shrink: 30, radius: 135 },
+  { wait: 25, shrink: 25, radius: 75 },
+  { wait: 20, shrink: 20, radius: 52 },
+  { wait: 15, shrink: 15, radius: MIN_FINAL_ZONE_RADIUS },
 ];
 
 export function ZoneController() {
@@ -24,7 +27,20 @@ export function ZoneController() {
 
   const pickNext = () => {
     const s = STAGES[stage.current];
-    if (!s) return;
+    if (!s) {
+      const label = `Final Zone (${MIN_FINAL_ZONE_RADIUS}m safe)`;
+      if (lastLabel.current !== label) {
+        lastLabel.current = label;
+        useGameStore.setState({
+          zoneRadius: from.current.r,
+          zoneNext: from.current.r,
+          nextX: from.current.x,
+          nextZ: from.current.z,
+          stormLabel: label,
+        });
+      }
+      return;
+    }
     const cur = from.current;
     const maxOff = Math.max(0, cur.r - s.radius);
     const a = Math.random() * Math.PI * 2;

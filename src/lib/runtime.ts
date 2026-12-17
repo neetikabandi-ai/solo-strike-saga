@@ -72,6 +72,10 @@ export type FlyingDebris = {
 
 export const DYNAMITE_BLAST_RADIUS = 16;
 export const DYNAMITE_VISUAL_RADIUS = 20;
+export const JETPACK_SPEED = 180 / 3.6; // 180 km/h (50 m/s)
+export const JETPACK_MAX_FUEL = 100;
+
+export type FuelStation = { id: number; name: string; x: number; y: number; z: number };
 
 const A = ["Jonesy", "Peely", "Fishstick", "Midas", "Raven", "Drift", "Ramirez", "Banshee", "Lynx", "Meowscles", "Brutus", "Skye", "Ruckus", "Aura", "Crystal", "Calamity"];
 const B = ["TTV", "YT", "Pro", "OG", "", "", "xX", "Sweaty", "Default", "Cranky"];
@@ -95,7 +99,10 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; boss?: boolean },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; boss?: boolean },
+  fuelStations: [] as FuelStation[],
+  jetpackFuel: JETPACK_MAX_FUEL,
+  jetpackActive: false,
   sub: -1,
   vessel: -1,
   mooredShip: -1,
@@ -143,7 +150,48 @@ export function initRun() {
   runtime.rubble = [];
   runtime.cracks = [];
   runtime.debrisFx = [];
+  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  runtime.jetpackActive = false;
   runtime.worldVersion++;
+
+  const fuelSeeds: { name: string; x: number; z: number; baseY: number }[] =
+    currentMap === "naval"
+      ? [
+          { name: "Carrier Deck Fuel", x: -120, z: 12, baseY: 16.8 },
+          { name: "North Breakwater Fuel", x: -145, z: -405, baseY: 25 },
+          { name: "East Rig Fuel", x: 585, z: 150, baseY: 25 },
+          { name: "Salvage Yard Fuel", x: 470, z: -330, baseY: 25 },
+          { name: "South Cargo Fuel", x: -165, z: 470, baseY: 25 },
+          { name: "Radar Island Fuel", x: 515, z: 595, baseY: 25 },
+          { name: "Crane Port Fuel", x: -610, z: -95, baseY: 25 },
+          { name: "Southwest Fuel Pier", x: -555, z: 505, baseY: 25 },
+        ]
+      : currentMap === "backrooms"
+        ? [
+            { name: "Pitfalls Atrium Fuel (L0)", x: 144, z: 0, baseY: 0 },
+            { name: "Transit NW Fuel (L0)", x: -336, z: -336, baseY: 0 },
+            { name: "Transit SE Fuel (L0)", x: 336, z: 336, baseY: 0 },
+            { name: "Poolrooms Fuel (L0)", x: 0, z: 336, baseY: 0 },
+            { name: "Breach Top Fuel", x: 560, z: -420, baseY: BACKROOMS_TOP_Y },
+            { name: "Pitfalls Roof Fuel", x: 0, z: 72, baseY: BACKROOMS_TOP_Y },
+            { name: "West Roof Fuel", x: -384, z: -144, baseY: BACKROOMS_TOP_Y },
+            { name: "South Roof Fuel", x: 144, z: 384, baseY: BACKROOMS_TOP_Y },
+          ]
+        : [
+            { name: "Central Plaza Fuel", x: 0, z: 32, baseY: 0 },
+            { name: "Station Fuel Depot", x: -470, z: 35, baseY: 0 },
+            { name: "Skyport Refuel Pad", x: 540, z: -470, baseY: 0 },
+            { name: "Arcade Fuel Stop", x: 550, z: 480, baseY: 0 },
+            { name: "North Highway Fuel", x: 0, z: -456, baseY: 0 },
+            { name: "East Avenue Fuel", x: 456, z: 0, baseY: 0 },
+            { name: "Southwest Fuel", x: -300, z: 300, baseY: 0 },
+            { name: "Southeast Fuel", x: 240, z: 240, baseY: 0 },
+          ];
+  runtime.fuelStations = fuelSeeds.map((fs, id) => {
+    const spot = findFree(fs.x, fs.z, 3.2, fs.baseY);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, fs.baseY + 3);
+    return { id, name: fs.name, x: spot.x, y, z: spot.z };
+  });
   const a = Math.random() * Math.PI * 2;
   const off = (Math.random() - 0.5) * 500;
   const px = -Math.sin(a) * off;

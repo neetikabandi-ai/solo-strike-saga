@@ -731,3 +731,71 @@ export function BreakableDebris() {
     </group>
   );
 }
+
+/** Visible glowing green Refuelling Stations for Jetpacks (180 km/h) & vehicles across all modes. */
+export function FuelStations() {
+  const beacons = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    for (let i = 0; i < beacons.current.length; i++) {
+      const m = beacons.current[i];
+      if (!m) continue;
+      m.rotation.y = t * 1.8 + i;
+      m.position.y = 4.6 + Math.sin(t * 3 + i) * 0.25;
+    }
+  });
+  return (
+    <group>
+      {runtime.fuelStations.map((fs, i) => (
+        <group key={fs.id} position={[fs.x, fs.y, fs.z]}>
+          {/* Striped base bay */}
+          <mesh position={[0, 0.14, 0]} receiveShadow>
+            <boxGeometry args={[5.2, 0.28, 5.2]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.75} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.29, 0]}>
+            <boxGeometry args={[4.6, 0.04, 4.6]} />
+            <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={0.45} />
+          </mesh>
+          {/* Twin fuel pumps */}
+          {[-1.5, 1.5].map((px) => (
+            <group key={px} position={[px, 0.28, 0]}>
+              <mesh position={[0, 0.9, 0]} castShadow>
+                <boxGeometry args={[0.7, 1.8, 0.7]} />
+                <meshStandardMaterial color="#dc2626" roughness={0.4} metalness={0.35} />
+              </mesh>
+              <mesh position={[0, 1.25, 0.37]}>
+                <boxGeometry args={[0.48, 0.35, 0.04]} />
+                <meshBasicMaterial color="#bbf7d0" toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 1.85, 0]}>
+                <boxGeometry args={[0.76, 0.18, 0.76]} />
+                <meshStandardMaterial color="#facc15" metalness={0.4} roughness={0.35} />
+              </mesh>
+            </group>
+          ))}
+          {/* Canopy pillars & glowing green roof */}
+          {[-2.1, 2.1].map((px) => (
+            <mesh key={`p-${px}`} position={[px, 2.0, -1.8]} castShadow>
+              <cylinderGeometry args={[0.14, 0.16, 3.8, 8]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.6} roughness={0.35} />
+            </mesh>
+          ))}
+          <mesh position={[0, 3.85, 0]} castShadow>
+            <boxGeometry args={[5.4, 0.36, 5.2]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.45} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, 3.86, 0]}>
+            <boxGeometry args={[5.5, 0.14, 5.3]} />
+            <meshBasicMaterial color="#22c55e" toneMapped={false} />
+          </mesh>
+          {/* Floating fuel emblem */}
+          <mesh ref={(el) => { beacons.current[i] = el; }} position={[0, 4.6, 0]}>
+            <octahedronGeometry args={[0.55, 0]} />
+            <meshBasicMaterial color="#4ade80" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
