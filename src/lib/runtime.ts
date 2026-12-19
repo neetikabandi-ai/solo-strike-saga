@@ -145,8 +145,11 @@ export function busPos(t: number, out: THREE.Vector3) {
 const TMP = new THREE.Vector3();
 
 export function initRun() {
-  const vehiclesEnabled = useGameStore.getState().vehiclesEnabled;
-  setWorldMap(useGameStore.getState().mapId, true);
+  const state = useGameStore.getState();
+  const vehicleMode = state.vehicleMode;
+  const vehiclesEnabled = vehicleMode !== "off";
+  const opVehiclesEnabled = vehicleMode === "all";
+  setWorldMap(state.mapId, true);
   runtime.rubble = [];
   runtime.cracks = [];
   runtime.debrisFx = [];
@@ -228,7 +231,7 @@ export function initRun() {
     : [];
   runtime.driving = -1;
   runtime.ridingTrain = -1;
-  runtime.aircraft = vehiclesEnabled ? makeAircraft(currentMap) : [];
+  runtime.aircraft = opVehiclesEnabled ? makeAircraft(currentMap) : [];
   runtime.piloting = -1;
   runtime.riding = -1;
   runtime.sub = -1;
@@ -238,7 +241,7 @@ export function initRun() {
   runtime.tank = -1;
   runtime.ironManMounted = false;
   runtime.ironManIdx = -1;
-  runtime.ironMen = vehiclesEnabled ? makeIronManSuits(currentMap) : [];
+  runtime.ironMen = opVehiclesEnabled ? makeIronManSuits(currentMap) : [];
   for (const im of runtime.ironMen) {
     const imBase = currentMap === "naval" ? groundAt(im.x, im.z, 25) : im.y;
     const imSpot = findFree(im.x, im.z, 2.2, imBase);
@@ -290,7 +293,7 @@ export function initRun() {
   runtime.dynamiteVersion++;
   runtime.missileCd = 0;
   runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit(currentMap) : [];
-  runtime.tanks = vehiclesEnabled ? makeTanks(currentMap) : [];
+  runtime.tanks = opVehiclesEnabled ? makeTanks(currentMap) : [];
   for (const tk of runtime.tanks) {
     const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : 0;
     const spot = findFree(tk.x, tk.z, 3.2, baseH);
@@ -298,7 +301,7 @@ export function initRun() {
     tk.z = spot.z;
     tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : 0;
   }
-  resetNavalFleet(currentMap, vehiclesEnabled);
+  resetNavalFleet(currentMap, vehicleMode);
   for (const hf of navalFleet.hydrofoils) {
     if (currentMap !== "naval") {
       const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : 0;
@@ -317,24 +320,24 @@ export function initRun() {
 
   if (currentMap === "backrooms") updateBackroomsFlow(0, 0);
 
-  const startingHelicopters = vehiclesEnabled ? assignStartingHelicopters(runtime.aircraft) : [];
+  const startingHelicopters = opVehiclesEnabled ? assignStartingHelicopters(runtime.aircraft) : [];
   const jetStartBot = startingHelicopters.length;
-  const startingJets = vehiclesEnabled ? assignStartingJets(runtime.aircraft, jetStartBot) : [];
+  const startingJets = opVehiclesEnabled ? assignStartingJets(runtime.aircraft, jetStartBot) : [];
   const foilStartBot = jetStartBot + startingJets.length;
-  const startingHydrofoils = vehiclesEnabled
+  const startingHydrofoils = opVehiclesEnabled
     ? assignStartingHydrofoilPilots(navalFleet.hydrofoils, foilStartBot, currentMap === "city" ? 1 : 4)
     : [];
   const carStartBot = foilStartBot + startingHydrofoils.length;
   const startingCarDrivers = vehiclesEnabled ? assignStartingCarDrivers(runtime.vehicles, carStartBot) : [];
   const tankStartBot = carStartBot + startingCarDrivers.length;
-  const startingTanks = vehiclesEnabled ? assignStartingTanks(runtime.tanks, tankStartBot) : [];
+  const startingTanks = opVehiclesEnabled ? assignStartingTanks(runtime.tanks, tankStartBot) : [];
   const ironStartBot = tankStartBot + startingTanks.length;
-  const startingIronMen = vehiclesEnabled
+  const startingIronMen = opVehiclesEnabled
     ? assignStartingIronManBots(runtime.ironMen, ironStartBot, currentMap === "backrooms" ? 3 : 2)
     : [];
   const subStartBot = ironStartBot + startingIronMen.length;
   const startingSubmarines =
-    vehiclesEnabled && currentMap === "naval" ? assignStartingSubmarines(navalFleet.submarines, subStartBot, 2) : [];
+    opVehiclesEnabled && currentMap === "naval" ? assignStartingSubmarines(navalFleet.submarines, subStartBot, 2) : [];
   const shipStartBot = subStartBot + startingSubmarines.length;
   const startingShips =
     vehiclesEnabled && currentMap === "naval" ? assignStartingShips(navalFleet.vessels, shipStartBot, 3) : [];

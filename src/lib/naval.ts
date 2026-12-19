@@ -779,9 +779,11 @@ const BACKROOMS_HYDROFOIL_SPOTS: [number, number, number][] = [
   [0, 144, Math.PI],
 ];
 
-export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) {
+export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "all" | "normal" | "off" = "all") {
+  const mode = vehicleMode === true ? "all" : vehicleMode === false ? "off" : vehicleMode;
+  const includeOp = mode === "all";
   navalFleet.missiles.splice(0, navalFleet.missiles.length);
-  if (!vehiclesEnabled) {
+  if (mode === "off") {
     navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length);
     navalFleet.vessels.splice(0, navalFleet.vessels.length);
     navalFleet.submarines.splice(0, navalFleet.submarines.length);
@@ -793,29 +795,33 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
       : mapId === "backrooms"
         ? BACKROOMS_HYDROFOIL_SPOTS
         : HYDROFOIL_SPOTS;
-  navalFleet.hydrofoils.splice(
-    0,
-    navalFleet.hydrofoils.length,
-    ...spots.map(([x, z, yaw], id) => ({
-      id,
-      name: `Hydrofoil ${id + 1}`,
-      pilotBotId: null,
-      hp: 380,
-      maxHp: 380,
-      destroyed: false,
-      homeX: x,
-      homeZ: z,
-      homeYaw: yaw,
-      x,
-      y: mapId === "backrooms" ? 36.85 : 0.85,
-      z,
-      yaw,
-      pitch: 0,
-      roll: 0,
-      speed: 0,
-      airborne: false,
-    })),
-  );
+  if (includeOp) {
+    navalFleet.hydrofoils.splice(
+      0,
+      navalFleet.hydrofoils.length,
+      ...spots.map(([x, z, yaw], id) => ({
+        id,
+        name: `Hydrofoil ${id + 1}`,
+        pilotBotId: null,
+        hp: 380,
+        maxHp: 380,
+        destroyed: false,
+        homeX: x,
+        homeZ: z,
+        homeYaw: yaw,
+        x,
+        y: mapId === "backrooms" ? 36.85 : 0.85,
+        z,
+        yaw,
+        pitch: 0,
+        roll: 0,
+        speed: 0,
+        airborne: false,
+      })),
+    );
+  } else {
+    navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length);
+  }
   if (mapId !== "naval") {
     navalFleet.vessels.splice(0, navalFleet.vessels.length);
     navalFleet.submarines.splice(0, navalFleet.submarines.length);
@@ -837,26 +843,30 @@ export function resetNavalFleet(mapId: MapId = "naval", vehiclesEnabled = true) 
     { id: 6, kind: "corvette", name: "Corvette Five", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 110, z: 605, rx: 115, rz: 55, rate: 0.11, phase: 4.9 }, deckW: 10, deckL: 42, deckY: 5 },
     { id: 7, kind: "corvette", name: "Corvette Six", pilotBotId: null, fireCd: 0, x: 0, y: 0, z: 0, yaw: 0, prevX: 0, prevY: 0, prevZ: 0, prevYaw: 0, speed: 0, route: { x: 290, z: -180, rx: 65, rz: 60, rate: 0.125, phase: 5.1 }, deckW: 10, deckL: 42, deckY: 5 },
   );
-  navalFleet.submarines.splice(0, navalFleet.submarines.length,
-    ...[
-      { x: -220, z: -250, rx: 100, rz: 76, rate: 0.08, phase: 0.5 },
-      { x: 700, z: -500, rx: 78, rz: 62, rate: 0.07, phase: 1.6 },
-      { x: 720, z: 390, rx: 62, rz: 95, rate: 0.075, phase: 2.7 },
-      { x: -700, z: 305, rx: 84, rz: 95, rate: 0.065, phase: 3.8 },
-      { x: 80, z: 735, rx: 175, rz: 46, rate: 0.06, phase: 4.9 },
-    ].map((route, id) => ({
-      id,
-      name: `Missile Sub ${id + 1}`,
-      pilotBotId: null,
-      fireCd: 0,
-      x: route.x + Math.cos(route.phase) * route.rx,
-      y: 0.8,
-      z: route.z + Math.sin(route.phase) * route.rz,
-      yaw: 0,
-      speed: 48,
-      route,
-    })),
-  );
+  if (includeOp) {
+    navalFleet.submarines.splice(0, navalFleet.submarines.length,
+      ...[
+        { x: -220, z: -250, rx: 100, rz: 76, rate: 0.08, phase: 0.5 },
+        { x: 700, z: -500, rx: 78, rz: 62, rate: 0.07, phase: 1.6 },
+        { x: 720, z: 390, rx: 62, rz: 95, rate: 0.075, phase: 2.7 },
+        { x: -700, z: 305, rx: 84, rz: 95, rate: 0.065, phase: 3.8 },
+        { x: 80, z: 735, rx: 175, rz: 46, rate: 0.06, phase: 4.9 },
+      ].map((route, id) => ({
+        id,
+        name: `Missile Sub ${id + 1}`,
+        pilotBotId: null,
+        fireCd: 0,
+        x: route.x + Math.cos(route.phase) * route.rx,
+        y: 0.8,
+        z: route.z + Math.sin(route.phase) * route.rz,
+        yaw: 0,
+        speed: 48,
+        route,
+      })),
+    );
+  } else {
+    navalFleet.submarines.splice(0, navalFleet.submarines.length);
+  }
   updateNavalFleet(0, -1, -1);
 }
 

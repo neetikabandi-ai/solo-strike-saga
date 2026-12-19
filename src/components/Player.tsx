@@ -848,9 +848,9 @@ export function Player() {
       cam.position.set(v.x + Math.sin(v.yaw) * back, v.deckY + 12 - AIM.y * 12, v.z + Math.cos(v.yaw) * back);
       cam.lookAt(v.x - Math.sin(v.yaw) * 20, v.deckY + 2 + AIM.y * 16, v.z - Math.cos(v.yaw) * 20);
       setFov(78 + Math.min(Math.abs(v.speed), 70) * 0.12);
-      const pr = `${v.name} · ${Math.round(v.speed)} m/s · W/S throttle · A/D steer · Shift boost · SPACE/click fire · E step on deck`;
+      const pr = `${v.name} · ${Math.round(v.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
       if (store.prompt !== pr) set({ prompt: pr });
-      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot({ x: v.x, z: v.z, yaw: v.yaw, deckY: v.deckY }, Date.now() + Math.random()));
@@ -892,9 +892,9 @@ export function Player() {
       cam.position.set(ms.x + Math.sin(ms.yaw) * back, ms.deckY + 10 - AIM.y * 10, ms.z + Math.cos(ms.yaw) * back);
       cam.lookAt(ms.x - Math.sin(ms.yaw) * 18, ms.deckY + 2 + AIM.y * 14, ms.z - Math.cos(ms.yaw) * 18);
       setFov(78 + Math.min(Math.abs(ms.speed), 70) * 0.12);
-      const pr = `${ms.name} · ${Math.round(ms.speed)} m/s · W/S throttle · A/D steer · Shift boost · SPACE/click fire · E step on deck`;
+      const pr = `${ms.name} · ${Math.round(ms.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
       if (store.prompt !== pr) set({ prompt: pr });
-      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot(ms, Date.now() + Math.random()));
@@ -1822,7 +1822,7 @@ export function Player() {
     }
 
     let nearIronMan = -1;
-    if (store.vehiclesEnabled) {
+    if (store.opVehiclesEnabled) {
       let bestImDist = 5;
       for (const im of runtime.ironMen) {
         if (im.locked || im.mounted || im.pilotBotId !== null || Math.abs(im.y - height.current) >= 5) continue;

@@ -6,7 +6,7 @@ import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getTotalBots, useGameStore } from "../store/useGameStore";
+import { getTotalBots, useGameStore, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -16,11 +16,15 @@ export function selectMap(id: MapId) {
   initRun();
 }
 
-export function selectVehicles(enabled: boolean) {
+export function selectVehicleMode(mode: VehicleMode) {
   sound.unlock();
   sound.uiClick();
-  useGameStore.getState().setVehiclesEnabled(enabled);
+  useGameStore.getState().setVehicleMode(mode);
   initRun();
+}
+
+export function selectVehicles(enabled: boolean) {
+  selectVehicleMode(enabled ? "all" : "off");
 }
 
 export function selectDifficulty(d: Difficulty) {
@@ -188,7 +192,7 @@ function Minimap() {
         for (const tk of runtime.tanks) if (!tk.destroyed) ctx.fillRect(m(tk.x) - 3, m(tk.z) - 3, 6, 6);
         ctx.fillStyle = "#ef4444";
         for (const d of runtime.dynamites) if (!d.exploded) ctx.fillRect(m(d.x) - 1.5, m(d.z) - 1.5, 3, 3);
-        if (st.vehiclesEnabled) {
+        if (st.opVehiclesEnabled) {
           for (const im of runtime.ironMen) {
             ctx.fillStyle = im.pilotBotId !== null ? "#f87171" : "#fbbf24";
             ctx.strokeStyle = im.soloOnly ? "#fef08a" : "#dc2626";
@@ -261,6 +265,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const backrooms = mapId === "backrooms";
   const city = mapId === "city";
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
+  const opVehiclesEnabled = useGameStore((s) => s.opVehiclesEnabled);
   const volume = useGameStore((s) => s.volume);
   const go = (x: number, z: number, train = false, ride?: "bus" | "taxi") => {
     sound.uiClick();
@@ -378,7 +383,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        {vehiclesEnabled && runtime.ironMen.length > 0 && (
+        {opVehiclesEnabled && runtime.ironMen.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-amber-400">4 Iron Man Suits · Keys 1-9 (Bots Pilot #2-4, No #1 Nuke)</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -463,38 +468,46 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
         )}
         {naval ? (
           <>
-            <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships (Bot-Crewed)</h3>
-            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {navalFleet.vessels.map((v, i) => (
-                <button
-                  key={v.id}
-                  onClick={() => goVessel(i)}
-                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
-                >
-                  <div className="font-bold flex items-center justify-between">
-                    <span>{v.name}</span>
-                    {v.pilotBotId !== null && <span className="text-[10px] bg-cyan-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
-                  </div>
-                  <div className="text-[10px] opacity-70">({Math.round(v.x)}, {Math.round(v.z)}) · Deck</div>
-                </button>
-              ))}
-            </div>
-            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Missile Submarines (Supersonic · Bot-Crewed)</h3>
-            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {navalFleet.submarines.map((sb, i) => (
-                <button
-                  key={sb.id}
-                  onClick={() => goSub(i)}
-                  className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
-                >
-                  <div className="font-bold flex items-center justify-between">
-                    <span>{sb.name}</span>
-                    {sb.pilotBotId !== null && <span className="text-[10px] bg-sky-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
-                  </div>
-                  <div className="text-[10px] opacity-70">({Math.round(sb.x)}, {Math.round(sb.z)}) · Pilot</div>
-                </button>
-              ))}
-            </div>
+            {vehiclesEnabled && navalFleet.vessels.length > 0 && (
+              <>
+                <h3 className="mb-2 text-xs font-bold uppercase text-cyan-400">Moving Fleet Ships (Bot-Crewed)</h3>
+                <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {navalFleet.vessels.map((v, i) => (
+                    <button
+                      key={v.id}
+                      onClick={() => goVessel(i)}
+                      className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                    >
+                      <div className="font-bold flex items-center justify-between">
+                        <span>{v.name}</span>
+                        {v.pilotBotId !== null && <span className="text-[10px] bg-cyan-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                      </div>
+                      <div className="text-[10px] opacity-70">({Math.round(v.x)}, {Math.round(v.z)}) · Deck</div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {opVehiclesEnabled && navalFleet.submarines.length > 0 && (
+              <>
+                <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">Missile Submarines (Supersonic · Bot-Crewed)</h3>
+                <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {navalFleet.submarines.map((sb, i) => (
+                    <button
+                      key={sb.id}
+                      onClick={() => goSub(i)}
+                      className="rounded border border-border bg-secondary px-3 py-2 text-left text-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                    >
+                      <div className="font-bold flex items-center justify-between">
+                        <span>{sb.name}</span>
+                        {sb.pilotBotId !== null && <span className="text-[10px] bg-sky-600 text-white px-1.5 py-0.5 rounded">BOT</span>}
+                      </div>
+                      <div className="text-[10px] opacity-70">({Math.round(sb.x)}, {Math.round(sb.z)}) · Pilot</div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         ) : vehiclesEnabled ? (
           <>
@@ -507,7 +520,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </>
         ) : null}
 
-        {vehiclesEnabled && runtime.aircraft.length > 0 && (
+        {opVehiclesEnabled && runtime.aircraft.length > 0 && (
           <>
             <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">Aircraft · Jets and Helicopters</h3>
             <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -638,29 +651,27 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => selectVehicles(true)}
-              className={`rounded border px-3 py-2 text-xs font-bold transition-colors ${
-                s.vehiclesEnabled
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-              }`}
-            >
-              With Vehicles
-            </button>
-            <button
-              type="button"
-              onClick={() => selectVehicles(false)}
-              className={`rounded border px-3 py-2 text-xs font-bold transition-colors ${
-                !s.vehiclesEnabled
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-              }`}
-            >
-              Without Vehicles (On Foot)
-            </button>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {(
+              [
+                ["all", "All Vehicles (OP)"],
+                ["normal", "Normal"],
+                ["off", "Without Vehicles"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => selectVehicleMode(mode)}
+                className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
+                  s.vehicleMode === mode
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
           <div className="mt-2.5 grid grid-cols-3 gap-2">
             {(["chill", "normal", "chaos"] as Difficulty[]).map((d) => (
@@ -679,27 +690,56 @@ export function HUD() {
             ))}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {!s.vehiclesEnabled
+            {s.vehicleMode === "off"
               ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. 4 Gold Bosses!).`
-              : naval
-                ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
-                : backrooms
-                  ? "The Backrooms · 500 bots, 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis, Hydrofoils & Iron Man on Top Layer!"
-                  : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
+              : s.vehicleMode === "normal"
+                ? naval
+                  ? "Archipelago · Normal Mode: Cars & Boats/Ships only (No Iron Man, Jets, Helis, Tanks, Subs or Hydrofoils)."
+                  : backrooms
+                    ? "The Backrooms · 500 bots · Normal Mode: Cars, Buses & Taxis only (No OP Suits, Jets, Helis, Tanks or Hydrofoils)."
+                    : "Neon City · Normal Mode: Cars, Buses, Taxis & Maglev Train only (No OP Suits, Jets, Helis, Tanks or Hydrofoils)."
+                : naval
+                  ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
+                  : backrooms
+                    ? "The Backrooms · 500 bots, 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis, Hydrofoils & Iron Man on Top Layer!"
+                    : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
             <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack (180 km/h)</b></li>
-            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Jetpack Fuel & repair vehicles (both modes!)</li>
+            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Jetpack Fuel & repair vehicles (all modes!)</li>
             <li>Mouse look · Left click fire · Right click aim · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
-            {s.vehiclesEnabled && (
+            {s.vehicleMode === "all" && (
               <>
                 <li>E enter/exit 4 Iron Man suits (1-9 powers), buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
                 <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
               </>
             )}
-            <li>M teleport menu ({naval ? "Iron Man, fuel, tanks, hydrofoils, ships, subs & islands" : backrooms ? "Iron Man, fuel, buses, taxis, tanks, hydrofoils & maze sectors" : "Iron Man, fuel, tanks, hydrofoils, districts & Skyport"}) · N mute audio</li>
+            {s.vehicleMode === "normal" && (
+              <li>E enter/exit cars, buses, taxis, Maglev train, or ships · Shoot enemy cars to blow them up!</li>
+            )}
+            <li>
+              M teleport menu (
+              {s.vehicleMode === "off"
+                ? naval
+                  ? "bosses, fuel & islands"
+                  : backrooms
+                    ? "bosses, fuel & maze sectors"
+                    : "bosses, fuel, districts & Skyport"
+                : s.vehicleMode === "normal"
+                  ? naval
+                    ? "bosses, fuel, ships & islands"
+                    : backrooms
+                      ? "bosses, fuel, buses, taxis & maze sectors"
+                      : "bosses, fuel, train, buses, taxis & districts"
+                  : naval
+                    ? "Iron Man, fuel, tanks, hydrofoils, ships, subs & islands"
+                    : backrooms
+                      ? "Iron Man, fuel, buses, taxis, tanks, hydrofoils & maze sectors"
+                      : "Iron Man, fuel, tanks, hydrofoils, districts & Skyport"}
+              ) · N mute audio
+            </li>
           </ul>
           <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
             <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
@@ -747,7 +787,9 @@ export function HUD() {
             {s.phase === "won" ? "WINNER WINNER CHICKEN DINNER!" : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
-            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} · {DIFFICULTY_TUNING[s.difficulty].label} Mode
+            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} ·{" "}
+            {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
+            {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
           <div className="mt-5 grid grid-cols-2 gap-2.5 text-left text-sm">
             <div className="rounded bg-secondary/70 px-3 py-2">

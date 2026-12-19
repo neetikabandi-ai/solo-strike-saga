@@ -5,6 +5,7 @@ import { sound } from "../lib/sound";
 import { WEAPONS, type Weapon, type WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
+export type VehicleMode = "all" | "normal" | "off";
 export type FeedEntry = { id: number; text: string };
 
 export const TOTAL_BOTS = 119;
@@ -66,7 +67,9 @@ type GameState = Data & {
   phase: Phase;
   runSeed: number;
   mapId: MapId;
+  vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
+  opVehiclesEnabled: boolean;
   difficulty: Difficulty;
   volume: number;
   muted: boolean;
@@ -74,6 +77,7 @@ type GameState = Data & {
   setVolume: (v: number) => void;
   setDifficulty: (d: Difficulty) => void;
   setMap: (id: MapId) => void;
+  setVehicleMode: (mode: VehicleMode) => void;
   setVehiclesEnabled: (enabled: boolean) => void;
   start: () => void;
   reset: () => void;
@@ -144,7 +148,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   phase: "menu",
   runSeed: 0,
   mapId: "city",
+  vehicleMode: "all",
   vehiclesEnabled: true,
+  opVehiclesEnabled: true,
   difficulty: "normal",
   volume: sound.getVolume(),
   muted: false,
@@ -156,7 +162,18 @@ export const useGameStore = create<GameState>((set, get) => ({
   setDifficulty: (difficulty) => set({ difficulty }),
   setMap: (mapId) =>
     set((st) => (st.phase === "menu" ? { mapId, alive: getTotalBots(mapId) + 1 } : { mapId })),
-  setVehiclesEnabled: (vehiclesEnabled) => set({ vehiclesEnabled }),
+  setVehicleMode: (vehicleMode) =>
+    set({
+      vehicleMode,
+      vehiclesEnabled: vehicleMode !== "off",
+      opVehiclesEnabled: vehicleMode === "all",
+    }),
+  setVehiclesEnabled: (vehiclesEnabled) =>
+    set({
+      vehicleMode: vehiclesEnabled ? "all" : "off",
+      vehiclesEnabled,
+      opVehiclesEnabled: vehiclesEnabled,
+    }),
   ...initial("city"),
   start: () => {
     lastKillAt = 0;

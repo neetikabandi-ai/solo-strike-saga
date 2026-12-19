@@ -758,7 +758,7 @@ export function Bots() {
             vs.speed *= 0.35;
           }
           vs.y = 0;
-          if (engaged && enemyDist < 175 && vs.fireCd <= 0) {
+          if (store.opVehiclesEnabled && engaged && enemyDist < 175 && vs.fireCd <= 0) {
             vs.fireCd = (2.0 + Math.random() * 1.4) * tune.fireRateMul;
             if (toPlayer < 220) sound.missileLaunch();
             navalFleet.missiles.push(makeVesselShot(vs, Date.now() + Math.random(), bot.id));

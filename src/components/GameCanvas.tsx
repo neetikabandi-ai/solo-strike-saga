@@ -137,7 +137,9 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
 
 export function GameCanvas() {
   const mapId = useGameStore((s) => s.mapId);
+  const vehicleMode = useGameStore((s) => s.vehicleMode);
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
+  const opVehiclesEnabled = useGameStore((s) => s.opVehiclesEnabled);
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
   const city = mapId === "city";
@@ -208,17 +210,17 @@ export function GameCanvas() {
           <LaunchPads key={`pads-${mapId}`} />
           <FuelStations key={`fuel-${mapId}`} />
           {vehiclesEnabled && <Vehicles key={`cars-${mapId}`} />}
-          {vehiclesEnabled && <Tanks key={`tanks-${mapId}`} />}
+          {opVehiclesEnabled && <Tanks key={`tanks-${mapId}`} />}
           <Dynamites key={`dyn-${mapId}`} />
           <BreakableDebris key={`deb-${mapId}`} />
-          {vehiclesEnabled && <IronManSuitMesh key={`im-${mapId}`} />}
+          {opVehiclesEnabled && <IronManSuitMesh key={`im-${mapId}`} />}
           <GliderAvatar />
           {city && vehiclesEnabled && <MaglevTrain />}
           {city && <AirportAircraft />}
-          {vehiclesEnabled && <Aircraft key={`air-${mapId}`} />}
+          {opVehiclesEnabled && <Aircraft key={`air-${mapId}`} />}
           {!naval && vehiclesEnabled && <TransitFleet />}
-          {naval && <NavalScene key={`naval-${vehiclesEnabled}`} />}
-          {vehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}`} water={naval} />}
+          {naval && <NavalScene key={`naval-${vehicleMode}`} />}
+          {opVehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}`} water={naval} />}
           <Nukes />
           {!naval && <Beacons />}
         </Suspense>
