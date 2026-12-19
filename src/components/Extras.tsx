@@ -799,3 +799,142 @@ export function FuelStations() {
     </group>
   );
 }
+
+const MAX_SUPPLY_DROPS = 4;
+const ROCKET_POOL = 20;
+
+/** Parachute Supply Drops descending with golden/cyan sky beams & Mythic special weapons. */
+export function SupplyDrops() {
+  const dropRefs = useRef<(THREE.Group | null)[]>([]);
+  const chuteRefs = useRef<(THREE.Group | null)[]>([]);
+
+  useFrame(({ clock }, rawDelta) => {
+    const store = useGameStore.getState();
+    const dt = Math.min(rawDelta, 0.05);
+    const t = clock.elapsedTime;
+    const drops = runtime.supplyDrops;
+
+    if (!store.paused && store.phase === "playing") {
+      let changed = false;
+      for (const d of drops) {
+        if (d.opened || d.landed) continue;
+        d.y -= 13.5 * dt;
+        if (d.y <= d.landY) {
+          d.y = d.landY;
+          d.landed = true;
+          changed = true;
+        }
+      }
+      if (changed) runtime.supplyDropVersion++;
+    }
+
+    for (let i = 0; i < MAX_SUPPLY_DROPS; i++) {
+      const g = dropRefs.current[i];
+      const chute = chuteRefs.current[i];
+      const d = drops[i];
+      if (!g) continue;
+      if (!d || d.opened) {
+        g.visible = false;
+        continue;
+      }
+      g.visible = true;
+      g.position.set(d.x, d.y, d.z);
+      g.rotation.y = d.landed ? 0 : Math.sin(t * 1.4 + i) * 0.14;
+      if (chute) chute.visible = !d.landed;
+    }
+  });
+
+  return (
+    <group>
+      {Array.from({ length: MAX_SUPPLY_DROPS }, (_, i) => (
+        <group key={`sd-${i}`} ref={(el) => { dropRefs.current[i] = el; }} visible={false}>
+          {/* Heavy supply crate */}
+          <mesh position={[0, 0.85, 0]} castShadow>
+            <boxGeometry args={[1.9, 1.7, 1.9]} />
+            <meshStandardMaterial color="#0369a1" metalness={0.5} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.85, 0]}>
+            <boxGeometry args={[1.96, 0.24, 1.96]} />
+            <meshStandardMaterial color="#facc15" emissive="#f59e0b" emissiveIntensity={0.45} metalness={0.6} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 1.72, 0]}>
+            <boxGeometry args={[1.4, 0.1, 1.4]} />
+            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          </mesh>
+          {/* Sky beacon beam */}
+          <mesh position={[0, 95, 0]}>
+            <cylinderGeometry args={[0.38, 0.9, 190, 10, 1, true]} />
+            <meshBasicMaterial
+              color="#38bdf8"
+              transparent
+              opacity={0.24}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+              fog={false}
+              toneMapped={false}
+            />
+          </mesh>
+          {/* Parachute canopy while descending */}
+          <group ref={(el) => { chuteRefs.current[i] = el; }}>
+            <mesh position={[0, 5.8, 0]}>
+              <sphereGeometry args={[2.8, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+              <meshStandardMaterial color="#facc15" side={THREE.DoubleSide} roughness={0.55} />
+            </mesh>
+            {[
+              [-1.4, -1.4],
+              [1.4, -1.4],
+              [-1.4, 1.4],
+              [1.4, 1.4],
+            ].map(([cx, cz], ri) => (
+              <mesh
+                key={ri}
+                position={[cx * 0.55, 3.6, cz * 0.55]}
+                rotation={[cz > 0 ? 0.34 : -0.34, 0, cx > 0 ? -0.34 : 0.34]}
+              >
+                <cylinderGeometry args={[0.025, 0.025, 4.4, 5]} />
+                <meshBasicMaterial color="#cbd5e1" />
+              </mesh>
+            ))}
+          </group>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Active RPG rockets in flight. */
+export function Rockets() {
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(() => {
+    for (let i = 0; i < ROCKET_POOL; i++) {
+      const m = refs.current[i];
+      const r = runtime.rockets[i];
+      if (!m) continue;
+      m.visible = !!r;
+      if (!r) continue;
+      m.position.set(r.x, r.y, r.z);
+      m.lookAt(r.x + r.vx, r.y + r.vy, r.z + r.vz);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: ROCKET_POOL }, (_, i) => (
+        <group key={`rk-${i}`} ref={(el) => { refs.current[i] = el; }} visible={false}>
+          <mesh rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.14, 0.14, 0.9, 8]} />
+            <meshStandardMaterial color="#3f4d36" metalness={0.5} roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 0, 0.55]} rotation-x={Math.PI / 2}>
+            <coneGeometry args={[0.15, 0.35, 8]} />
+            <meshStandardMaterial color="#dc2626" />
+          </mesh>
+          <mesh position={[0, 0, -0.58]}>
+            <sphereGeometry args={[0.18, 8, 8]} />
+            <meshBasicMaterial color="#fb923c" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}

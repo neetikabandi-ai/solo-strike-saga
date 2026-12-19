@@ -1,8 +1,8 @@
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
-import { keys, look, mouse, pressed } from "../lib/input";
-import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, hitDynamiteAlongRay, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest } from "../lib/runtime";
+import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
+import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -30,6 +30,8 @@ const BODY = new THREE.Vector3();
 const BUS = new THREE.Vector3();
 const DIR = new THREE.Vector3();
 
+const SNIPER_FOVS = [26, 16, 8] as const;
+
 export function Player() {
   const vy = useRef(0);
   const height = useRef(0);
@@ -54,6 +56,17 @@ export function Player() {
     const cam = camera as THREE.PerspectiveCamera;
     const pos = runtime.player;
     const set = useGameStore.setState;
+    if (store.paused) {
+      sound.updateContinuous({ active: false, mode: "menu", speed: 0, afterburner: false, airborne: false, naval: currentMap === "naval" });
+      if (store.sniperScoped) set({ sniperScoped: false, sniperRange: null });
+      pressed.clear();
+      mouse.clicked = false;
+      wheelZoom.delta = 0;
+      return;
+    }
+    if (store.jetpackFuel > runtime.jetpackFuel + 1) {
+      runtime.jetpackFuel = Math.min(JETPACK_MAX_FUEL, store.jetpackFuel);
+    }
     const setFov = (f: number) => {
       cam.fov += (f - cam.fov) * (1 - Math.exp(-14 * dt));
       cam.updateProjectionMatrix();
@@ -95,7 +108,7 @@ export function Player() {
         if (Math.abs(fs.y - height.current) <= 7.5 && Math.hypot(fs.x - pos.x, fs.z - pos.z) <= refuelRange) {
           nearFuelName = fs.name;
           if (runtime.jetpackFuel < JETPACK_MAX_FUEL) {
-            runtime.jetpackFuel = Math.min(JETPACK_MAX_FUEL, runtime.jetpackFuel + 48 * dt);
+            runtime.jetpackFuel = Math.min(JETPACK_MAX_FUEL, runtime.jetpackFuel + 95 * dt);
           }
           if (runtime.driving >= 0 && runtime.vehicles[runtime.driving]) {
             const v = runtime.vehicles[runtime.driving]!;
@@ -570,6 +583,14 @@ export function Player() {
         height.current = fs.y;
         set({ jetpackFuel: JETPACK_MAX_FUEL, jetpackActive: false });
         store.pushFeed(`Teleported to ${fs.name} (Fuel 100%)`);
+      } else if (t.supplyDrop !== undefined && runtime.supplyDrops[t.supplyDrop]) {
+        const sd = runtime.supplyDrops[t.supplyDrop]!;
+        runtime.ridingTrain = -1;
+        const spot = findFree(sd.x + 3, sd.z, 0.8, sd.landY);
+        const gy = Math.max(groundAt(spot.x, spot.z, sd.landY + 4), 0);
+        pos.set(spot.x, gy, spot.z);
+        height.current = gy;
+        store.pushFeed(`Teleported to Supply Drop #${sd.id}`);
       } else if (t.train) {
         const lead = trainCars[0]!;
         runtime.ridingTrain = -1;
@@ -587,7 +608,9 @@ export function Player() {
       reloadT.current = 0;
       useT.current = 0;
       runtime.gliding = false;
+      runtime.grapplePull = null;
       runtime.grace = Math.max(runtime.grace, 2);
+      syncAlliesToPlayer(pos.x, height.current, pos.z);
       set({ phase: "playing", prompt: null, reloading: false, using: null });
       pressed.clear();
       mouse.clicked = false;
@@ -704,6 +727,7 @@ export function Player() {
         runtime.grace = 4;
         runtime.gliding = false;
         look.pitch = -0.05;
+        syncAlliesToPlayer(pos.x, height.current, pos.z);
         set({ phase: "playing" });
       }
       EYE.set(pos.x, height.current + 1.6, pos.z);
@@ -779,6 +803,41 @@ export function Player() {
     for (let i = runtime.blasts.length - 1; i >= 0; i--) {
       runtime.blasts[i]!.life -= dt;
       if (runtime.blasts[i]!.life <= 0) runtime.blasts.splice(i, 1);
+    }
+
+    // ---- RPG rockets in flight -----------------------------------
+    for (let i = runtime.rockets.length - 1; i >= 0; i--) {
+      const r = runtime.rockets[i]!;
+      MUZ.set(r.x, r.y, r.z);
+      r.vy -= 1.8 * dt;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.z += r.vz * dt;
+      r.life -= dt;
+      HIT.set(r.x, r.y, r.z);
+      addTracer(MUZ, HIT, r.shooterBotId !== null, r.shooterAllyId !== undefined && r.shooterAllyId !== null ? "ally" : undefined);
+      const rg = groundAt(r.x, r.z, r.y + 1);
+      let boom = r.life <= 0 || r.y <= rg || collides(r.x, r.z, 0.35, r.y);
+      if (!boom) {
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed || bot.id === r.shooterBotId) continue;
+          if (Math.hypot(bot.pos.x - r.x, bot.pos.y + 1 - r.y, bot.pos.z - r.z) < 2.3) { boom = true; break; }
+        }
+      }
+      if (!boom) {
+        for (const c of runtime.vehicles) {
+          if (!c.destroyed && Math.hypot(c.x - r.x, c.y + 1 - r.y, c.z - r.z) < 2.6) { boom = true; break; }
+        }
+      }
+      if (!boom) {
+        for (const tk of runtime.tanks) {
+          if (!tk.destroyed && Math.hypot(tk.x - r.x, tk.y + 1.4 - r.y, tk.z - r.z) < 3.4) { boom = true; break; }
+        }
+      }
+      if (boom) {
+        runtime.rockets.splice(i, 1);
+        detonateRocket(r.x, Math.max(rg, r.y), r.z, r.shooterBotId, r.shooterAllyId ?? null, pos, height.current, inAnyVehicle, true);
+      }
     }
 
     // ---- piloting a missile submarine -----------------------------
@@ -1648,36 +1707,61 @@ export function Player() {
     const speed = jetFlying ? JETPACK_SPEED : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
     MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
     const moving = MOVE.lengthSq() > 0;
-    if (moving) {
+    if (runtime.grapplePull) {
+      const gp = runtime.grapplePull;
+      gp.t -= dt;
+      const dx = gp.x - pos.x;
+      const dy = gp.y - height.current;
+      const dz = gp.z - pos.z;
+      const distGp = Math.hypot(dx, dy, dz);
+      if (distGp < 3.2 || gp.t <= 0 || pressed.has("Space")) {
+        if (pressed.has("Space")) vy.current = 11.5;
+        runtime.grapplePull = null;
+      } else {
+        const pullSpd = 54;
+        const step = Math.min(distGp, pullSpd * dt) / distGp;
+        moveWithCollision(pos, dx * step, dz * step, 0.45, height.current);
+        height.current = Math.min(240, height.current + dy * step);
+        vy.current = 0;
+        store.updateMaxSpeed(pullSpd * 3.6);
+        MUZ.set(pos.x, height.current + 1.35, pos.z);
+        HIT.set(gp.x, gp.y, gp.z);
+        addTracer(MUZ, HIT, false, "grapple");
+      }
+    } else if (moving) {
       MOVE.normalize().multiplyScalar(speed * dt);
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
       if (jetFlying) store.updateMaxSpeed(180);
     }
     const onGround = height.current <= floor + 0.001;
-    if (jetFlying) {
-      if (k.has("Space")) {
-        vy.current += (16 - vy.current) * (1 - Math.exp(-8 * dt));
-      } else if (crouching) {
-        vy.current += (-14 - vy.current) * (1 - Math.exp(-8 * dt));
-      } else {
-        vy.current *= Math.exp(-6 * dt);
-      }
-      if (!onGround || k.has("Space") || moving) {
-        runtime.jetpackFuel = Math.max(0, runtime.jetpackFuel - 8.5 * dt);
-        if (runtime.jetpackFuel <= 0) {
-          runtime.jetpackFuel = 0;
-          runtime.jetpackActive = false;
-          set({ jetpackFuel: 0, jetpackActive: false });
-          store.pushFeed("Jetpack fuel depleted! Find a ⛽ Refuel Station.");
+    if (runtime.grapplePull) {
+      lastVy.current = 0;
+    } else {
+      if (jetFlying) {
+        if (k.has("Space")) {
+          vy.current += (16 - vy.current) * (1 - Math.exp(-8 * dt));
+        } else if (crouching) {
+          vy.current += (-14 - vy.current) * (1 - Math.exp(-8 * dt));
+        } else {
+          vy.current *= Math.exp(-6 * dt);
         }
+        if (!onGround || k.has("Space") || moving) {
+          runtime.jetpackFuel = Math.max(0, runtime.jetpackFuel - 8.5 * dt);
+          if (runtime.jetpackFuel <= 0) {
+            runtime.jetpackFuel = 0;
+            runtime.jetpackActive = false;
+            set({ jetpackFuel: 0, jetpackActive: false });
+            store.pushFeed("Jetpack fuel depleted! Find a ⛽ Refuel Station.");
+          }
+        }
+      } else if (k.has("Space") && onGround && vy.current <= 0) {
+        vy.current = 7.2;
+        sound.jump();
       }
-    } else if (k.has("Space") && onGround && vy.current <= 0) {
-      vy.current = 7.2;
-      sound.jump();
+      lastVy.current = vy.current;
+      if (!jetFlying) vy.current -= GRAVITY * dt;
+      height.current = Math.min(240, height.current + vy.current * dt);
     }
-    lastVy.current = vy.current;
-    if (!jetFlying) vy.current -= GRAVITY * dt;
-    height.current = Math.min(240, height.current + vy.current * dt);
 
     if (vy.current > 0 && collides(pos.x, pos.z, 0.3, height.current)) {
       height.current -= vy.current * dt;
@@ -1761,7 +1845,39 @@ export function Player() {
     EYE.set(pos.x, height.current + eyeH, pos.z);
     cam.position.copy(EYE);
     cam.lookAt(EYE.x + AIM.x, EYE.y + AIM.y, EYE.z + AIM.z);
-    setFov(aiming && spec ? spec.adsFov : 80);
+    const sniperScopedNow = aiming && !store.dynamiteSelected && w?.kind === "sniper";
+    let targetFov = aiming && spec ? spec.adsFov : 80;
+    if (sniperScopedNow) {
+      let zoomIdx = store.sniperZoomIdx;
+      if (wheelZoom.delta !== 0) {
+        zoomIdx = THREE.MathUtils.clamp(zoomIdx - Math.sign(wheelZoom.delta), 0, 2);
+        wheelZoom.delta = 0;
+      }
+      targetFov = SNIPER_FOVS[zoomIdx]!;
+      let rangeM: number | null = null;
+      for (let d = 8; d <= 450; d += 6) {
+        const px = EYE.x + AIM.x * d;
+        const py = EYE.y + AIM.y * d;
+        const pz = EYE.z + AIM.z * d;
+        if (py <= groundAt(px, pz, py + 1.5, 0.3) || collides(px, pz, 0.25, py)) {
+          rangeM = d;
+          break;
+        }
+      }
+      for (const bot of runtime.bots) {
+        if (!bot.alive || !bot.landed) continue;
+        BODY.set(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+        const tb = raySphere(EYE, AIM, BODY, 0.9);
+        if (tb !== null && (rangeM === null || tb < rangeM)) rangeM = Math.round(tb);
+      }
+      if (!store.sniperScoped || store.sniperZoomIdx !== zoomIdx || store.sniperRange !== rangeM) {
+        set({ sniperScoped: true, sniperZoomIdx: zoomIdx, sniperRange: rangeM });
+      }
+    } else {
+      wheelZoom.delta = 0;
+      if (store.sniperScoped) set({ sniperScoped: false, sniperRange: null });
+    }
+    setFov(targetFov);
 
     // ---- weapon slots & consumables ------------------------------
     const cancelActions = () => {
@@ -1809,7 +1925,18 @@ export function Player() {
       }
     }
 
-    // ---- chests & train/car mounts -------------------------------
+    // ---- chests, supply drops & vehicle mounts --------------------
+    let nearDrop: SupplyDrop | null = null;
+    let ndDrop = 3.4;
+    for (const sd of runtime.supplyDrops) {
+      if (sd.opened || !sd.landed || Math.abs(sd.y - height.current) > 3.2) continue;
+      const d = Math.hypot(sd.x - pos.x, sd.z - pos.z);
+      if (d < ndDrop) {
+        ndDrop = d;
+        nearDrop = sd;
+      }
+    }
+
     let near: Chest | null = null;
     let nd = 2.8;
     for (const c of runtime.chests) {
@@ -1886,8 +2013,10 @@ export function Player() {
         }
       }
     }
-    const prompt = near 
-      ? "Press F to open chest" 
+    const prompt = nearDrop
+      ? "Press F to open Supply Drop"
+      : near
+      ? "Press F to open chest"
       : nearIronMan >= 0
         ? `Press E to enter ${runtime.ironMen[nearIronMan]!.name}`
       : nearHydrofoil >= 0
@@ -1909,7 +2038,7 @@ export function Player() {
             : nearCar >= 0
               ? "Press E to drive"
               : nearFuelName
-                ? `⛽ ${nearFuelName} · Jetpack Fuel ${Math.round(runtime.jetpackFuel)}%`
+                ? `⛽ ${nearFuelName} · Jetpack Fuel ${Math.round(runtime.jetpackFuel)}/${JETPACK_MAX_FUEL}`
                 : null;
 
     if (prompt !== store.prompt) set({ prompt });
@@ -2005,7 +2134,24 @@ export function Player() {
       set({ prompt: null });
     }
 
-    if (near && pressed.has("KeyF")) {
+    if (nearDrop && pressed.has("KeyF")) {
+      sound.chestOpen();
+      sound.supplyDropSignal();
+      nearDrop.opened = true;
+      runtime.supplyDrops = runtime.supplyDrops.filter((d) => !d.opened);
+      runtime.supplyDropVersion++;
+      cancelActions();
+      const cur = useGameStore.getState();
+      cur.grantSpecialWeapon(nearDrop.reward, `Supply Drop #${nearDrop.id}`);
+      const curAfter = useGameStore.getState();
+      runtime.jetpackFuel = JETPACK_MAX_FUEL;
+      set({
+        shield: Math.min(100, curAfter.shield + 50),
+        potions: { shield: curAfter.potions.shield + 2, med: curAfter.potions.med + 1 },
+        jetpackFuel: JETPACK_MAX_FUEL,
+        supplyDropsActive: runtime.supplyDrops.length,
+      });
+    } else if (near && pressed.has("KeyF")) {
       sound.chestOpen();
       near.opened = true;
       runtime.chestVersion++;
@@ -2080,7 +2226,49 @@ export function Player() {
         let hitAny = false;
         let hitHead = false;
         let totalDmg = 0;
-        for (let p = 0; p < spec.pellets; p++) {
+        if (w.kind === "rpg") {
+          const rSpd = 95;
+          runtime.rockets.push({
+            id: Date.now() + Math.random(),
+            x: EYE.x + AIM.x * 1.4,
+            y: EYE.y + AIM.y * 1.4,
+            z: EYE.z + AIM.z * 1.4,
+            vx: AIM.x * rSpd,
+            vy: AIM.y * rSpd + 1.5,
+            vz: AIM.z * rSpd,
+            life: 3.5,
+            shooterBotId: null,
+            shooterAllyId: null,
+          });
+        } else if (w.kind === "grapple") {
+          let hookT: number | null = null;
+          let hx = 0;
+          let hy = 0;
+          let hz = 0;
+          for (let d = 3; d <= spec.range; d += 1.5) {
+            const px = EYE.x + AIM.x * d;
+            const py = EYE.y + AIM.y * d;
+            const pz = EYE.z + AIM.z * d;
+            const gy = groundAt(px, pz, py + 1.5, 0.35);
+            if (py <= gy || collides(px, pz, 0.35, py)) {
+              hookT = d;
+              hx = clampMap(px);
+              hy = Math.max(gy, py);
+              hz = clampMap(pz);
+              break;
+            }
+          }
+          HIT.copy(EYE).addScaledVector(AIM, hookT ?? spec.range);
+          addTracer(MUZ, HIT, false, "grapple");
+          if (hookT !== null) {
+            runtime.grapplePull = { x: hx, y: hy + 0.8, z: hz, t: 1.7 };
+            runtime.jetpackActive = false;
+            set({ jetpackActive: false });
+            hitAny = true;
+          } else {
+            store.pushFeed("Grapple missed — aim within 115m of a surface!");
+          }
+        } else for (let p = 0; p < spec.pellets; p++) {
           DIR.copy(AIM);
           DIR.x += (Math.random() - 0.5) * baseSpread * 2;
           DIR.y += (Math.random() - 0.5) * baseSpread * 2;
@@ -2135,14 +2323,14 @@ export function Player() {
           const reach = dynCloser ? dynHit.dist : (best >= 0 || bestVeh) ? bestT : spec.range * 2;
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
-          if (p < 3) addTracer(MUZ, HIT, false);
+          if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
           if (dynCloser && !blocked) {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);
             hitAny = true;
             hitHead = true;
           } else if (bestVeh && !blocked) {
             const falloff = bestT > spec.range ? 0.5 : 1;
-            const dmg = spec.dmg * RARITY[w.rarity]!.mul * falloff * 0.9;
+            const dmg = spec.dmg * RARITY[w.rarity]!.mul * falloff * (w.kind === "railgun" ? 2.2 : 0.9);
             damageVehicle(bestVeh.kind, bestVeh.id, dmg, true);
             hitAny = true;
           } else if (best >= 0 && !blocked) {

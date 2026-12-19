@@ -15,6 +15,7 @@ export function ViewModel() {
   const inIronMan = useGameStore((s) => s.inIronMan);
   const ironManInvisible = useGameStore((s) => s.ironManInvisible);
   const phase = useGameStore((s) => s.phase);
+  const paused = useGameStore((s) => s.paused);
   const busy = useGameStore((s) => s.reloading || !!s.using);
 
   useFrame(({ camera }, raw) => {
@@ -30,12 +31,13 @@ export function ViewModel() {
       runtime.mooredShip >= 0 ||
       runtime.riding >= 0 ||
       runtime.ridingTrain >= 0;
-    root.current.visible = phase === "playing" && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
+    root.current.visible = phase === "playing" && !paused && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
     root.current.position.copy(camera.position);
     root.current.quaternion.copy(camera.quaternion);
     const ads = !inIronMan && !dynamiteSelected && runtime.view.ads;
     const hideForScope = !inIronMan && ads && weapon?.kind === "sniper";
     gun.current.visible = !hideForScope;
+    if (paused) return;
     const kick = runtime.muzzle > 0 ? 0.05 : 0;
     const tx = inIronMan ? 0 : ads ? 0 : 0.24;
     const ty = inIronMan ? -0.22 : (ads ? -0.13 : -0.22) + runtime.view.bob - (busy ? 0.18 : 0);
@@ -50,7 +52,7 @@ export function ViewModel() {
 
   const kind = weapon?.kind ?? "ar";
   const accent = RARITY[weapon?.rarity ?? 0]!.color;
-  const barrel = kind === "sniper" ? 0.75 : kind === "shotgun" ? 0.42 : kind === "smg" ? 0.18 : 0.34;
+  const barrel = kind === "sniper" ? 0.75 : kind === "railgun" ? 0.65 : kind === "shotgun" ? 0.42 : kind === "smg" ? 0.18 : 0.34;
   const bodyLen = kind === "smg" ? 0.34 : 0.5;
   const radius = kind === "shotgun" ? 0.03 : 0.018;
 
@@ -107,6 +109,65 @@ export function ViewModel() {
             <mesh position={[0, 0.19, 0]}>
               <sphereGeometry args={[0.018, 8, 8]} />
               <meshBasicMaterial color="#fb923c" toneMapped={false} />
+            </mesh>
+          </group>
+        ) : kind === "rpg" ? (
+          <group>
+            <mesh rotation-x={Math.PI / 2}>
+              <cylinderGeometry args={[0.075, 0.075, 0.85, 12]} />
+              <meshStandardMaterial color="#3f4d36" roughness={0.6} metalness={0.35} />
+            </mesh>
+            <mesh position={[0, 0, -0.46]} rotation-x={Math.PI / 2}>
+              <coneGeometry args={[0.068, 0.18, 12]} />
+              <meshStandardMaterial color="#991b1b" roughness={0.45} metalness={0.3} />
+            </mesh>
+            <mesh position={[0, -0.09, -0.05]} rotation-x={0.18}>
+              <boxGeometry args={[0.045, 0.13, 0.06]} />
+              <meshStandardMaterial color="#78350f" />
+            </mesh>
+            <mesh ref={flash} position={[0, 0, -0.58]} visible={false}>
+              <sphereGeometry args={[0.1, 8, 8]} />
+              <meshBasicMaterial color="#fb923c" />
+            </mesh>
+          </group>
+        ) : kind === "railgun" ? (
+          <group>
+            <mesh>
+              <boxGeometry args={[0.09, 0.12, 0.48]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.4} metalness={0.7} />
+            </mesh>
+            {[-0.032, 0.032].map((rx) => (
+              <mesh key={rx} position={[rx, 0.02, -0.52]}>
+                <boxGeometry args={[0.02, 0.05, 0.62]} />
+                <meshStandardMaterial color="#0ea5e9" emissive="#38bdf8" emissiveIntensity={0.8} metalness={0.8} roughness={0.2} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.02, -0.48]}>
+              <boxGeometry args={[0.025, 0.025, 0.56]} />
+              <meshBasicMaterial color="#bae6fd" toneMapped={false} />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.02, -0.84]} visible={false}>
+              <sphereGeometry args={[0.09, 8, 8]} />
+              <meshBasicMaterial color="#38bdf8" />
+            </mesh>
+          </group>
+        ) : kind === "grapple" ? (
+          <group>
+            <mesh>
+              <boxGeometry args={[0.075, 0.1, 0.34]} />
+              <meshStandardMaterial color="#eab308" roughness={0.4} metalness={0.4} />
+            </mesh>
+            <mesh position={[0, 0.01, -0.22]} rotation-x={Math.PI / 2}>
+              <coneGeometry args={[0.045, 0.16, 4]} />
+              <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, -0.09, 0.04]} rotation-x={0.2}>
+              <boxGeometry args={[0.045, 0.12, 0.06]} />
+              <meshStandardMaterial color="#18181b" />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.01, -0.32]} visible={false}>
+              <sphereGeometry args={[0.05, 8, 8]} />
+              <meshBasicMaterial color="#fef08a" />
             </mesh>
           </group>
         ) : (

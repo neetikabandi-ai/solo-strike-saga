@@ -290,6 +290,18 @@ class SoundEngine {
         this.playNoise("lowpass", 4600, 220, 0.38, 0.58 * v, 0.6);
         this.playTone(240, 32, 0.3, "sawtooth", 0.46 * v);
         break;
+      case "rpg":
+        this.playNoise("lowpass", 1800, 140, 0.42, 0.55 * v, 0.65);
+        this.playTone(150, 42, 0.35, "sawtooth", 0.42 * v);
+        break;
+      case "railgun":
+        this.playNoise("bandpass", 4800, 900, 0.25, 0.44 * v, 1.2);
+        this.playTone(980, 140, 0.26, "sine", 0.45 * v);
+        break;
+      case "grapple":
+        this.playNoise("highpass", 1600, 3200, 0.14, 0.32 * v, 0.9);
+        this.playTone(420, 960, 0.12, "triangle", 0.28 * v);
+        break;
     }
   }
 
@@ -314,6 +326,11 @@ class SoundEngine {
 
   public weaponSwitch() {
     this.playTone(480, 720, 0.045, "triangle", 0.1);
+  }
+
+  public supplyDropSignal() {
+    this.playTone(520, 780, 0.12, "triangle", 0.16, 0);
+    this.playTone(780, 1040, 0.16, "triangle", 0.16, 0.11);
   }
 
   public hitmarker(headshot = false) {

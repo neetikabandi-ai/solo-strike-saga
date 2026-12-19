@@ -1,4 +1,18 @@
-export type WeaponKind = "ar" | "smg" | "shotgun" | "sniper" | "burst" | "handcannon" | "dmr";
+export type WeaponKind =
+  | "ar"
+  | "smg"
+  | "shotgun"
+  | "sniper"
+  | "burst"
+  | "handcannon"
+  | "dmr"
+  | "rpg"
+  | "railgun"
+  | "grapple";
+
+export type SpecialWeaponKind = "rpg" | "railgun" | "grapple";
+export const SPECIAL_WEAPON_KINDS: SpecialWeaponKind[] = ["rpg", "railgun", "grapple"];
+
 export type Weapon = { kind: WeaponKind; rarity: number; mag: number };
 
 export const RARITY = [
@@ -33,11 +47,36 @@ export const WEAPONS: Record<
   burst: { name: "Burst Rifle", dmg: 27, pellets: 1, interval: 0.45, mag: 24, spread: 0.025, adsSpread: 0.006, reload: 2.4, auto: false, range: 140, head: 1.7, adsFov: 52, burst: 3 },
   handcannon: { name: "Hand Cannon", dmg: 62, pellets: 1, interval: 0.6, mag: 7, spread: 0.035, adsSpread: 0.01, reload: 1.8, auto: false, range: 70, head: 2, adsFov: 60 },
   dmr: { name: "DMR", dmg: 48, pellets: 1, interval: 0.35, mag: 10, spread: 0.04, adsSpread: 0.002, reload: 2.6, auto: false, range: 260, head: 1.9, adsFov: 35 },
-  sniper: { name: "Sniper Rifle", dmg: 100, pellets: 1, interval: 1.3, mag: 1, spread: 0.07, adsSpread: 0.0008, reload: 2.4, auto: false, range: 400, head: 2.2, adsFov: 22 },
+  sniper: { name: "Sniper Rifle", dmg: 100, pellets: 1, interval: 1.3, mag: 1, spread: 0.07, adsSpread: 0.0008, reload: 2.4, auto: false, range: 400, head: 2.2, adsFov: 16 },
+  rpg: { name: "Rocket Launcher", dmg: 220, pellets: 1, interval: 1.45, mag: 1, spread: 0.015, adsSpread: 0.004, reload: 2.2, auto: false, range: 260, head: 1.2, adsFov: 52 },
+  railgun: { name: "Railgun", dmg: 165, pellets: 1, interval: 1.35, mag: 3, spread: 0.02, adsSpread: 0.0005, reload: 2.4, auto: false, range: 450, head: 2.0, adsFov: 38 },
+  grapple: { name: "Grapple Gun", dmg: 18, pellets: 1, interval: 0.45, mag: 10, spread: 0.004, adsSpread: 0.002, reload: 1.4, auto: false, range: 115, head: 1.0, adsFov: 68 },
 };
 
-export const KINDS: WeaponKind[] = ["ar", "smg", "shotgun", "sniper", "burst", "handcannon", "dmr"];
-const WEIGHTS: Record<WeaponKind, number> = { ar: 20, smg: 16, shotgun: 18, sniper: 6, burst: 14, handcannon: 12, dmr: 10 };
+export const KINDS: WeaponKind[] = [
+  "ar",
+  "smg",
+  "shotgun",
+  "sniper",
+  "burst",
+  "handcannon",
+  "dmr",
+  "rpg",
+  "railgun",
+  "grapple",
+];
+const WEIGHTS: Record<WeaponKind, number> = {
+  ar: 20,
+  smg: 16,
+  shotgun: 18,
+  sniper: 6,
+  burst: 14,
+  handcannon: 12,
+  dmr: 10,
+  rpg: 2,
+  railgun: 2,
+  grapple: 5,
+};
 
 export function rollRarity() {
   const r = Math.random();
@@ -59,6 +98,13 @@ export function rollKind(exclude: WeaponKind[] = []): WeaponKind {
 export function rollWeapon(exclude: WeaponKind[] = []): Weapon {
   const kind = rollKind(exclude);
   return { kind, rarity: rollRarity(), mag: WEAPONS[kind].mag };
+}
+
+export function rollSpecialWeapon(exclude: WeaponKind[] = []): Weapon {
+  const pool = SPECIAL_WEAPON_KINDS.filter((k) => !exclude.includes(k));
+  const list = pool.length ? pool : SPECIAL_WEAPON_KINDS;
+  const kind = list[Math.floor(Math.random() * list.length)]!;
+  return { kind, rarity: 4, mag: WEAPONS[kind].mag };
 }
 
 export type ChestResult = { slots: (Weapon | null)[]; ammoKind: WeaponKind | null; text: string };

@@ -1,5 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
+import { runtime, spawnSupplyDrop } from "../lib/runtime";
 import { sound } from "../lib/sound";
 import { START_ZONE, useGameStore } from "../store/useGameStore";
 
@@ -24,6 +25,7 @@ export function ZoneController() {
   const to = useRef({ r: START_ZONE, x: 0, z: 0 });
   const lastLabel = useRef("");
   const warnedShrink = useRef(false);
+  const dropCd = useRef(8);
 
   const pickNext = () => {
     const s = STAGES[stage.current];
@@ -60,6 +62,7 @@ export function ZoneController() {
   useEffect(() => {
     t.current = 0;
     stage.current = 0;
+    dropCd.current = 8;
     warnedShrink.current = false;
     from.current = { r: START_ZONE, x: 0, z: 0 };
     pickNext();
@@ -67,10 +70,24 @@ export function ZoneController() {
 
   useFrame((_, raw) => {
     const store = useGameStore.getState();
+    if (store.paused) return;
     if (store.phase !== "playing" && store.phase !== "bus" && store.phase !== "dive") return;
+    const dt = Math.min(raw, 0.05);
+
+    if (store.phase === "playing") {
+      dropCd.current -= dt;
+      if (dropCd.current <= 0) {
+        dropCd.current = 28;
+        const activeDrops = runtime.supplyDrops.filter((d) => !d.opened).length;
+        if (activeDrops < 4) {
+          spawnSupplyDrop(store.zoneX, store.zoneZ, store.zoneRadius);
+        }
+      }
+    }
+
     const s = STAGES[stage.current];
     if (!s) return;
-    t.current += Math.min(raw, 0.05);
+    t.current += dt;
     const waiting = t.current <= s.wait;
     const secs = Math.ceil(waiting ? s.wait - t.current : s.wait + s.shrink - t.current);
     const label = `${waiting ? "Storm shrinks in" : "Storm closing"} ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;

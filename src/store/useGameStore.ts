@@ -2,12 +2,15 @@ import { create } from "zustand";
 import type { Difficulty } from "../lib/botActions";
 import type { MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { WEAPONS, type Weapon, type WeaponKind } from "../lib/weapons";
+import { rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
 export type VehicleMode = "all" | "normal" | "off";
+export type SquadSize = 1 | 2 | 4;
 export type FeedEntry = { id: number; text: string };
+export type AllyHudStatus = { id: number; name: string; health: number; maxHealth: number; alive: boolean; revivesLeft: number };
 
+export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
 export const BACKROOMS_BOTS = 500;
 export function getTotalBots(mapId: MapId): number {
@@ -17,6 +20,11 @@ export const START_ZONE = 820;
 /** Storm damage per second, by storm stage. */
 export const STORM_DPS = [1, 2, 4, 6, 8, 10, 12];
 
+let squadReviveHook: (() => string | null) | null = null;
+export function registerSquadReviveHook(fn: (() => string | null) | null) {
+  squadReviveHook = fn;
+}
+
 type Data = {
   health: number;
   shield: number;
@@ -25,6 +33,9 @@ type Data = {
   dynamiteSelected: boolean;
   jetpackFuel: number;
   jetpackActive: boolean;
+  sniperScoped: boolean;
+  sniperZoomIdx: number;
+  sniperRange: number | null;
   inIronMan: boolean;
   ironManInvisible: boolean;
   ironManMach40: boolean;
@@ -61,16 +72,20 @@ type Data = {
   feed: FeedEntry[];
   hitMarker: number;
   prompt: string | null;
+  allyStatus: AllyHudStatus[];
+  supplyDropsActive: number;
 };
 
 type GameState = Data & {
   phase: Phase;
+  paused: boolean;
   runSeed: number;
   mapId: MapId;
   vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
   opVehiclesEnabled: boolean;
   difficulty: Difficulty;
+  squadSize: SquadSize;
   volume: number;
   muted: boolean;
   toggleMute: () => void;
@@ -79,6 +94,10 @@ type GameState = Data & {
   setMap: (id: MapId) => void;
   setVehicleMode: (mode: VehicleMode) => void;
   setVehiclesEnabled: (enabled: boolean) => void;
+  setSquadSize: (size: SquadSize) => void;
+  setPaused: (paused: boolean) => void;
+  togglePaused: () => void;
+  grantSpecialWeapon: (kind: SpecialWeaponKind, sourceLabel: string) => void;
   start: () => void;
   reset: () => void;
   damage: (n: number) => void;
@@ -103,14 +122,28 @@ function initial(mapId: MapId = "city"): Data {
     slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null],
     slot: 0,
     dynamiteSelected: false,
-    jetpackFuel: 100,
+    jetpackFuel: JETPACK_MAX_FUEL,
     jetpackActive: false,
+    sniperScoped: false,
+    sniperZoomIdx: 1,
+    sniperRange: null,
     inIronMan: false,
     ironManInvisible: false,
     ironManMach40: false,
     ironManPoison: false,
     ironManShield: false,
-    ammo: { ar: 150, smg: 60, shotgun: 12, sniper: 6, burst: 72, handcannon: 21, dmr: 30 },
+    ammo: {
+      ar: 150,
+      smg: 60,
+      shotgun: 12,
+      sniper: 6,
+      burst: 72,
+      handcannon: 21,
+      dmr: 30,
+      rpg: 6,
+      railgun: 9,
+      grapple: 20,
+    },
     potions: { shield: 2, med: 1 },
     reloading: false,
     using: null,
@@ -141,17 +174,43 @@ function initial(mapId: MapId = "city"): Data {
     feed: [],
     hitMarker: 0,
     prompt: null,
+    allyStatus: [],
+    supplyDropsActive: 0,
   };
+}
+
+function equipSpecialIntoSlots(
+  slots: (Weapon | null)[],
+  activeSlot: number,
+  special: Weapon,
+): { slots: (Weapon | null)[]; nextSlot: number } {
+  const next = [...slots];
+  const existingIdx = next.findIndex((w) => w?.kind === special.kind);
+  if (existingIdx >= 0) {
+    next[existingIdx] = { ...special };
+    return { slots: next, nextSlot: existingIdx };
+  }
+  const emptyIdx = next.indexOf(null);
+  if (emptyIdx >= 0) {
+    next[emptyIdx] = special;
+    return { slots: next, nextSlot: emptyIdx };
+  }
+  const nonSpecialIdx = next.findIndex((w) => w && w.kind !== "rpg" && w.kind !== "railgun" && w.kind !== "grapple");
+  const idx = nonSpecialIdx >= 0 ? nonSpecialIdx : activeSlot;
+  next[idx] = special;
+  return { slots: next, nextSlot: idx };
 }
 
 export const useGameStore = create<GameState>((set, get) => ({
   phase: "menu",
+  paused: false,
   runSeed: 0,
   mapId: "city",
   vehicleMode: "all",
   vehiclesEnabled: true,
   opVehiclesEnabled: true,
   difficulty: "normal",
+  squadSize: 1,
   volume: sound.getVolume(),
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
@@ -174,18 +233,35 @@ export const useGameStore = create<GameState>((set, get) => ({
       vehiclesEnabled,
       opVehiclesEnabled: vehiclesEnabled,
     }),
+  setSquadSize: (squadSize) => set({ squadSize }),
+  setPaused: (paused) => set({ paused }),
+  togglePaused: () =>
+    set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
+  grantSpecialWeapon: (kind, sourceLabel) => {
+    const s = get();
+    const specWeapon: Weapon = { kind, rarity: 4, mag: WEAPONS[kind].mag };
+    const { slots, nextSlot } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
+    const ammo = {
+      ...s.ammo,
+      rpg: s.ammo.rpg + (kind === "rpg" ? 5 : 2),
+      railgun: s.ammo.railgun + (kind === "railgun" ? 6 : 3),
+      grapple: s.ammo.grapple + (kind === "grapple" ? 10 : 4),
+    };
+    set({ slots, slot: nextSlot, dynamiteSelected: false, ammo });
+    get().pushFeed(`${sourceLabel}: Mythic ${WEAPONS[kind].name} equipped!`);
+  },
   ...initial("city"),
   start: () => {
     lastKillAt = 0;
-    set({ ...initial(get().mapId), phase: "bus", runSeed: Date.now() });
+    set({ ...initial(get().mapId), phase: "bus", paused: false, runSeed: Date.now() });
   },
   reset: () => {
     lastKillAt = 0;
-    set({ ...initial(get().mapId), phase: "menu" });
+    set({ ...initial(get().mapId), phase: "menu", paused: false });
   },
   damage: (n) => {
     const s = get();
-    if (s.phase !== "playing") return;
+    if (s.phase !== "playing" || s.paused) return;
     if (s.inIronMan && s.ironManShield) {
       sound.hurt(true);
       if (s.shield < 100) set({ shield: 100 });
@@ -194,17 +270,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     const absorbed = Math.min(s.shield, n);
     const health = Math.max(0, s.health - (n - absorbed));
     sound.hurt(absorbed > 0);
-    if (health <= 0) sound.matchResult(false);
-    set({ shield: s.shield - absorbed, health, ...(health <= 0 ? { phase: "dead" as const } : {}) });
+    if (health <= 0) {
+      const savior = squadReviveHook?.() ?? null;
+      if (savior) {
+        sound.consumableDone("med");
+        set({ health: 65, shield: Math.max(s.shield - absorbed, 35) });
+        get().pushFeed(`✚ Squadmate ${savior} revived you (+65 HP & +35 Shield)!`);
+        return;
+      }
+      sound.matchResult(false);
+    }
+    set({ shield: s.shield - absorbed, health, ...(health <= 0 ? { phase: "dead" as const, paused: false } : {}) });
   },
   stormDamage: (n) => {
     const s = get();
-    if (s.phase !== "playing") return;
+    if (s.phase !== "playing" || s.paused) return;
     if (s.inIronMan && s.ironManShield) return;
     const health = Math.max(0, s.health - n);
     sound.stormTick();
     if (health <= 0) sound.matchResult(false);
-    set({ health, ...(health <= 0 ? { phase: "dead" as const } : {}) });
+    set({ health, ...(health <= 0 ? { phase: "dead" as const, paused: false } : {}) });
   },
   addKill: (name, opts) => {
     const s = get();
@@ -224,26 +309,32 @@ export const useGameStore = create<GameState>((set, get) => ({
     else if (streak >= 2) sound.streakChime(streak);
     else sound.killChime();
 
-    let nextSlots = s.slots;
-    let nextAmmo = s.ammo;
-    let nextPotions = s.potions;
+    let nextSlots = [...s.slots];
+    let nextSlot = s.slot;
+    let nextAmmo = { ...s.ammo };
+    let nextPotions = { ...s.potions };
+    let nextFuel = s.jetpackFuel;
+    let bossRewardLabel = "";
+
     if (isBoss) {
-      nextSlots = [...s.slots];
-      const cur = nextSlots[s.slot] ?? nextSlots.find((x) => x !== null) ?? null;
-      const targetIdx = nextSlots[s.slot] ? s.slot : Math.max(0, nextSlots.findIndex((x) => x !== null));
-      if (cur) {
-        nextSlots[targetIdx] = { ...cur, rarity: Math.min(4, cur.rarity + 1), mag: WEAPONS[cur.kind].mag };
-      } else {
-        nextSlots[0] = { kind: "ar", rarity: 4, mag: WEAPONS.ar.mag };
-      }
+      const ownedKinds = nextSlots.filter((w): w is Weapon => !!w).map((w) => w.kind);
+      const special = rollSpecialWeapon(ownedKinds);
+      const equipped = equipSpecialIntoSlots(nextSlots, nextSlot, special);
+      nextSlots = equipped.slots;
+      nextSlot = equipped.nextSlot;
+      bossRewardLabel = WEAPONS[special.kind].name;
       nextAmmo = {
-        ...s.ammo,
-        ar: s.ammo.ar + 60,
-        smg: s.ammo.smg + 45,
-        shotgun: s.ammo.shotgun + 12,
-        sniper: s.ammo.sniper + 6,
+        ...nextAmmo,
+        ar: nextAmmo.ar + 60,
+        smg: nextAmmo.smg + 45,
+        shotgun: nextAmmo.shotgun + 12,
+        sniper: nextAmmo.sniper + 6,
+        rpg: nextAmmo.rpg + 4,
+        railgun: nextAmmo.railgun + 6,
+        grapple: nextAmmo.grapple + 10,
       };
-      nextPotions = { shield: s.potions.shield + 1, med: s.potions.med + 1 };
+      nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
+      nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
     }
 
     set({
@@ -253,10 +344,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       streakText: streakLabel,
       streakAt: streakLabel ? now : s.streakAt,
       slots: nextSlots,
+      slot: nextSlot,
+      dynamiteSelected: isBoss ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
+      jetpackFuel: nextFuel,
     });
-    if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+Mythic Upgrade & Supplies!)`);
+    if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+Mythic ${bossRewardLabel} & Supplies!)`);
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel})`);
     else get().pushFeed(`You eliminated ${name}`);
   },

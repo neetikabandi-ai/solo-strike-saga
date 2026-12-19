@@ -5,9 +5,10 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_COUNT, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getTotalBots, useGameStore } from "../store/useGameStore";
+import { getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
+import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
-export { TRAIN_Y };
+export { JETPACK_MAX_FUEL, TRAIN_Y };
 
 export type Bot = {
   id: number;
@@ -38,7 +39,58 @@ export type Bot = {
   shieldPotions: number;
 };
 
-export type Tracer = { id: number; from: THREE.Vector3; to: THREE.Vector3; life: number; hostile: boolean };
+export type Tracer = {
+  id: number;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  life: number;
+  hostile: boolean;
+  color?: "rail" | "ally" | "grapple";
+};
+export type Rocket = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  shooterBotId: number | null;
+  shooterAllyId?: number | null;
+};
+export type SupplyDrop = {
+  id: number;
+  x: number;
+  y: number;
+  landY: number;
+  z: number;
+  landed: boolean;
+  opened: boolean;
+  reward: SpecialWeaponKind;
+};
+export type AllyBot = {
+  id: number;
+  name: string;
+  pos: THREE.Vector3;
+  yaw: number;
+  health: number;
+  maxHealth: number;
+  shield: number;
+  maxShield: number;
+  alive: boolean;
+  dying: number;
+  fireCd: number;
+  burst: number;
+  repath: number;
+  scan: number;
+  dest: THREE.Vector3;
+  moving: boolean;
+  targetBotId: number;
+  revivesLeft: number;
+  medkits: number;
+  healCooldown: number;
+};
 export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; hp: number; maxHp: number; destroyed: boolean; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
 export type Dynamite = { id: number; x: number; y: number; z: number; rot: number; exploded: boolean };
@@ -73,7 +125,6 @@ export type FlyingDebris = {
 export const DYNAMITE_BLAST_RADIUS = 16;
 export const DYNAMITE_VISUAL_RADIUS = 20;
 export const JETPACK_SPEED = 180 / 3.6; // 180 km/h (50 m/s)
-export const JETPACK_MAX_FUEL = 100;
 
 export type FuelStation = { id: number; name: string; x: number; y: number; z: number };
 
@@ -85,11 +136,16 @@ const BUS_SPEED = 55;
 
 export const runtime = {
   bots: [] as Bot[],
+  allies: [] as AllyBot[],
   player: new THREE.Vector3(),
   playerYaw: 0,
   altitude: 0,
   gliding: false,
   tracers: [] as Tracer[],
+  rockets: [] as Rocket[],
+  supplyDrops: [] as SupplyDrop[],
+  supplyDropVersion: 0,
+  grapplePull: null as null | { x: number; y: number; z: number; t: number },
   muzzle: 0,
   grace: 0,
   clock: 0,
@@ -99,7 +155,7 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; boss?: boolean },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean },
   fuelStations: [] as FuelStation[],
   jetpackFuel: JETPACK_MAX_FUEL,
   jetpackActive: false,
@@ -153,6 +209,10 @@ export function initRun() {
   runtime.rubble = [];
   runtime.cracks = [];
   runtime.debrisFx = [];
+  runtime.rockets = [];
+  runtime.supplyDrops = [];
+  runtime.supplyDropVersion++;
+  runtime.grapplePull = null;
   runtime.jetpackFuel = JETPACK_MAX_FUEL;
   runtime.jetpackActive = false;
   runtime.worldVersion++;
@@ -448,6 +508,166 @@ export function initRun() {
       shieldPotions: isBoss ? 3 : 2,
     };
   });
+
+  const ALLY_NAMES = ["Valkyrie", "Nomad", "Echo"];
+  const allyCount = Math.max(0, state.squadSize - 1);
+  runtime.allies = Array.from({ length: allyCount }, (_, i) => ({
+    id: i,
+    name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
+    pos: new THREE.Vector3((i - 1) * 4, 0, 4),
+    yaw: 0,
+    health: 260,
+    maxHealth: 260,
+    shield: 100,
+    maxShield: 100,
+    alive: true,
+    dying: 0,
+    fireCd: 0.5,
+    burst: 0,
+    repath: 0,
+    scan: 0,
+    dest: new THREE.Vector3((i - 1) * 4, 0, 4),
+    moving: false,
+    targetBotId: -1,
+    revivesLeft: 1,
+    medkits: 2,
+    healCooldown: 0,
+  }));
+
+  registerSquadReviveHook(() => {
+    for (const ally of runtime.allies) {
+      if (!ally.alive || ally.revivesLeft <= 0) continue;
+      if (Math.hypot(ally.pos.x - runtime.player.x, ally.pos.z - runtime.player.z) <= 45) {
+        ally.revivesLeft--;
+        return ally.name;
+      }
+    }
+    return null;
+  });
+
+  useGameStore.setState({
+    allyStatus: runtime.allies.map((a) => ({
+      id: a.id,
+      name: a.name,
+      health: a.health,
+      maxHealth: a.maxHealth,
+      alive: a.alive,
+      revivesLeft: a.revivesLeft,
+    })),
+    supplyDropsActive: 0,
+  });
+}
+
+let nextSupplyDropId = 1;
+
+export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number): SupplyDrop {
+  const ang = Math.random() * Math.PI * 2;
+  const dist = Math.random() * Math.max(12, zoneRadius * 0.72);
+  const rx = clampMap(zoneX + Math.cos(ang) * dist);
+  const rz = clampMap(zoneZ + Math.sin(ang) * dist);
+  const baseHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 25 : 40;
+  const free = findFree(rx, rz, 2.4, baseHint);
+  const landY = Math.max(0, groundAt(free.x, free.z, currentMap === "backrooms" ? BACKROOMS_TOP_Y + 4 : 60));
+  const reward = SPECIAL_WEAPON_KINDS[nextSupplyDropId % SPECIAL_WEAPON_KINDS.length]!;
+  const drop: SupplyDrop = {
+    id: nextSupplyDropId++,
+    x: free.x,
+    y: landY + 135,
+    landY,
+    z: free.z,
+    landed: false,
+    opened: false,
+    reward,
+  };
+  runtime.supplyDrops.push(drop);
+  runtime.supplyDropVersion++;
+  sound.supplyDropSignal?.();
+  useGameStore.setState({ supplyDropsActive: runtime.supplyDrops.filter((d) => !d.opened).length });
+  useGameStore.getState().pushFeed("📦 Supply Drop incoming! Follow the sky beam or minimap crate!");
+  return drop;
+}
+
+export function syncAlliesToPlayer(px: number, py: number, pz: number) {
+  for (let i = 0; i < runtime.allies.length; i++) {
+    const ally = runtime.allies[i]!;
+    if (!ally.alive) continue;
+    const ang = (i / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.8;
+    const ax = clampMap(px + Math.cos(ang) * 4.5);
+    const az = clampMap(pz + Math.sin(ang) * 4.5);
+    const free = findFree(ax, az, 0.8, py);
+    const gy = Math.max(0, groundAt(free.x, free.z, py + 3));
+    ally.pos.set(free.x, gy, free.z);
+    ally.dest.set(free.x, gy, free.z);
+  }
+}
+
+export function detonateRocket(
+  x: number,
+  y: number,
+  z: number,
+  shooterBotId: number | null,
+  shooterAllyId: number | null,
+  playerPos: THREE.Vector3,
+  playerHeight: number,
+  inVehicle: boolean,
+  playing: boolean,
+) {
+  const ROCKET_RADIUS = 18;
+  const store = useGameStore.getState();
+  const byPlayerOrAlly = shooterBotId === null;
+  runtime.dynamiteBlasts.push({ x, y, z, life: 1.05 });
+  sound.explosion("dynamite", Math.hypot(x - playerPos.x, z - playerPos.z));
+  applyMapExplosion(x, y, z, 11, "dynamite");
+
+  for (const b of runtime.bots) {
+    if (!b.alive) continue;
+    const dist = Math.hypot(b.pos.x - x, b.pos.y + 1 - y, b.pos.z - z);
+    if (dist <= ROCKET_RADIUS) {
+      const dmg = Math.round(230 * (1 - (dist / (ROCKET_RADIUS + 4)) * 0.6));
+      if (byPlayerOrAlly) {
+        store.recordDamageDealt(dmg);
+        sound.hitmarker(false);
+        store.markHit();
+      }
+      if (hurtBot(b, dmg)) {
+        if (shooterBotId === null && shooterAllyId === null) {
+          store.addKill(b.name, { isBoss: b.isBoss });
+        } else if (shooterAllyId !== null) {
+          const ally = runtime.allies[shooterAllyId];
+          store.pushFeed(`✚ ${ally?.name ?? "Ally"} rocketed ${b.name}`);
+          useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+        } else {
+          store.pushFeed(`${runtime.bots[shooterBotId!]?.name ?? "Bot"} rocketed ${b.name}`);
+        }
+      }
+    }
+  }
+  for (const c of runtime.vehicles) {
+    if (!c.destroyed && Math.hypot(c.x - x, c.y - y, c.z - z) <= ROCKET_RADIUS) damageVehicle("car", c.id, 260, byPlayerOrAlly);
+  }
+  for (const tk of runtime.tanks) {
+    if (!tk.destroyed && Math.hypot(tk.x - x, tk.y - y, tk.z - z) <= ROCKET_RADIUS) damageVehicle("tank", tk.id, 260, byPlayerOrAlly);
+  }
+  for (const hf of navalFleet.hydrofoils) {
+    if (!hf.destroyed && Math.hypot(hf.x - x, hf.y - y, hf.z - z) <= ROCKET_RADIUS) damageVehicle("hydrofoil", hf.id, 260, byPlayerOrAlly);
+  }
+  for (const ac of runtime.aircraft) {
+    if (!ac.destroyed && Math.hypot(ac.x - x, ac.y - y, ac.z - z) <= ROCKET_RADIUS) damageVehicle("aircraft", ac.id, 260, byPlayerOrAlly);
+  }
+  for (const d of runtime.dynamites) {
+    if (!d.exploded && Math.hypot(d.x - x, d.y - y, d.z - z) <= 13) {
+      detonateDynamite(d, shooterBotId, playerPos, playerHeight, inVehicle, playing);
+      break;
+    }
+  }
+  if (playing && shooterAllyId === null) {
+    const dp = Math.hypot(playerPos.x - x, playerHeight + 1 - y, playerPos.z - z);
+    if (dp <= ROCKET_RADIUS) {
+      const raw = Math.round(95 * (1 - dp / (ROCKET_RADIUS + 4)));
+      const dmg = runtime.tank >= 0 ? Math.round(raw * 0.45) : inVehicle ? Math.round(raw * 0.7) : raw;
+      if (dmg > 0) store.damage(dmg);
+    }
+  }
 }
 
 export function hurtBot(bot: Bot, n: number): boolean {
@@ -812,9 +1032,14 @@ export function detonateAllDynamite(
   return total;
 }
 
-export function addTracer(from: THREE.Vector3, to: THREE.Vector3, hostile: boolean) {
-  runtime.tracers.push({ id: ++tracerId, from: from.clone(), to: to.clone(), life: hostile ? 0.12 : 0.07, hostile });
-  if (runtime.tracers.length > 50) runtime.tracers.shift();
+export function addTracer(
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  hostile: boolean,
+  color?: "rail" | "ally" | "grapple",
+) {
+  runtime.tracers.push({ id: ++tracerId, from: from.clone(), to: to.clone(), life: color === "rail" ? 0.24 : hostile ? 0.12 : 0.07, hostile, color });
+  if (runtime.tracers.length > 64) runtime.tracers.shift();
 }
 
 export const TRAIN_SPEED = 22;

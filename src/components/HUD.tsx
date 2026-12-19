@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { setPauseHandlers } from "../lib/input";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
@@ -6,7 +7,7 @@ import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getTotalBots, useGameStore, type VehicleMode } from "../store/useGameStore";
+import { getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -31,6 +32,13 @@ export function selectDifficulty(d: Difficulty) {
   sound.unlock();
   sound.uiClick();
   useGameStore.getState().setDifficulty(d);
+  initRun();
+}
+
+export function selectSquadSize(size: SquadSize) {
+  sound.unlock();
+  sound.uiClick();
+  useGameStore.getState().setSquadSize(size);
   initRun();
 }
 
@@ -186,6 +194,14 @@ function Minimap() {
         for (const fs of runtime.fuelStations) {
           ctx.fillRect(m(fs.x) - 2.5, m(fs.z) - 2.5, 5, 5);
         }
+        for (const sd of runtime.supplyDrops) {
+          if (sd.opened) continue;
+          ctx.fillStyle = "#38bdf8";
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(m(sd.x) - 3.5, m(sd.z) - 3.5, 7, 7);
+          ctx.strokeRect(m(sd.x) - 3.5, m(sd.z) - 3.5, 7, 7);
+        }
         ctx.fillStyle = "#f97316";
         for (const v of runtime.vehicles) if (!v.destroyed) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
         ctx.fillStyle = "#84cc16";
@@ -225,6 +241,16 @@ function Minimap() {
           ctx.lineWidth = 1.2;
           ctx.beginPath();
           ctx.arc(m(b.pos.x), m(b.pos.z), 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        for (const a of runtime.allies) {
+          if (!a.alive) continue;
+          ctx.fillStyle = "#38bdf8";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(m(a.pos.x), m(a.pos.z), 3.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -310,6 +336,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const goFuel = (fuelStation: number) => {
     sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, fuelStation };
+    onClose();
+  };
+  const goSupplyDrop = (supplyDrop: number) => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, supplyDrop };
     onClose();
   };
 
@@ -539,7 +570,32 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </>
         )}
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-emerald-400">⛽ Refuelling Stations · Jetpack Fuel (180 km/h) & Vehicle Repair</h3>
+        {runtime.supplyDrops.some((d) => !d.opened) && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-sky-400">📦 Parachute Supply Drops · Mythic Weapons & {JETPACK_MAX_FUEL} Fuel</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {runtime.supplyDrops.map((sd, i) =>
+                sd.opened ? null : (
+                  <button
+                    key={sd.id}
+                    onClick={() => goSupplyDrop(i)}
+                    className="rounded border border-sky-400/70 bg-sky-950/50 px-3 py-2 text-left text-xs transition-colors hover:bg-sky-500 hover:text-black"
+                  >
+                    <div className="flex items-center justify-between font-bold text-sky-300">
+                      <span>📦 Supply Drop #{sd.id} · {WEAPONS[sd.reward].name}</span>
+                      <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">
+                        {sd.landed ? "LANDED" : "DROPPING"}
+                      </span>
+                    </div>
+                    <div className="text-[10px] opacity-75">({Math.round(sd.x)}, {Math.round(sd.z)}) · Y={Math.round(sd.y)}m</div>
+                  </button>
+                ),
+              )}
+            </div>
+          </>
+        )}
+
+        <h3 className="mb-2 text-xs font-bold uppercase text-emerald-400">⛽ Refuelling Stations · Jetpack Fuel ({JETPACK_MAX_FUEL} Max) & Vehicle Repair</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {runtime.fuelStations.map((fs, i) => (
             <button
@@ -571,6 +627,25 @@ export function HUD() {
   const s = useGameStore();
   const [tp, setTp] = useState(false);
   useEffect(() => {
+    setPauseHandlers(
+      () => {
+        const st = useGameStore.getState();
+        if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+        if (runtime.tpOpen) {
+          runtime.tpOpen = false;
+          setTp(false);
+          return;
+        }
+        st.togglePaused();
+      },
+      () => {
+        const st = useGameStore.getState();
+        if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+        if (!runtime.tpOpen && !st.paused) {
+          st.setPaused(true);
+        }
+      },
+    );
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === "KeyN") {
@@ -578,12 +653,20 @@ export function HUD() {
         return;
       }
       if (e.code !== "KeyM") return;
-      const ph = useGameStore.getState().phase;
-      if (ph !== "playing" && ph !== "dive" && ph !== "bus") return;
-      setTp((o) => !o);
+      const st = useGameStore.getState();
+      if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+      if (st.paused) st.setPaused(false);
+      setTp((o) => {
+        const next = !o;
+        runtime.tpOpen = next;
+        return next;
+      });
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      setPauseHandlers(null, null);
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
   const [hit, setHit] = useState(false);
   useEffect(() => {
@@ -603,21 +686,24 @@ export function HUD() {
 
   useEffect(() => {
     if (s.phase === "menu" || s.phase === "dead" || s.phase === "won") {
+      runtime.tpOpen = false;
       setTp(false);
+      if (s.paused) useGameStore.getState().setPaused(false);
       document.exitPointerLock?.();
     }
   }, [s.phase]);
 
   useEffect(() => {
+    runtime.tpOpen = tp;
     try {
-      if (tp) document.exitPointerLock?.();
+      if (tp || s.paused) document.exitPointerLock?.();
       else if (s.phase === "playing" || s.phase === "dive") {
         void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
       }
     } catch {
       // Ignore pointer-lock denial when document focus is absent
     }
-  }, [tp]);
+  }, [tp, s.paused, s.phase]);
 
   if (s.phase === "menu") {
     const naval = s.mapId === "naval";
@@ -689,6 +775,28 @@ export function HUD() {
               </button>
             ))}
           </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">
+            {(
+              [
+                [1, "Solo"],
+                [2, "Duo (+1 Ally)"],
+                [4, "Squad (+3 Allies)"],
+              ] as const
+            ).map(([sz, label]) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => selectSquadSize(sz)}
+                className={`rounded border px-2 py-1.5 text-xs font-bold transition-colors ${
+                  s.squadSize === sz
+                    ? "border-sky-400 bg-sky-500 text-black"
+                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {s.vehicleMode === "off"
               ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. 4 Gold Bosses!).`
@@ -706,10 +814,10 @@ export function HUD() {
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
-            <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack (180 km/h)</b></li>
-            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Jetpack Fuel & repair vehicles (all modes!)</li>
-            <li>Mouse look · Left click fire · Right click aim · R reload</li>
-            <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F chest</li>
+            <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack ({JETPACK_MAX_FUEL} Fuel, 180 km/h)</b></li>
+            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel & repair vehicles · 📦 <b>Supply Drops</b> & Bosses drop RPG, Railgun & Grapple!</li>
+            <li>Mouse look · Left click fire · Right click aim (<b>Sniper = 4x/8x/14x Scope + Rangefinder</b>) · R reload</li>
+            <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
             {s.vehicleMode === "all" && (
               <>
                 <li>E enter/exit 4 Iron Man suits (1-9 powers), buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
@@ -723,22 +831,22 @@ export function HUD() {
               M teleport menu (
               {s.vehicleMode === "off"
                 ? naval
-                  ? "bosses, fuel & islands"
+                  ? "bosses, drops, fuel & islands"
                   : backrooms
-                    ? "bosses, fuel & maze sectors"
-                    : "bosses, fuel, districts & Skyport"
+                    ? "bosses, drops, fuel & maze sectors"
+                    : "bosses, drops, fuel, districts & Skyport"
                 : s.vehicleMode === "normal"
                   ? naval
-                    ? "bosses, fuel, ships & islands"
+                    ? "bosses, drops, fuel, ships & islands"
                     : backrooms
-                      ? "bosses, fuel, buses, taxis & maze sectors"
-                      : "bosses, fuel, train, buses, taxis & districts"
+                      ? "bosses, drops, fuel, buses, taxis & maze sectors"
+                      : "bosses, drops, fuel, train, buses, taxis & districts"
                   : naval
-                    ? "Iron Man, fuel, tanks, hydrofoils, ships, subs & islands"
+                    ? "Iron Man, drops, fuel, tanks, hydrofoils, ships, subs & islands"
                     : backrooms
-                      ? "Iron Man, fuel, buses, taxis, tanks, hydrofoils & maze sectors"
-                      : "Iron Man, fuel, tanks, hydrofoils, districts & Skyport"}
-              ) · N mute audio
+                      ? "Iron Man, drops, fuel, buses, taxis, tanks, hydrofoils & maze sectors"
+                      : "Iron Man, drops, fuel, tanks, hydrofoils, districts & Skyport"}
+              ) · P / Esc pause · N mute audio
             </li>
           </ul>
           <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
@@ -829,23 +937,174 @@ export function HUD() {
     );
   }
 
+  const zoomLabels = ["4x", "8x", "14x"] as const;
   return (
     <div className="pointer-events-none fixed inset-0 z-10 font-mono text-foreground">
-      {tp && <TeleportMenu onClose={() => setTp(false)} />}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div className={`h-6 w-6 rounded-full border-2 ${hit ? "border-destructive" : "border-foreground/80"}`} />
-      </div>
+      {tp && (
+        <TeleportMenu
+          onClose={() => {
+            runtime.tpOpen = false;
+            setTp(false);
+          }}
+        />
+      )}
+      {s.paused && !tp && (
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-background/75 backdrop-blur-sm">
+          <div className="w-[min(420px,92vw)] rounded-lg border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
+            <h2 className="text-3xl font-black tracking-widest">PAUSED</h2>
+            <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
+              {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} ·{" "}
+              {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
+              {DIFFICULTY_TUNING[s.difficulty].label} · {s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
+            </p>
+            <div className="mt-4 flex justify-center gap-4 text-sm font-bold">
+              <span>Alive: {s.alive}</span>
+              <span>Kills: {s.kills}</span>
+              <span>Bosses: {s.bossKills}/4</span>
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
+              <span>🔊 {Math.round(s.volume * 100)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(s.volume * 100)}
+                onChange={(e) => {
+                  sound.unlock();
+                  s.setVolume(Number(e.target.value) / 100);
+                }}
+                className="w-36 accent-primary"
+              />
+              <button
+                type="button"
+                onClick={() => s.toggleMute()}
+                className="rounded border border-border bg-secondary px-2 py-1 text-[11px]"
+              >
+                {s.muted ? "Muted" : "Mute"}
+              </button>
+            </div>
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.uiClick();
+                  s.setPaused(false);
+                  void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
+                }}
+                className="rounded bg-primary px-6 py-2.5 font-bold text-primary-foreground hover:opacity-90"
+              >
+                RESUME MATCH (P / Esc)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.uiClick();
+                  s.setPaused(false);
+                  runtime.tpOpen = true;
+                  setTp(true);
+                }}
+                className="rounded border border-border bg-secondary px-6 py-2 text-sm font-bold text-secondary-foreground hover:bg-secondary/80"
+              >
+                OPEN TELEPORT MENU (M)
+              </button>
+              <button
+                type="button"
+                onClick={returnToMenu}
+                className="rounded border border-destructive/60 bg-destructive/20 px-6 py-2 text-sm font-bold text-destructive-foreground hover:bg-destructive/40"
+              >
+                RETURN TO MAIN MENU
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {s.sniperScoped ? (
+        <div
+          className="pointer-events-none fixed inset-0 flex items-center justify-center"
+          style={{
+            background: "radial-gradient(circle at center, transparent 28%, rgba(2, 6, 14, 0.96) 44%)",
+          }}
+        >
+          <div className="relative h-[66vmin] w-[66vmin] rounded-full border-2 border-cyan-300/70 shadow-[0_0_40px_rgba(34,211,238,0.25)]">
+            <div className="absolute left-0 right-0 top-1/2 h-[1.5px] -translate-y-1/2 bg-cyan-200/70" />
+            <div className="absolute bottom-0 top-0 left-1/2 w-[1.5px] -translate-x-1/2 bg-cyan-200/70" />
+            {[-24, -12, 12, 24].map((pct) => (
+              <div
+                key={`v-${pct}`}
+                className="absolute left-1/2 h-[1.5px] w-4 -translate-x-1/2 bg-cyan-300/80"
+                style={{ top: `${50 + pct}%` }}
+              />
+            ))}
+            {[-24, -12, 12, 24].map((pct) => (
+              <div
+                key={`h-${pct}`}
+                className="absolute top-1/2 h-4 w-[1.5px] -translate-y-1/2 bg-cyan-300/80"
+                style={{ left: `${50 + pct}%` }}
+              />
+            ))}
+            <div className={`absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${hit ? "bg-red-500" : "bg-cyan-300"}`} />
+            <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded bg-black/70 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300">
+              OPTIC {zoomLabels[s.sniperZoomIdx]} · Scroll Zoom
+            </div>
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded bg-black/70 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+              RANGE: {s.sniperRange !== null ? `${s.sniperRange}m` : ">450m"}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+          <div className={`h-6 w-6 rounded-full border-2 ${hit ? "border-destructive" : "border-foreground/80"}`} />
+        </div>
+      )}
       <div className="absolute right-4 top-4 flex flex-col items-end gap-2">
         <Minimap />
         <div className="flex items-center gap-2">
-          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">{s.muted ? "🔇 Muted (N)" : "🔊 Sound (N)"}</div>
+          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">{s.muted ? "🔇 (N)" : "🔊 (N)"}</div>
+          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">⏸ (P/Esc)</div>
           <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
         </div>
+        {s.stormLabel && (
+          <div
+            className={`rounded border px-3 py-1 text-xs font-bold ${
+              s.stormLabel.includes("closing")
+                ? "animate-pulse border-red-400 bg-red-950/85 text-red-200"
+                : "border-purple-400/60 bg-card/85 text-purple-200"
+            }`}
+          >
+            ⚡ {s.stormLabel}
+          </div>
+        )}
+        {s.supplyDropsActive > 0 && (
+          <div className="rounded border border-sky-400/70 bg-sky-950/80 px-2.5 py-0.5 text-[11px] font-bold text-sky-200">
+            📦 {s.supplyDropsActive} Supply Drop{s.supplyDropsActive > 1 ? "s" : ""} Active
+          </div>
+        )}
       </div>
       <div className="absolute left-4 top-4 space-y-1 text-sm">
         {s.feed.map((f) => (
           <div key={f.id} className="rounded bg-card/70 px-2 py-0.5">{f.text}</div>
         ))}
+        {s.allyStatus.length > 0 && (
+          <div className="mt-2 w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Squadmates</div>
+            {s.allyStatus.map((a) => (
+              <div key={a.id} className="space-y-0.5">
+                <div className="flex items-center justify-between font-bold">
+                  <span className={a.alive ? "text-sky-200" : "text-muted-foreground line-through"}>
+                    {a.name} {a.alive && a.revivesLeft > 0 ? "✚" : ""}
+                  </span>
+                  <span className="text-[10px]">{a.alive ? `${Math.round(a.health)} HP` : "DOWN"}</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded bg-black/50">
+                  <div
+                    className={`h-full transition-all ${a.alive ? "bg-sky-400" : "bg-red-700"}`}
+                    style={{ width: `${a.alive ? Math.max(0, Math.min(100, (a.health / a.maxHealth) * 100)) : 0}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       {streakVisible && s.streakText && (
         <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 animate-pulse rounded border-2 border-amber-400 bg-red-950/90 px-5 py-1.5 text-lg font-black tracking-widest text-amber-300 shadow-lg">
@@ -890,8 +1149,8 @@ export function HUD() {
         <div className="w-80 space-y-1">
           <div className="h-2 overflow-hidden rounded bg-card/70">
             <div
-              className={`h-full transition-all ${s.jetpackActive ? "bg-emerald-400" : s.jetpackFuel < 25 ? "bg-red-500" : "bg-amber-400"}`}
-              style={{ width: `${Math.max(0, Math.min(100, s.jetpackFuel))}%` }}
+              className={`h-full transition-all ${s.jetpackActive ? "bg-emerald-400" : s.jetpackFuel < 60 ? "bg-red-500" : "bg-amber-400"}`}
+              style={{ width: `${Math.max(0, Math.min(100, (s.jetpackFuel / JETPACK_MAX_FUEL) * 100))}%` }}
             />
           </div>
           <div className="h-2.5 overflow-hidden rounded bg-card/70">
@@ -903,7 +1162,7 @@ export function HUD() {
           <div className="flex justify-between text-xs">
             <span>🛡 {s.inIronMan && s.ironManShield ? "∞" : s.shield}</span>
             <span className={s.jetpackActive ? "font-bold text-emerald-300" : "text-amber-300"}>
-              🚀 {Math.round(s.jetpackFuel)}% {s.jetpackActive ? "· 180 KM/H (J)" : "(J)"}
+              🚀 {Math.round(s.jetpackFuel)}/{JETPACK_MAX_FUEL} {s.jetpackActive ? "· 180 KM/H (J)" : "(J)"}
             </span>
             <span>❤ {Math.round(s.health)}</span>
           </div>

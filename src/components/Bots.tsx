@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED } from "../lib/fleet";
@@ -14,6 +14,20 @@ import { Soldier, type SoldierClip } from "./Soldier";
 const SIGHT = 55;
 const FIRE_RANGE = 48;
 const BOT_SPEED = 4.2;
+
+function hurtAlly(ally: AllyBot, n: number): boolean {
+  if (!ally.alive) return false;
+  const abs = Math.min(ally.shield, n);
+  ally.shield -= abs;
+  ally.health -= n - abs;
+  if (ally.health <= 0) {
+    ally.health = 0;
+    ally.alive = false;
+    ally.dying = 0;
+    return true;
+  }
+  return false;
+}
 
 function releaseBotVehicle(bot: Bot) {
   if (!bot.vehicle) return;
@@ -87,7 +101,7 @@ export function Bots() {
   useFrame(({ camera }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const store = useGameStore.getState();
-    if (store.phase !== "playing") return;
+    if (store.phase !== "playing" || store.paused) return;
 
     if (runtime.grace > 0) runtime.grace -= dt;
     if (currentMap === "backrooms") updateBackroomsFlow(store.zoneX, store.zoneZ);
@@ -165,7 +179,23 @@ export function Bots() {
         }
       }
 
-      // prefer whichever enemy is closer; player only after grace
+      // prefer whichever enemy is closer; player or ally only after grace
+      let fightAlly: AllyBot | undefined;
+      let allyDist = Infinity;
+      if (runtime.grace <= 0 && runtime.allies.length > 0) {
+        for (const a of runtime.allies) {
+          if (!a.alive) continue;
+          const ad = Math.hypot(a.pos.x - bot.pos.x, a.pos.y + 1.4 - (bot.pos.y + 1.5), a.pos.z - bot.pos.z);
+          if (ad >= SIGHT || ad >= allyDist) continue;
+          TARGET.set(a.pos.x, a.pos.y + 1.4, a.pos.z);
+          RAY.copy(TARGET).sub(EYE).normalize();
+          if (!rayBlocked(EYE, RAY, ad - 0.6)) {
+            allyDist = ad;
+            fightAlly = a;
+          }
+        }
+      }
+
       let foeDist = Infinity;
       let foeX = 0;
       let foeZ = 0;
@@ -184,13 +214,14 @@ export function Bots() {
         }
       }
 
-      const fightPlayer = playerVisible && (!foe || dist <= foeDist);
-      const engaged = fightPlayer || !!foe;
+      const fightPlayer = playerVisible && (!foe || dist <= foeDist) && (!fightAlly || dist <= allyDist);
+      const targetingAlly = !fightPlayer && !!fightAlly && (!foe || allyDist <= foeDist);
+      const engaged = fightPlayer || targetingAlly || !!foe;
       if (engaged) bot.aware = true;
 
-      const enemyX = fightPlayer ? player.x : foeX;
-      const enemyZ = fightPlayer ? player.z : foeZ;
-      const enemyDist = fightPlayer ? dist : foeDist;
+      const enemyX = fightPlayer ? player.x : targetingAlly ? fightAlly!.pos.x : foeX;
+      const enemyZ = fightPlayer ? player.z : targetingAlly ? fightAlly!.pos.z : foeZ;
+      const enemyDist = fightPlayer ? dist : targetingAlly ? allyDist : foeDist;
 
       // --- pick a destination -------------------------------------
       bot.repath -= dt;
@@ -1089,7 +1120,7 @@ export function Bots() {
 
           TARGET.set(
             enemyX + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045),
-            (fightPlayer ? player.y : (foe?.pos.y ?? 0)) + 1.2 + (Math.random() - 0.5) * 1.2,
+            (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.2 + (Math.random() - 0.5) * 1.2,
             enemyZ + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045)
           );
           RAY.copy(TARGET).sub(EYE).normalize();
@@ -1106,6 +1137,10 @@ export function Bots() {
             if (Math.random() < accuracy) {
               if (fightPlayer) {
                 store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * (bot.isBoss ? 1.35 : 1));
+              } else if (targetingAlly && fightAlly) {
+                if (hurtAlly(fightAlly, (8 + Math.random() * 7) * (bot.isBoss ? 1.35 : 1))) {
+                  store.pushFeed(`✖ Squadmate ${fightAlly.name} was eliminated by ${bot.name}`);
+                }
               } else if (foe) {
                 foe.aware = true;
                 if (foe.target < 0) foe.target = bot.id;
@@ -1127,6 +1162,156 @@ export function Bots() {
           bot.dying = 0;
           store.pushFeed(`${bot.name} died outside the zone`);
         }
+      }
+    }
+
+    // ---- AI Squadmates update ------------------------------------
+    if (runtime.allies.length > 0) {
+      let statusChanged = store.allyStatus.length !== runtime.allies.length;
+      for (const ally of runtime.allies) {
+        if (!ally.alive) {
+          ally.dying += dt;
+          continue;
+        }
+        ally.healCooldown = Math.max(0, ally.healCooldown - dt);
+        ally.fireCd -= dt;
+        ally.scan -= dt;
+        ally.repath -= dt;
+
+        const distToPlayer = Math.hypot(player.x - ally.pos.x, player.z - ally.pos.z);
+        if (distToPlayer > 78 && runtime.piloting < 0 && !runtime.ironManMounted) {
+          const ang = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.7;
+          const free = findFree(clampMap(player.x + Math.cos(ang) * 5), clampMap(player.z + Math.sin(ang) * 5), 0.7, runtime.altitude);
+          const gy = Math.max(0, groundAt(free.x, free.z, runtime.altitude + 4));
+          ally.pos.set(free.x, gy, free.z);
+          ally.dest.set(free.x, gy, free.z);
+        }
+
+        EYE.set(ally.pos.x, ally.pos.y + 1.5, ally.pos.z);
+        let targetBot = ally.targetBotId >= 0 ? runtime.bots[ally.targetBotId] : undefined;
+        if (targetBot && !targetBot.alive) targetBot = undefined;
+        if (!targetBot && ally.scan <= 0) {
+          ally.scan = 0.25;
+          ally.targetBotId = -1;
+          let bestD2 = 72 * 72;
+          let bestId = -1;
+          for (const b of runtime.bots) {
+            if (!b.alive || !b.landed) continue;
+            const dx = b.pos.x - ally.pos.x;
+            const dz = b.pos.z - ally.pos.z;
+            const dy = b.pos.y - ally.pos.y;
+            if (Math.abs(dx) > 72 || Math.abs(dz) > 72 || Math.abs(dy) > 28) continue;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              bestId = b.id;
+            }
+          }
+          if (bestId >= 0) {
+            const b = runtime.bots[bestId]!;
+            const d = Math.hypot(b.pos.x - ally.pos.x, b.pos.z - ally.pos.z);
+            TARGET.set(b.pos.x, b.pos.y + 1.4, b.pos.z);
+            RAY.copy(TARGET).sub(EYE).normalize();
+            if (!rayBlocked(EYE, RAY, Math.max(0, d - 0.6))) {
+              ally.targetBotId = bestId;
+              targetBot = b;
+            }
+          }
+        }
+
+        let targetDist = Infinity;
+        if (targetBot) {
+          targetDist = Math.hypot(targetBot.pos.x - ally.pos.x, targetBot.pos.z - ally.pos.z);
+          TARGET.set(targetBot.pos.x, targetBot.pos.y + 1.4, targetBot.pos.z);
+          RAY.copy(TARGET).sub(EYE).normalize();
+          if (targetDist > 75 || rayBlocked(EYE, RAY, Math.max(0, targetDist - 0.6))) {
+            targetBot = undefined;
+            ally.targetBotId = -1;
+          }
+        }
+
+        if (!targetBot && ally.health < 120 && ally.medkits > 0 && ally.healCooldown <= 0) {
+          ally.health = ally.maxHealth;
+          ally.medkits--;
+          ally.healCooldown = 6;
+        }
+
+        if (ally.repath <= 0) {
+          ally.repath = 0.65;
+          const formAng = runtime.playerYaw + (ally.id - (runtime.allies.length - 1) * 0.5) * 1.15 + Math.PI * 0.72;
+          const formX = clampMap(player.x + Math.cos(formAng) * 5.5);
+          const formZ = clampMap(player.z + Math.sin(formAng) * 5.5);
+          if (targetBot && distToPlayer < 48) {
+            const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + 0.35;
+            ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * 13), 0, clampMap(targetBot.pos.z + Math.sin(ang) * 13));
+          } else if (currentMap === "backrooms" && distToPlayer > 18) {
+            const wp = getBackroomsFlowTarget(ally.pos.x, ally.pos.y, ally.pos.z, player.x, player.z, false);
+            ally.dest.set(wp.x, 0, wp.z);
+          } else {
+            ally.dest.set(formX, 0, formZ);
+          }
+        }
+
+        DIR.set(ally.dest.x - ally.pos.x, 0, ally.dest.z - ally.pos.z);
+        const moveDist = DIR.length();
+        ally.moving = moveDist > 1.3;
+        const faceX = targetBot ? targetBot.pos.x - ally.pos.x : ally.dest.x - ally.pos.x;
+        const faceZ = targetBot ? targetBot.pos.z - ally.pos.z : ally.dest.z - ally.pos.z;
+        if (Math.hypot(faceX, faceZ) > 0.2) {
+          ally.yaw = turnToward(ally.yaw, Math.atan2(faceX, faceZ), 9, dt);
+        }
+
+        if (ally.moving) {
+          DIR.normalize();
+          const sp = distToPlayer > 22 ? 9.2 : 6.0;
+          const bx = ally.pos.x;
+          const bz = ally.pos.z;
+          moveWithCollision(ally.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.5, ally.pos.y);
+          if (Math.hypot(ally.pos.x - bx, ally.pos.z - bz) < sp * dt * 0.2) {
+            const side = ally.id % 2 === 0 ? 1 : -1;
+            moveWithCollision(ally.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.5, ally.pos.y);
+          }
+          const nextFloor = groundAt(ally.pos.x, ally.pos.z, ally.pos.y + 1.4);
+          if (nextFloor >= ally.pos.y - 1.5) ally.pos.y = nextFloor;
+          else ally.pos.y = Math.max(nextFloor, ally.pos.y - 18 * dt);
+        }
+
+        if (targetBot && ally.fireCd <= 0) {
+          ally.fireCd = ally.burst > 0 ? 0.14 : 0.75 + Math.random() * 0.4;
+          if (ally.burst > 0) ally.burst--;
+          else ally.burst = 3;
+          TARGET.set(
+            targetBot.pos.x + (Math.random() - 0.5) * 1.1,
+            targetBot.pos.y + 1.2 + (Math.random() - 0.5) * 0.6,
+            targetBot.pos.z + (Math.random() - 0.5) * 1.1,
+          );
+          addTracer(EYE, TARGET, false, "ally");
+          sound.distantShot(distToPlayer);
+          const dmg = targetDist < 22 ? 32 : 20;
+          store.recordDamageDealt(dmg);
+          if (hurtBot(targetBot, dmg)) {
+            store.pushFeed(`✚ Squadmate ${ally.name} eliminated ${targetBot.name}`);
+            useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+            ally.targetBotId = -1;
+          }
+        }
+
+        const prevHud = store.allyStatus[ally.id];
+        if (!prevHud || Math.round(prevHud.health) !== Math.round(ally.health) || prevHud.alive !== ally.alive || prevHud.revivesLeft !== ally.revivesLeft) {
+          statusChanged = true;
+        }
+      }
+      if (statusChanged) {
+        useGameStore.setState({
+          allyStatus: runtime.allies.map((a) => ({
+            id: a.id,
+            name: a.name,
+            health: a.health,
+            maxHealth: a.maxHealth,
+            alive: a.alive,
+            revivesLeft: a.revivesLeft,
+          })),
+        });
       }
     }
 
@@ -1163,6 +1348,9 @@ export function Bots() {
   const usePooled = runtime.bots.length > 150;
   return (
     <group>
+      {runtime.allies.map((ally) => (
+        <AllyView key={`${runSeed}-ally-${ally.id}`} ally={ally} />
+      ))}
       {usePooled ? (
         <>
           {runtime.bots.filter((b) => b.isBoss).map((bot) => (
@@ -1253,6 +1441,34 @@ function DistantBotProxies() {
       <instancedMesh ref={headRef} args={[undefined, undefined, MAX_PROXIES]} material={matHead} frustumCulled={false}>
         <boxGeometry />
       </instancedMesh>
+    </group>
+  );
+}
+
+function AllyView({ ally }: { ally: AllyBot }) {
+  const group = useRef<THREE.Group>(null);
+  const [clip, setClip] = useState<SoldierClip>("idle");
+
+  useFrame(() => {
+    if (!group.current) return;
+    group.current.position.set(ally.pos.x, ally.pos.y, ally.pos.z);
+    group.current.rotation.y = ally.yaw;
+    group.current.visible = ally.alive || ally.dying < 6;
+    const next: SoldierClip = !ally.alive
+      ? "die"
+      : ally.moving
+        ? "sprint"
+        : "idle";
+    setClip((c) => (c === next ? c : next));
+  });
+
+  return (
+    <group ref={group}>
+      <Soldier url="/models/soldier.glb" tint="#38bdf8" clip={clip} />
+      <mesh position={[0, 2.35, 0]}>
+        <octahedronGeometry args={[0.18, 0]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
     </group>
   );
 }
