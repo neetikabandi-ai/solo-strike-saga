@@ -457,16 +457,130 @@ export function Player() {
         mouse.clicked = false;
         return;
       }
-      runtime.driving = -1;
-      runtime.piloting = -1;
-      runtime.riding = -1;
-      runtime.sub = -1;
-      runtime.vessel = -1;
-      runtime.mooredShip = -1;
-      runtime.hydrofoil = -1;
-      runtime.tank = -1;
-      exitIronManState();
-      clearVehicleHud();
+      const dismountAllVehicles = () => {
+        runtime.driving = -1;
+        runtime.piloting = -1;
+        runtime.riding = -1;
+        runtime.ridingTrain = -1;
+        runtime.sub = -1;
+        runtime.vessel = -1;
+        runtime.mooredShip = -1;
+        runtime.hydrofoil = -1;
+        runtime.tank = -1;
+        exitIronManState();
+        clearVehicleHud();
+      };
+
+      const teleportActiveVehicleTo = (destX: number, destY: number, destZ: number, refuel = false) => {
+        runtime.ridingTrain = -1;
+        runtime.riding = -1;
+        if (runtime.ironManMounted) {
+          const im = runtime.ironMan;
+          im.x = destX;
+          im.z = destZ;
+          im.y = Math.max(destY, im.flying ? destY + 6 : destY);
+          im.speed = 0;
+          pos.set(im.x, im.y, im.z);
+          height.current = im.y;
+          return;
+        }
+        if (runtime.piloting >= 0 && runtime.aircraft[runtime.piloting]) {
+          const ac = runtime.aircraft[runtime.piloting]!;
+          const skyY = Math.max(destY + (ac.kind === "jet" ? 42 : 20), 22);
+          ac.x = destX;
+          ac.z = destZ;
+          ac.y = skyY;
+          ac.speed = ac.kind === "jet" ? 55 : 0;
+          if (refuel) ac.hp = ac.maxHp;
+          pos.set(ac.x, ac.y, ac.z);
+          height.current = ac.y;
+          return;
+        }
+        if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
+          const tk = runtime.tanks[runtime.tank]!;
+          const spot = findFree(destX, destZ, 2.8, destY);
+          const gy = Math.max(groundAt(spot.x, spot.z, destY + 6), 0);
+          tk.x = spot.x;
+          tk.z = spot.z;
+          tk.y = gy;
+          tk.speed = 0;
+          if (refuel) tk.hp = tk.maxHp;
+          pos.set(tk.x, tk.y, tk.z);
+          height.current = tk.y;
+          return;
+        }
+        if (runtime.hydrofoil >= 0 && navalFleet.hydrofoils[runtime.hydrofoil]) {
+          const hf = navalFleet.hydrofoils[runtime.hydrofoil]!;
+          const spot = findFree(destX, destZ, 2.5, destY);
+          const gy = Math.max(groundAt(spot.x, spot.z, destY + 6), 0);
+          hf.x = spot.x;
+          hf.z = spot.z;
+          hf.y = gy + 0.85;
+          hf.speed = 0;
+          if (refuel) hf.hp = hf.maxHp;
+          pos.set(hf.x, hf.y, hf.z);
+          height.current = hf.y;
+          return;
+        }
+        if (runtime.driving >= 0 && runtime.vehicles[runtime.driving]) {
+          const v = runtime.vehicles[runtime.driving]!;
+          const spot = findFree(destX, destZ, 2.4, destY);
+          const gy = Math.max(groundAt(spot.x, spot.z, destY + 6), 0);
+          v.x = spot.x;
+          v.z = spot.z;
+          v.y = gy;
+          v.speed = 0;
+          if (refuel) v.hp = v.maxHp;
+          pos.set(v.x, v.y, v.z);
+          height.current = v.y;
+          return;
+        }
+        if (runtime.sub >= 0 && navalFleet.submarines[runtime.sub]) {
+          if (groundAt(destX, destZ, 3, 2.5) <= 1.5) {
+            const sb = navalFleet.submarines[runtime.sub]!;
+            sb.x = destX; sb.z = destZ; sb.y = 0.8; sb.speed = 0;
+            pos.set(sb.x, sb.y, sb.z);
+            height.current = sb.y;
+            return;
+          }
+          dismountAllVehicles();
+          store.pushFeed("Disembarked submarine (destination is on dry land).");
+        } else if (runtime.vessel >= 0 && navalFleet.vessels[runtime.vessel]) {
+          if (groundAt(destX, destZ, 4, 4) <= 1.5) {
+            const vs = navalFleet.vessels[runtime.vessel]!;
+            vs.x = destX; vs.z = destZ; vs.speed = 0;
+            pos.set(vs.x, vs.y + vs.deckY, vs.z);
+            height.current = vs.y + vs.deckY;
+            return;
+          }
+          dismountAllVehicles();
+          store.pushFeed("Disembarked ship (destination is on dry land).");
+        } else if (runtime.mooredShip >= 0 && ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]) {
+          if (groundAt(destX, destZ, 4, 4) <= 1.5) {
+            const ms = ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]!;
+            ms.x = destX; ms.z = destZ; ms.speed = 0;
+            pos.set(ms.x, ms.deckY, ms.z);
+            height.current = ms.deckY;
+            return;
+          }
+          dismountAllVehicles();
+          store.pushFeed("Disembarked harbor ship (destination is on dry land).");
+        }
+        pos.set(destX, destY, destZ);
+        height.current = destY;
+      };
+
+      const switchingVehicle = !!(
+        t.ride ||
+        t.train ||
+        t.aircraft !== undefined ||
+        t.sub !== undefined ||
+        t.ironMan !== undefined ||
+        t.tank !== undefined ||
+        t.hydrofoil !== undefined ||
+        t.vessel !== undefined
+      );
+      if (switchingVehicle) dismountAllVehicles();
 
       if (t.ride) {
         let best = -1, bd = Infinity;
@@ -547,18 +661,10 @@ export function Player() {
         clearDriverOccupant(v.pilotBotId);
         v.pilotBotId = null;
         runtime.ridingTrain = -1;
-        runtime.sub = -1;
-        runtime.vessel = -1;
-        runtime.mooredShip = -1;
-        runtime.hydrofoil = -1;
-        runtime.tank = -1;
-        exitIronManState();
-        clearVehicleHud();
         height.current = v.y + v.deckY;
         pos.set(v.x, height.current, v.z);
         look.yaw = v.yaw;
       } else if (t.boss) {
-        runtime.ridingTrain = -1;
         let bestBoss: (typeof runtime.bots)[number] | null = null;
         let bestDist = Infinity;
         for (const b of runtime.bots) {
@@ -575,8 +681,7 @@ export function Player() {
           const baseY = Math.max(groundAt(aimX, aimZ, 400), 0);
           const spot = findFree(aimX, aimZ, 0.8, baseY);
           const gy = Math.max(groundAt(spot.x, spot.z, 400), 0);
-          pos.set(spot.x, gy, spot.z);
-          height.current = gy;
+          teleportActiveVehicleTo(spot.x, gy, spot.z);
           look.yaw = Math.atan2(-(bestBoss.pos.x - pos.x), -(bestBoss.pos.z - pos.z));
           store.pushFeed(`Teleported near ${bestBoss.name}`);
         } else {
@@ -584,32 +689,25 @@ export function Player() {
         }
       } else if (t.fuelStation !== undefined && runtime.fuelStations[t.fuelStation]) {
         const fs = runtime.fuelStations[t.fuelStation]!;
-        runtime.ridingTrain = -1;
         runtime.jetpackActive = false;
         runtime.jetpackFuel = JETPACK_MAX_FUEL;
-        pos.set(fs.x, fs.y, fs.z);
-        height.current = fs.y;
+        teleportActiveVehicleTo(fs.x, fs.y, fs.z, true);
         set({ jetpackFuel: JETPACK_MAX_FUEL, jetpackActive: false });
-        store.pushFeed(`Teleported to ${fs.name} (Fuel 100%)`);
+        store.pushFeed(`Teleported to ${fs.name} (Fuel & Vehicle 100%)`);
       } else if (t.supplyDrop !== undefined && runtime.supplyDrops[t.supplyDrop]) {
         const sd = runtime.supplyDrops[t.supplyDrop]!;
-        runtime.ridingTrain = -1;
         const spot = findFree(sd.x + 3, sd.z, 0.8, sd.landY);
         const gy = Math.max(groundAt(spot.x, spot.z, sd.landY + 4), 0);
-        pos.set(spot.x, gy, spot.z);
-        height.current = gy;
+        teleportActiveVehicleTo(spot.x, gy, spot.z);
         store.pushFeed(`Teleported to Supply Drop #${sd.id}`);
       } else if (t.train) {
         const lead = trainCars[0]!;
-        runtime.ridingTrain = -1;
         pos.set(lead.x, TRAIN_ROOF, lead.z);
         height.current = TRAIN_ROOF;
         look.yaw = lead.yaw;
       } else {
-        runtime.ridingTrain = -1;
-        pos.set(t.x, 0, t.z);
-        height.current = Math.max(groundAt(t.x, t.z, 400), 0);
-        pos.y = height.current;
+        const gy = Math.max(groundAt(t.x, t.z, 400), 0);
+        teleportActiveVehicleTo(t.x, gy, t.z);
       }
 
       vy.current = 0;

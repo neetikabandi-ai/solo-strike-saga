@@ -1967,6 +1967,7 @@ export function Bots() {
       {runtime.allies.map((ally) => (
         <AllyView key={`${runSeed}-ally-${ally.id}`} ally={ally} />
       ))}
+      <LeaderBeacons key={`${runSeed}-leader-beacons`} />
       {usePooled ? (
         <>
           {runtime.bots.filter((b) => b.isBoss || b.isLeader).map((bot) => (
@@ -1982,6 +1983,76 @@ export function Bots() {
           <BotView key={`${runSeed}-${bot.id}`} bot={bot} />
         ))
       )}
+    </group>
+  );
+}
+
+function LeaderBeacons() {
+  const slotRefs = useRef<(THREE.Group | null)[]>([]);
+  const outerMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const gemRefs = useRef<(THREE.Mesh | null)[]>([]);
+
+  useFrame(({ clock }) => {
+    let slot = 0;
+    for (const b of runtime.bots) {
+      if (!b.isLeader || !b.alive || b.inBus || slot >= 3) continue;
+      const g = slotRefs.current[slot];
+      if (g) {
+        g.visible = true;
+        g.position.set(b.pos.x, b.pos.y, b.pos.z);
+      }
+      const col = b.team ? TEAM_COLORS[b.team].hex : "#facc15";
+      const om = outerMats.current[slot];
+      if (om) {
+        om.color.set(col);
+        om.opacity = 0.2 + Math.sin(clock.elapsedTime * 3.5 + slot) * 0.06;
+      }
+      const gem = gemRefs.current[slot];
+      if (gem) {
+        gem.rotation.y = clock.elapsedTime * 2 + slot;
+        gem.position.y = 3.7 + Math.sin(clock.elapsedTime * 3 + slot) * 0.28;
+      }
+      slot++;
+    }
+    for (let i = slot; i < 3; i++) {
+      const g = slotRefs.current[i];
+      if (g) g.visible = false;
+    }
+  });
+
+  return (
+    <group>
+      {[0, 1, 2].map((i) => (
+        <group key={`lbc-${i}`} ref={(el) => { slotRefs.current[i] = el; }} visible={false}>
+          <mesh ref={(el) => { gemRefs.current[i] = el; }} position={[0, 3.7, 0]}>
+            <octahedronGeometry args={[0.42, 0]} />
+            <meshBasicMaterial color="#facc15" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 67, 0]}>
+            <cylinderGeometry args={[0.45, 1.05, 130, 10, 1, true]} />
+            <meshBasicMaterial
+              ref={(el) => { outerMats.current[i] = el; }}
+              color="#facc15"
+              transparent
+              opacity={0.22}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, 67, 0]}>
+            <cylinderGeometry args={[0.14, 0.28, 128, 8, 1, true]} />
+            <meshBasicMaterial
+              color="#fef08a"
+              transparent
+              opacity={0.36}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
