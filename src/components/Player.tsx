@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, allyIdFromTag, applyMapExplosion, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, teleportAllyNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, teleportAllyNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -248,8 +248,9 @@ export function Player() {
         const isAllyMissile = shooterAllyId !== null;
         const isBotMissile = !isAllyMissile && m.shooterBotId !== undefined && m.shooterBotId !== null;
         let boom = m.life <= 0 || collides(m.x, m.z, 0.3, m.y - 1);
+        const shooterTeam = attackerTeamForTag(m.shooterBotId);
         for (const b of runtime.bots) {
-          if (!b.alive || b.id === m.shooterBotId) continue;
+          if (!b.alive || b.id === m.shooterBotId || !isHostileToBot(b, shooterTeam)) continue;
           if (Math.hypot(b.pos.x - m.x, b.pos.y + 1 - m.y, b.pos.z - m.z) < 14) {
             boom = true;
             if (!isBotMissile) {
@@ -269,7 +270,7 @@ export function Player() {
             }
           }
         }
-        if (!isAllyMissile) {
+        if (!isAllyMissile && (!shooterTeam || shooterTeam !== store.playerTeam)) {
           for (const ally of runtime.allies) {
             if (!ally.alive) continue;
             if (Math.hypot(ally.pos.x - m.x, ally.pos.y + 1 - m.y, ally.pos.z - m.z) < 14) {
@@ -278,7 +279,7 @@ export function Player() {
             }
           }
         }
-        if (isBotMissile && phase === "playing") {
+        if (isBotMissile && phase === "playing" && (!shooterTeam || shooterTeam !== store.playerTeam)) {
           const dp = Math.hypot(pos.x - m.x, height.current + 1 - m.y, pos.z - m.z);
           if (dp < 11) {
             boom = true;
@@ -333,8 +334,9 @@ export function Player() {
         if (Math.hypot(pos.x - s.x, height.current + 1 - s.y, pos.z - s.z) < 2.8) detonate = true;
       }
       if (!detonate) {
+        const shellTeam = attackerTeamForTag(s.shooterBotId);
         for (const b of runtime.bots) {
-          if (!b.alive || b.id === s.shooterBotId) continue;
+          if (!b.alive || b.id === s.shooterBotId || !isHostileToBot(b, shellTeam)) continue;
           if (Math.hypot(b.pos.x - s.x, b.pos.y + 1 - s.y, b.pos.z - s.z) < 3.2) {
             detonate = true;
             break;
@@ -364,8 +366,9 @@ export function Player() {
         const isAllyShell = shooterAllyId !== null;
         const isPlayerShell = s.shooterBotId === null;
         let hitEnemy = false;
+        const shellTeam = attackerTeamForTag(s.shooterBotId);
         for (const b of runtime.bots) {
-          if (!b.alive || b.id === s.shooterBotId) continue;
+          if (!b.alive || b.id === s.shooterBotId || !isHostileToBot(b, shellTeam)) continue;
           if (Math.hypot(b.pos.x - s.x, b.pos.y + 1 - s.y, b.pos.z - s.z) < 7) {
             hitEnemy = true;
             if (isPlayerShell || isAllyShell) store.recordDamageDealt(160);
@@ -402,14 +405,14 @@ export function Player() {
             damageVehicle("aircraft", ac.id, 260, isPlayerShell || isAllyShell);
           }
         }
-        if (!isAllyShell) {
+        if (!isAllyShell && (!shellTeam || shellTeam !== store.playerTeam)) {
           damageAlliesInRadius(s.x, s.y, s.z, 7, 135, isPlayerShell ? "you" : runtime.bots[s.shooterBotId!]?.name);
         }
         if (isPlayerShell && hitEnemy) {
           sound.hitmarker(false);
           store.markHit();
         }
-        if (!isPlayerShell && !isAllyShell && phase === "playing") {
+        if (!isPlayerShell && !isAllyShell && phase === "playing" && (!shellTeam || shellTeam !== store.playerTeam)) {
           const dp = Math.hypot(pos.x - s.x, height.current + 1 - s.y, pos.z - s.z);
           if (dp < 6.5 && runtime.tank < 0) store.damage(Math.round(45 * (1 - dp / 7)));
         }
@@ -789,8 +792,9 @@ export function Player() {
         const impactY = Math.max(g, b.y, 0);
         runtime.blasts.push({ x: b.x, y: impactY, z: b.z, life: 1.4, radius: blastR });
         applyMapExplosion(b.x, impactY, b.z, b.mega ? 115 : isPlayerBomb ? 68 : 34, b.mega ? "mega" : "nuke");
+        const bombTeam = attackerTeamForTag(b.shooterBotId);
         for (const bot of runtime.bots) {
-          if (!bot.alive || !bot.landed || bot.id === b.shooterBotId) continue;
+          if (!bot.alive || !bot.landed || bot.id === b.shooterBotId || !isHostileToBot(bot, bombTeam)) continue;
           if (Math.hypot(bot.pos.x - b.x, bot.pos.z - b.z) < dmgR && hurtBot(bot, isPlayerBomb ? 9999 : 220)) {
             if (isPlayerBomb) store.addKill(bot.name, { isBoss: bot.isBoss });
             else store.pushFeed(`${runtime.bots[b.shooterBotId!]?.name ?? "Bomber"} nuked ${bot.name}`);
@@ -816,8 +820,10 @@ export function Player() {
             break;
           }
         }
-        damageAlliesInRadius(b.x, impactY, b.z, dmgR, isPlayerBomb ? 250 : 140, isPlayerBomb ? "you" : runtime.bots[b.shooterBotId!]?.name);
-        if (!b.mega && runtime.piloting < 0 && !runtime.ironManMounted) {
+        if (!bombTeam || bombTeam !== store.playerTeam) {
+          damageAlliesInRadius(b.x, impactY, b.z, dmgR, isPlayerBomb ? 250 : 140, isPlayerBomb ? "you" : runtime.bots[b.shooterBotId!]?.name);
+        }
+        if (!b.mega && runtime.piloting < 0 && !runtime.ironManMounted && (!bombTeam || bombTeam !== store.playerTeam)) {
           const dp = Math.hypot(pos.x - b.x, height.current - b.y, pos.z - b.z);
           if (dp < dmgR) store.damage(isPlayerBomb ? 80 : Math.round(45 * (1 - dp / dmgR)));
         }
@@ -1308,7 +1314,7 @@ export function Player() {
           const tickDmg = 42 * im.poisonTick;
           im.poisonTick = 0;
           for (const b of runtime.bots) {
-            if (!b.alive) continue;
+            if (!b.alive || !isHostileToBot(b, store.playerTeam)) continue;
             if (Math.hypot(b.pos.x - im.x, b.pos.y - im.y, b.pos.z - im.z) <= 22) {
               store.recordDamageDealt(tickDmg);
               if (hurtBot(b, tickDmg)) store.addKill(b.name, { isBoss: b.isBoss });
@@ -1414,7 +1420,7 @@ export function Player() {
         let bestAlly = -1;
         let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
         for (const bot of runtime.bots) {
-          if (!bot.alive || !bot.landed) continue;
+          if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
           BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
           const tb = raySphere(MUZ, DIR, BODY, 1.1);
           if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; bestAlly = -1; }
@@ -1649,7 +1655,7 @@ export function Player() {
         let bestAlly = -1;
         let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
         for (const bot of runtime.bots) {
-          if (!bot.alive || !bot.landed) continue;
+          if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
           BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
           const tb = raySphere(MUZ, DIR, BODY, 0.9);
           if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; bestAlly = -1; }
@@ -2339,7 +2345,7 @@ export function Player() {
           let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
           for (const bot of runtime.bots) {
             if (!bot.landed && runtime.clock >= bot.landAt) bot.landed = true;
-            if (!bot.alive || !bot.landed) continue;
+            if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
             if (Math.abs(bot.pos.x - pos.x) > bestT || Math.abs(bot.pos.z - pos.z) > bestT) continue;
             HEAD.set(bot.pos.x, bot.pos.y + 1.6, bot.pos.z);
             BODY.set(bot.pos.x, bot.pos.y + 0.95, bot.pos.z);

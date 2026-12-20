@@ -8,7 +8,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, initRun, runtime, syncAlliesToPlayer } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -40,6 +40,20 @@ export function selectSquadSize(size: SquadSize) {
   sound.unlock();
   sound.uiClick();
   useGameStore.getState().setSquadSize(size);
+  initRun();
+}
+
+export function selectBattleMode(mode: BattleMode) {
+  sound.unlock();
+  sound.uiClick();
+  useGameStore.getState().setBattleMode(mode);
+  initRun();
+}
+
+export function selectPlayerTeam(team: TeamColor) {
+  sound.unlock();
+  sound.uiClick();
+  useGameStore.getState().setPlayerTeam(team);
   initRun();
 }
 
@@ -276,14 +290,25 @@ function Minimap() {
           }
         }
         for (const b of runtime.bots) {
-          if (!b.alive || !b.isBoss) continue;
-          ctx.fillStyle = "#f59e0b";
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.arc(m(b.pos.x), m(b.pos.z), 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          if (!b.alive) continue;
+          if (st.battleMode === "team" && b.team) {
+            if (!b.isBoss && b.id % 2 !== 0 && !mega) continue;
+            ctx.fillStyle = TEAM_COLORS[b.team].hex;
+            ctx.fillRect(m(b.pos.x) - 1.5, m(b.pos.z) - 1.5, 3, 3);
+            if (b.isBoss) {
+              ctx.strokeStyle = "#ffffff";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(m(b.pos.x) - 2.5, m(b.pos.z) - 2.5, 5, 5);
+            }
+          } else if (b.isBoss) {
+            ctx.fillStyle = "#f59e0b";
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(m(b.pos.x), m(b.pos.z), 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
         for (const a of runtime.allies) {
           if (!a.alive) continue;
@@ -860,6 +885,46 @@ export function HUD() {
               </button>
             ))}
           </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            {(
+              [
+                ["royale", "🏆 Battle Royale"],
+                ["team", "⚔️ Team Battle (R vs B vs G vs Y)"],
+              ] as const
+            ).map(([bm, label]) => (
+              <button
+                key={bm}
+                type="button"
+                onClick={() => selectBattleMode(bm)}
+                className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
+                  s.battleMode === bm
+                    ? "border-amber-400 bg-amber-500 text-black"
+                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {s.battleMode === "team" && (
+            <div className="mt-2 grid grid-cols-4 gap-2">
+              {TEAMS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => selectPlayerTeam(t)}
+                  className={`rounded border-2 px-2 py-1.5 text-xs font-black transition-all ${
+                    s.playerTeam === t
+                      ? "scale-[1.03] border-white text-black shadow-md"
+                      : "border-border bg-secondary/80 text-secondary-foreground hover:bg-secondary"
+                  }`}
+                  style={s.playerTeam === t ? { backgroundColor: TEAM_COLORS[t].hex } : undefined}
+                >
+                  {TEAM_COLORS[t].name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-2.5 grid grid-cols-3 gap-2">
             {(
               [
@@ -981,10 +1046,15 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/75">
         <div className="w-[min(460px,92vw)] rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-2xl">
           <h2 className="text-3xl font-black">
-            {s.phase === "won" ? "WINNER WINNER CHICKEN DINNER!" : `You placed #${s.alive}`}
+            {s.phase === "won"
+              ? s.battleMode === "team"
+                ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
+                : "WINNER WINNER CHICKEN DINNER!"
+              : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -1152,6 +1222,24 @@ export function HUD() {
           <div className="rounded bg-card/80 px-2.5 py-1 text-xs">⏸ (P/Esc)</div>
           <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
         </div>
+        {s.battleMode === "team" && (
+          <div className="grid grid-cols-4 gap-1 rounded border border-border bg-card/85 px-2 py-1 text-[11px] font-bold">
+            {TEAMS.map((t) => {
+              const count = s.teamCounts[t] + (s.playerTeam === t && s.phase !== "dead" ? 1 : 0);
+              const mine = s.playerTeam === t;
+              return (
+                <div
+                  key={t}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${mine ? "ring-1 ring-white bg-white/10" : ""}`}
+                  style={{ color: TEAM_COLORS[t].light }}
+                >
+                  <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: TEAM_COLORS[t].hex }} />
+                  <span>{count}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
         {s.stormLabel && (
           <div
             className={`rounded border px-3 py-1 text-xs font-bold ${

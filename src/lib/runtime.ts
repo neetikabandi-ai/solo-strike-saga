@@ -5,7 +5,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
@@ -29,11 +29,23 @@ export function clearDriverOccupant(tag: number | null) {
     if (bot) { bot.vehicle = null; bot.vehicleTime = 0; }
   }
 }
+export function attackerTeamForTag(tag: number | null | undefined): TeamColor | null {
+  const s = useGameStore.getState();
+  if (s.battleMode !== "team") return null;
+  if (tag === null || tag === undefined || allyIdFromTag(tag) !== null) return s.playerTeam;
+  return runtime.bots[tag]?.team ?? null;
+}
+export function isHostileToBot(targetBot: Bot, attackerTeam: TeamColor | null | undefined): boolean {
+  if (useGameStore.getState().battleMode !== "team") return true;
+  if (!attackerTeam || !targetBot.team) return true;
+  return targetBot.team !== attackerTeam;
+}
 
 export type Bot = {
   id: number;
   name: string;
   isBoss: boolean;
+  team: TeamColor | null;
   pos: THREE.Vector3;
   yaw: number;
   health: number;
@@ -451,15 +463,20 @@ export function initRun() {
 
   const diff = useGameStore.getState().difficulty;
   const tune = DIFFICULTY_TUNING[diff];
+  const isTeamBattle = state.battleMode === "team";
   const totalBots = getTotalBots(currentMap);
   const bossCount = getBossCount(currentMap);
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
   const busLen2 = Math.max(1, busDx * busDx + busDz * busDz);
+  const initTeamCounts: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
 
   runtime.bots = Array.from({ length: totalBots }, (_, i) => {
     const isBoss = i >= totalBots - bossCount;
+    const teamIdx = i % 4;
+    const team: TeamColor | null = isTeamBattle ? TEAMS[teamIdx]! : null;
+    if (team) initTeamCounts[team]++;
     let tx: number;
     let tz: number;
     if (isBoss) {
@@ -467,6 +484,13 @@ export function initRun() {
       const hub = POIS[poiIdx] ?? POIS[0]!;
       tx = hub.x + (Math.random() - 0.5) * 90;
       tz = hub.z + (Math.random() - 0.5) * 90;
+    } else if (isTeamBattle) {
+      // Spread teams across balanced cardinal team sectors + sunflower variation
+      const baseAng = teamIdx * (Math.PI / 2) + (Math.random() - 0.5) * 1.15;
+      const frac = ((Math.floor(i / 4) + 0.5) / Math.max(1, Math.ceil(totalBots / 4)));
+      const rad = (0.18 + Math.sqrt(frac) * 0.8) * halfSpread;
+      tx = Math.cos(baseAng) * rad;
+      tz = Math.sin(baseAng) * rad;
     } else if (i % 3 === 0 && POIS.length > 0) {
       const hub = POIS[i % POIS.length]!;
       tx = hub.x + (Math.random() - 0.5) * (currentMap === "mega" ? 180 : 120);
@@ -504,8 +528,9 @@ export function initRun() {
     const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
     return {
       id: i,
-      name: isBoss ? `[BOSS] ${rawName}` : rawName,
+      name: isBoss ? `[BOSS] ${rawName}` : team ? `[${team.toUpperCase()}] ${rawName}` : rawName,
       isBoss,
+      team,
       pos: new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
       yaw: Math.random() * Math.PI * 2,
       health: maxHealth,
@@ -607,6 +632,7 @@ export function initRun() {
       alive: a.alive,
       revivesLeft: a.revivesLeft,
     })),
+    teamCounts: initTeamCounts,
     supplyDropsActive: 0,
   });
 }
@@ -722,8 +748,9 @@ export function detonateRocket(
   sound.explosion("dynamite", Math.hypot(x - playerPos.x, z - playerPos.z));
   applyMapExplosion(x, y, z, 11, "dynamite");
 
+  const atkTeam = attackerTeamForTag(shooterBotId ?? shooterAllyId);
   for (const b of runtime.bots) {
-    if (!b.alive) continue;
+    if (!b.alive || !isHostileToBot(b, atkTeam)) continue;
     const dist = Math.hypot(b.pos.x - x, b.pos.y + 1 - y, b.pos.z - z);
     if (dist <= ROCKET_RADIUS) {
       const dmg = Math.round(230 * (1 - (dist / (ROCKET_RADIUS + 4)) * 0.6));
@@ -1095,8 +1122,9 @@ export function detonateDynamite(
       }
     }
 
+    const dynAtkTeam = attackerTeamForTag(shooterBotId);
     for (const b of runtime.bots) {
-      if (!b.alive) continue;
+      if (!b.alive || !isHostileToBot(b, dynAtkTeam)) continue;
       const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
         killedAny = true;
@@ -1162,8 +1190,9 @@ export function detonateAllDynamite(
     if (total <= 36) {
       applyMapExplosion(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, "dynamite", false);
     }
+    const dynAtkTeam = attackerTeamForTag(shooterBotId);
     for (const b of runtime.bots) {
-      if (!b.alive) continue;
+      if (!b.alive || !isHostileToBot(b, dynAtkTeam)) continue;
       const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
         if (shooterBotId === null) store.addKill(b.name, { isBoss: b.isBoss });

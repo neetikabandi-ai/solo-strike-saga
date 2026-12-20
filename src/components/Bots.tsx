@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
 import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
@@ -9,11 +9,13 @@ import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
 import { isInMegaLava } from "../lib/mega";
 import { sound } from "../lib/sound";
 import { makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, updateHydrofoilSpeed, updateShipSpeed, updateSubmarineSpeed } from "../lib/naval";
-import { STORM_DPS, useGameStore } from "../store/useGameStore";
+import { STORM_DPS, TEAM_COLORS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
 
 const SIGHT = 55;
+const TEAM_SIGHT = 88;
 const FIRE_RANGE = 48;
+const TEAM_FIRE_RANGE = 64;
 const BOT_SPEED = 4.2;
 
 function releaseBotVehicle(bot: Bot) {
@@ -73,6 +75,7 @@ const PM = new THREE.Matrix4();
 const PQ = new THREE.Quaternion();
 const PP = new THREE.Vector3();
 const PS = new THREE.Vector3();
+const PC = new THREE.Color();
 
 export function Bots() {
   const runSeed = useGameStore((s) => s.runSeed);
@@ -100,6 +103,11 @@ export function Bots() {
 
     const player = runtime.player;
     const tune = DIFFICULTY_TUNING[store.difficulty];
+    const teamMode = store.battleMode === "team";
+    const playerTeam = store.playerTeam;
+    const effSight = teamMode ? TEAM_SIGHT : SIGHT;
+    const effFireRange = teamMode ? TEAM_FIRE_RANGE : FIRE_RANGE;
+    const teamAlive: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
     let aliveBots = 0;
 
     for (const bot of runtime.bots) {
@@ -109,6 +117,7 @@ export function Bots() {
         continue;
       }
       aliveBots++;
+      if (bot.team) teamAlive[bot.team]++;
       if (bot.inBus) {
         if (runtime.clock < bot.jumpAt) {
           bot.pos.set(busNowX, BUS_ALT - 2, busNowZ);
@@ -148,40 +157,44 @@ export function Bots() {
       const dist = RAY.length();
       RAY.normalize();
       const playerCloaked = runtime.ironManMounted && runtime.ironMan.invisible;
+      const friendlyToPlayer = teamMode && bot.team === playerTeam;
       const playerVisible =
+        !friendlyToPlayer &&
         !playerCloaked &&
         runtime.grace <= 0 &&
-        dist < SIGHT &&
+        dist < effSight &&
         !rayBlocked(EYE, RAY, dist - 0.6);
 
       // find / keep a bot target (O(1) lookup + throttled bounding scan for 500-bot perf)
       let foe = bot.target >= 0 ? runtime.bots[bot.target] : undefined;
-      if (foe && !foe.alive) foe = undefined;
+      if (foe && (!foe.alive || !foe.landed || (teamMode && foe.team === bot.team))) foe = undefined;
       bot.scan -= dt;
       if (!foe && bot.scan <= 0) {
-        bot.scan = 0.28 + Math.random() * 0.35;
+        bot.scan = teamMode ? 0.2 + Math.random() * 0.2 : 0.28 + Math.random() * 0.35;
         bot.target = -1;
         let best1Id = -1;
-        let best1D2 = SIGHT * SIGHT;
+        let best1Score = Infinity;
         let best2Id = -1;
-        let best2D2 = SIGHT * SIGHT;
+        let best2Score = Infinity;
         for (const other of runtime.bots) {
-          if (other === bot || !other.alive) continue;
+          if (other === bot || !other.alive || !other.landed) continue;
+          if (teamMode && other.team === bot.team) continue;
           const dx = other.pos.x - bot.pos.x;
-          if (dx > SIGHT || dx < -SIGHT) continue;
+          if (dx > effSight || dx < -effSight) continue;
           const dz = other.pos.z - bot.pos.z;
-          if (dz > SIGHT || dz < -SIGHT) continue;
+          if (dz > effSight || dz < -effSight) continue;
           const dy = other.pos.y - bot.pos.y;
-          if (dy > 26 || dy < -26) continue;
+          if (dy > 34 || dy < -34) continue;
           if (other.vehicle?.kind === "ironman" && runtime.ironMen[other.vehicle.id]?.invisible) continue;
           const d2 = dx * dx + dz * dz;
-          if (d2 < best1D2) {
-            best2D2 = best1D2;
+          const score = teamMode ? d2 - (other.isBoss ? 1200 : 0) - (other.aware ? 400 : 0) : d2;
+          if (score < best1Score) {
+            best2Score = best1Score;
             best2Id = best1Id;
-            best1D2 = d2;
+            best1Score = score;
             best1Id = other.id;
-          } else if (d2 < best2D2) {
-            best2D2 = d2;
+          } else if (score < best2Score) {
+            best2Score = score;
             best2Id = other.id;
           }
         }
@@ -199,14 +212,14 @@ export function Bots() {
         }
       }
 
-      // prefer whichever enemy is closer; player or ally only after grace
+      // prefer whichever enemy is closer; player or ally only after grace (never target teammates!)
       let fightAlly: AllyBot | undefined;
       let allyDist = Infinity;
-      if (runtime.grace <= 0 && runtime.allies.length > 0) {
+      if (!friendlyToPlayer && runtime.grace <= 0 && runtime.allies.length > 0) {
         for (const a of runtime.allies) {
-          if (!a.alive) continue;
+          if (!a.alive || !a.landed) continue;
           const ad = Math.hypot(a.pos.x - bot.pos.x, a.pos.y + 1.4 - (bot.pos.y + 1.5), a.pos.z - bot.pos.z);
-          if (ad >= SIGHT || ad >= allyDist) continue;
+          if (ad >= effSight || ad >= allyDist) continue;
           TARGET.set(a.pos.x, a.pos.y + 1.4, a.pos.z);
           RAY.copy(TARGET).sub(EYE).normalize();
           if (!rayBlocked(EYE, RAY, ad - 0.6)) {
@@ -225,7 +238,7 @@ export function Bots() {
         RAY.copy(TARGET).sub(EYE);
         RAY.normalize();
         const foeCloaked = foe.vehicle?.kind === "ironman" && !!runtime.ironMen[foe.vehicle.id]?.invisible;
-        if (foeCloaked || foeDist >= SIGHT || rayBlocked(EYE, RAY, foeDist - 0.6)) {
+        if (foeCloaked || foeDist >= effSight || rayBlocked(EYE, RAY, foeDist - 0.6)) {
           foe = undefined;
           bot.target = -1;
         } else {
@@ -251,7 +264,7 @@ export function Bots() {
       const outside = zoneDist > store.zoneRadius;
       // rotate early: keep a safety margin from the storm wall
       const mustRotate = zoneDist > store.zoneRadius * 0.75 - 15;
-      const lowHp = bot.health < 60 && bot.shield <= 0;
+      const lowHp = bot.health < (teamMode ? 85 : 60) && (teamMode ? bot.medkits > 0 || bot.shield <= 0 : bot.shield <= 0);
       if (outside) bot.repath = Math.min(bot.repath, 0.3);
       bot.healCooldown = Math.max(0, bot.healCooldown - dt);
       if (bot.healCooldown <= 0) {
@@ -311,11 +324,12 @@ export function Bots() {
             bot.dest.set(store.zoneX + Math.cos(ang) * r, 0, store.zoneZ + Math.sin(ang) * r);
           }
         } else if (engaged) {
-          // close in, but keep a fighting distance and strafe
-          const side = Math.random() > 0.5 ? 1 : -1;
-          const ang = Math.atan2(bot.pos.z - enemyZ, bot.pos.x - enemyX) + side * 0.6;
-          const keep = 14 + Math.random() * 6;
-          bot.dest.set(enemyX + Math.cos(ang) * keep, 0, enemyZ + Math.sin(ang) * keep);
+          // close in, but keep a fighting distance and actively circle-strafe in Team Battle
+          const side = teamMode ? ((bot.id + Math.floor(runtime.clock * 0.45)) % 2 === 0 ? 1 : -1) : (Math.random() > 0.5 ? 1 : -1);
+          const ang = Math.atan2(bot.pos.z - enemyZ, bot.pos.x - enemyX) + side * (teamMode ? 0.68 : 0.6);
+          const keep = 14 + (teamMode ? 5 : Math.random() * 6);
+          bot.dest.set(clampMap(enemyX + Math.cos(ang) * keep), 0, clampMap(enemyZ + Math.sin(ang) * keep));
+          if (teamMode) bot.repath = 0.55;
         } else if (bot.vehicle?.kind === "hydrofoil") {
           const ang = Math.random() * Math.PI * 2;
           const r = mapHalf() * (0.25 + Math.random() * 0.65);
@@ -343,8 +357,8 @@ export function Bots() {
               }
             }
           }
-          if (Number.isNaN(seekX) && bot.landed && Math.random() < 0.65) {
-            let bestDist = currentMap === "mega" ? 320 : 150;
+          if (Number.isNaN(seekX) && bot.landed && Math.random() < (teamMode ? 0.88 : 0.65)) {
+            let bestDist = currentMap === "mega" ? (teamMode ? 460 : 320) : (teamMode ? 260 : 150);
             for (const v of runtime.vehicles) {
               if (v.destroyed || v.botDriver !== null || runtime.driving === v.id || Math.abs(v.y - bot.pos.y) > 5) continue;
               const d = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
@@ -383,6 +397,12 @@ export function Bots() {
           } else if (currentMap === "backrooms") {
             const ex = getBackroomsExploreTarget(bot.pos.x, bot.pos.y, bot.pos.z, bot.id, runtime.clock);
             bot.dest.set(ex.x, 0, ex.z);
+          } else if (teamMode) {
+            // In Team Battle, smartly advance toward contested mid-zone fronts rather than camping corners
+            const teamSector = (bot.team ? ["red", "blue", "green", "yellow"].indexOf(bot.team) : 0) * (Math.PI / 2);
+            const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
+            const pushR = Math.min(store.zoneRadius * 0.45, 300);
+            bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
           } else {
             const ang = Math.random() * Math.PI * 2;
             const r = 12 + Math.random() * 25;
@@ -626,19 +646,21 @@ export function Bots() {
             if (im.poisonTick >= 0.25) {
               const tickDmg = 28 * im.poisonTick;
               im.poisonTick = 0;
-              if (!playerCloaked && runtime.grace <= 0 && Math.hypot(player.x - im.x, player.y - im.y, player.z - im.z) <= 22) {
+              if (!friendlyToPlayer && !playerCloaked && runtime.grace <= 0 && Math.hypot(player.x - im.x, player.y - im.y, player.z - im.z) <= 22) {
                 store.damage(Math.round(tickDmg * 0.45));
               }
               for (const o of runtime.bots) {
-                if (o === bot || !o.alive) continue;
+                if (o === bot || !o.alive || (teamMode && o.team === bot.team)) continue;
                 if (Math.hypot(o.pos.x - im.x, o.pos.y - im.y, o.pos.z - im.z) <= 22 && hurtBot(o, tickDmg)) {
                   store.pushFeed(`${bot.name} (Iron Man Poison) eliminated ${o.name}`);
                 }
               }
-              for (const ally of runtime.allies) {
-                if (!ally.alive) continue;
-                if (Math.hypot(ally.pos.x - im.x, ally.pos.y - im.y, ally.pos.z - im.z) <= 22) {
-                  hurtAlly(ally, tickDmg, `${bot.name} (Poison Aura)`);
+              if (!friendlyToPlayer) {
+                for (const ally of runtime.allies) {
+                  if (!ally.alive) continue;
+                  if (Math.hypot(ally.pos.x - im.x, ally.pos.y - im.y, ally.pos.z - im.z) <= 22) {
+                    hurtAlly(ally, tickDmg, `${bot.name} (Poison Aura)`);
+                  }
                 }
               }
             }
@@ -925,9 +947,13 @@ export function Bots() {
       } else if (bot.moving) {
         DIR.normalize();
         const megaBoost = currentMap === "mega" ? 1.45 : 1;
-        const sp = (outside ? BOT_SPEED * 1.7 : mustRotate || lowHp ? BOT_SPEED * 1.4 : BOT_SPEED) * megaBoost;
+        const sp = (outside ? BOT_SPEED * (teamMode ? 1.85 : 1.7) : mustRotate || lowHp ? BOT_SPEED * (teamMode ? 1.55 : 1.4) : BOT_SPEED * (teamMode ? 1.28 : 1)) * megaBoost;
         const bx = bot.pos.x, bz = bot.pos.z;
-        moveWithCollision(bot.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.55, bot.pos.y);
+        const tryX = bot.pos.x + DIR.x * sp * dt;
+        const tryZ = bot.pos.z + DIR.z * sp * dt;
+        if (!(teamMode && currentMap === "mega" && isInMegaLava(tryX, bot.pos.y, tryZ))) {
+          moveWithCollision(bot.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.55, bot.pos.y);
+        }
         // stuck on a wall or interior pillar? steer diagonally then sideways
         if (Math.hypot(bot.pos.x - bx, bot.pos.z - bz) < sp * dt * 0.25) {
           const side = ((bot.id + Math.floor(runtime.clock * 0.3)) % 2) ? 1 : -1;
@@ -1140,15 +1166,16 @@ export function Bots() {
           if (Math.random() < 0.72) {
             detonateDynamite(baitDyn, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
           }
-        } else if (engaged && enemyDist < FIRE_RANGE) {
-          bot.fireCd = (bot.burst > 0 ? 0.13 : 1.1 + Math.random() * 1.2) * tune.fireRateMul;
+        } else if (engaged && enemyDist < effFireRange) {
+          bot.fireCd = (bot.burst > 0 ? (teamMode ? 0.1 : 0.13) : (teamMode ? 0.65 + Math.random() * 0.45 : 1.1 + Math.random() * 1.2)) * tune.fireRateMul;
           if (bot.burst > 0) bot.burst--;
-          else bot.burst = 2 + Math.floor(Math.random() * 3);
+          else bot.burst = teamMode ? 3 : 2 + Math.floor(Math.random() * 3);
 
+          const jitter = teamMode ? (0.65 + enemyDist * 0.025) : (1.6 + enemyDist * 0.045);
           TARGET.set(
-            enemyX + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045),
-            (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.2 + (Math.random() - 0.5) * 1.2,
-            enemyZ + (Math.random() - 0.5) * (1.6 + enemyDist * 0.045)
+            enemyX + (Math.random() - 0.5) * jitter,
+            (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.2 + (Math.random() - 0.5) * 0.8,
+            enemyZ + (Math.random() - 0.5) * jitter
           );
           RAY.copy(TARGET).sub(EYE).normalize();
           const dynOnRay = hitDynamiteAlongRay(EYE, RAY, enemyDist + 4, 1.0);
@@ -1160,7 +1187,7 @@ export function Bots() {
           } else {
             addTracer(EYE, TARGET, true);
             sound.distantShot(toPlayer);
-            const accuracy = Math.max(0.1, (0.5 - enemyDist * 0.008) * tune.accMul * (bot.isBoss ? 1.25 : 1));
+            const accuracy = Math.max(teamMode ? 0.2 : 0.1, ((teamMode ? 0.68 : 0.5) - enemyDist * (teamMode ? 0.0065 : 0.008)) * tune.accMul * (bot.isBoss ? 1.25 : 1));
             if (Math.random() < accuracy) {
               if (fightPlayer) {
                 store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * (bot.isBoss ? 1.35 : 1));
@@ -1693,9 +1720,16 @@ export function Bots() {
 
     const alive = aliveBots + (store.phase === "playing" ? 1 : 0);
     if (alive !== store.alive) useGameStore.setState({ alive });
-    if (aliveBots === 0 && store.phase === "playing") {
+    if (teamMode) {
+      const tc = store.teamCounts;
+      if (tc.red !== teamAlive.red || tc.blue !== teamAlive.blue || tc.green !== teamAlive.green || tc.yellow !== teamAlive.yellow) {
+        useGameStore.setState({ teamCounts: teamAlive });
+      }
+    }
+    const enemyAliveCount = teamMode ? (aliveBots - teamAlive[playerTeam]) : aliveBots;
+    if (enemyAliveCount === 0 && store.phase === "playing") {
       sound.matchResult(true);
-      useGameStore.setState({ phase: "won", alive: 1 });
+      useGameStore.setState({ phase: "won", alive: teamMode ? teamAlive[playerTeam] + 1 : 1 });
     }
 
     if (runtime.bots.length > 150) {
@@ -1748,7 +1782,9 @@ export function Bots() {
 
 function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
   const group = useRef<THREE.Group>(null);
+  const badgeRef = useRef<THREE.Mesh>(null);
   const [clip, setClip] = useState<SoldierClip>("idle");
+  const [tint, setTint] = useState("#b08a6a");
 
   useFrame(() => {
     if (!group.current) return;
@@ -1762,6 +1798,12 @@ function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
     group.current.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
     group.current.rotation.y = bot.yaw;
     group.current.scale.setScalar(1);
+    const nextTint = bot.team ? TEAM_COLORS[bot.team].hex : "#b08a6a";
+    setTint((prev) => (prev === nextTint ? prev : nextTint));
+    if (badgeRef.current) {
+      badgeRef.current.visible = !!bot.team && bot.alive;
+      if (bot.team) (badgeRef.current.material as THREE.MeshBasicMaterial).color.set(TEAM_COLORS[bot.team].hex);
+    }
     const next: SoldierClip = !bot.alive
       ? "die"
       : bot.moving
@@ -1774,7 +1816,11 @@ function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
 
   return (
     <group ref={group} visible={false}>
-      <Soldier url="/models/enemy.glb" tint="#b08a6a" clip={clip} />
+      <Soldier url="/models/enemy.glb" tint={tint} clip={clip} />
+      <mesh ref={badgeRef} position={[0, 2.35, 0]} visible={false}>
+        <octahedronGeometry args={[0.16, 0]} />
+        <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </mesh>
     </group>
   );
 }
@@ -1782,9 +1828,14 @@ function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
 function DistantBotProxies() {
   const bodyRef = useRef<THREE.InstancedMesh>(null);
   const headRef = useRef<THREE.InstancedMesh>(null);
-  const matBody = useMemo(() => new THREE.MeshStandardMaterial({ color: "#8c6d53", roughness: 0.9 }), []);
+  const matBody = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.88 }), []);
   const matHead = useMemo(() => new THREE.MeshStandardMaterial({ color: "#d6b89c", roughness: 0.85 }), []);
   useEffect(() => () => { matBody.dispose(); matHead.dispose(); }, [matBody, matHead]);
+  useLayoutEffect(() => {
+    if (!bodyRef.current) return;
+    for (let i = 0; i < MAX_PROXIES; i++) bodyRef.current.setColorAt(i, PC.set("#8c6d53"));
+    if (bodyRef.current.instanceColor) bodyRef.current.instanceColor.needsUpdate = true;
+  }, []);
 
   useFrame(() => {
     if (!bodyRef.current || !headRef.current) return;
@@ -1798,6 +1849,7 @@ function DistantBotProxies() {
       PS.set(0.65, 1.35, 0.45);
       PM.compose(PP, PQ, PS);
       bodyRef.current.setMatrixAt(count, PM);
+      bodyRef.current.setColorAt(count, PC.set(bot.team ? TEAM_COLORS[bot.team].hex : "#8c6d53"));
       PP.set(bot.pos.x, bot.pos.y + 1.72, bot.pos.z);
       PS.set(0.38, 0.38, 0.38);
       PM.compose(PP, PQ, PS);
@@ -1806,6 +1858,7 @@ function DistantBotProxies() {
     }
     bodyRef.current.count = headRef.current.count = count;
     bodyRef.current.instanceMatrix.needsUpdate = true;
+    if (bodyRef.current.instanceColor) bodyRef.current.instanceColor.needsUpdate = true;
     headRef.current.instanceMatrix.needsUpdate = true;
   });
 
@@ -1825,6 +1878,9 @@ function AllyView({ ally }: { ally: AllyBot }) {
   const group = useRef<THREE.Group>(null);
   const chuteRef = useRef<THREE.Mesh>(null);
   const [clip, setClip] = useState<SoldierClip>("idle");
+  const battleMode = useGameStore((s) => s.battleMode);
+  const playerTeam = useGameStore((s) => s.playerTeam);
+  const allyHex = battleMode === "team" ? TEAM_COLORS[playerTeam].hex : "#38bdf8";
 
   useFrame(() => {
     if (!group.current) return;
@@ -1842,14 +1898,14 @@ function AllyView({ ally }: { ally: AllyBot }) {
 
   return (
     <group ref={group}>
-      <Soldier url="/models/soldier.glb" tint="#38bdf8" clip={clip} />
+      <Soldier url="/models/soldier.glb" tint={allyHex} clip={clip} />
       <mesh position={[0, 2.35, 0]}>
         <octahedronGeometry args={[0.18, 0]} />
-        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        <meshBasicMaterial color={allyHex} toneMapped={false} />
       </mesh>
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>
         <boxGeometry args={[2.8, 0.2, 1.4]} />
-        <meshStandardMaterial color="#0ea5e9" emissive="#38bdf8" emissiveIntensity={0.45} />
+        <meshStandardMaterial color={allyHex} emissive={allyHex} emissiveIntensity={0.45} />
       </mesh>
     </group>
   );
@@ -1859,6 +1915,7 @@ function BotView({ bot }: { bot: Bot }) {
   const group = useRef<THREE.Group>(null);
   const chuteRef = useRef<THREE.Mesh>(null);
   const [clip, setClip] = useState<SoldierClip>("idle");
+  const botTint = bot.team ? TEAM_COLORS[bot.team].hex : bot.isBoss ? "#f59e0b" : "#b08a6a";
 
   useFrame(() => {
     if (!group.current) return;
@@ -1879,10 +1936,16 @@ function BotView({ bot }: { bot: Bot }) {
 
   return (
     <group ref={group}>
-      <Soldier url="/models/enemy.glb" tint={bot.isBoss ? "#f59e0b" : "#b08a6a"} clip={clip} />
+      <Soldier url="/models/enemy.glb" tint={botTint} clip={clip} />
+      {bot.team && (
+        <mesh position={[0, 2.35, 0]}>
+          <octahedronGeometry args={[0.18, 0]} />
+          <meshBasicMaterial color={botTint} toneMapped={false} />
+        </mesh>
+      )}
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>
         <boxGeometry args={[2.6, 0.18, 1.3]} />
-        <meshStandardMaterial color="#475569" />
+        <meshStandardMaterial color={bot.team ? botTint : "#475569"} />
       </mesh>
     </group>
   );

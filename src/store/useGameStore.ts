@@ -7,6 +7,15 @@ import { rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type W
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
 export type VehicleMode = "all" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
+export type BattleMode = "royale" | "team";
+export type TeamColor = "red" | "blue" | "green" | "yellow";
+export const TEAMS: readonly TeamColor[] = ["red", "blue", "green", "yellow"];
+export const TEAM_COLORS: Record<TeamColor, { name: string; hex: string; light: string }> = {
+  red: { name: "Red Team", hex: "#ef4444", light: "#fca5a5" },
+  blue: { name: "Blue Team", hex: "#3b82f6", light: "#93c5fd" },
+  green: { name: "Green Team", hex: "#22c55e", light: "#86efac" },
+  yellow: { name: "Yellow Team", hex: "#eab308", light: "#fde047" },
+};
 export type FeedEntry = { id: number; text: string };
 export type AllyHudStatus = { id: number; name: string; health: number; maxHealth: number; alive: boolean; revivesLeft: number };
 export type AllyTpRequest = { allyId: number; allyName: string; health: number; maxHealth: number; expiresAt: number };
@@ -84,6 +93,7 @@ type Data = {
   tpRequest: AllyTpRequest | null;
   squadJumpFlash: { name: string; at: number } | null;
   supplyDropsActive: number;
+  teamCounts: Record<TeamColor, number>;
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -99,6 +109,8 @@ type GameState = Data & {
   opVehiclesEnabled: boolean;
   difficulty: Difficulty;
   squadSize: SquadSize;
+  battleMode: BattleMode;
+  playerTeam: TeamColor;
   volume: number;
   muted: boolean;
   toggleMute: () => void;
@@ -108,6 +120,8 @@ type GameState = Data & {
   setVehicleMode: (mode: VehicleMode) => void;
   setVehiclesEnabled: (enabled: boolean) => void;
   setSquadSize: (size: SquadSize) => void;
+  setBattleMode: (mode: BattleMode) => void;
+  setPlayerTeam: (team: TeamColor) => void;
   setPaused: (paused: boolean) => void;
   togglePaused: () => void;
   grantSpecialWeapon: (kind: SpecialWeaponKind, sourceLabel: string) => void;
@@ -191,6 +205,7 @@ function initial(mapId: MapId = "city"): Data {
     tpRequest: null,
     squadJumpFlash: null,
     supplyDropsActive: 0,
+    teamCounts: { red: 0, blue: 0, green: 0, yellow: 0 },
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
@@ -229,6 +244,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   opVehiclesEnabled: true,
   difficulty: "normal",
   squadSize: 1,
+  battleMode: "royale",
+  playerTeam: "blue",
   volume: sound.getVolume(),
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
@@ -256,6 +273,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       opVehiclesEnabled: vehiclesEnabled,
     }),
   setSquadSize: (squadSize) => set({ squadSize }),
+  setBattleMode: (battleMode) => set({ battleMode }),
+  setPlayerTeam: (playerTeam) => set({ playerTeam }),
   setPaused: (paused) => set({ paused }),
   togglePaused: () =>
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
