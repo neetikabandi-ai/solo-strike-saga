@@ -1736,10 +1736,10 @@ export function Player() {
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
       if (jetFlying) store.updateMaxSpeed(180);
     }
-    const inMoonLowG = mega && pos.x < -650 && pos.z < -650;
+    const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
+    const inMoonLowG = mega && bInfo?.id === "moon";
     const effGravity = inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
-    if (mega) {
-      const bInfo = megaBiomeAt(pos.x, pos.z);
+    if (mega && bInfo) {
       const lavaNow = isInMegaLava(pos.x, height.current, pos.z);
       if (store.biomeLabel !== bInfo.label || store.lowGravity !== inMoonLowG || store.inLava !== lavaNow) {
         set({ biomeLabel: bInfo.label, lowGravity: inMoonLowG, inLava: lavaNow });

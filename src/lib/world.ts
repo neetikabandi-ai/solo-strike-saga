@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BACKROOMS_WORLD, breakBackroomsNavAt, resetBackroomsNav } from "./backrooms";
-import { MEGA_HALF, MEGA_WORLD } from "./mega";
+import { MEGA_HALF, megaSurfaceAt, megaTerrainHeightAt, MEGA_WORLD } from "./mega";
 import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
@@ -700,13 +700,25 @@ export function collides(x: number, z: number, radius: number, y = 0): boolean {
         terrainHeightAt(t, x, z - radius) > y + STEP
       ) return true;
     }
+  } else if (currentMap === "mega") {
+    const t = MEGA_WORLD.terrain;
+    const cliffStep = STEP + 0.35;
+    if (megaTerrainHeightAt(t, x, z) > y + cliffStep) return true;
+    if (radius >= 0.45) {
+      if (
+        megaTerrainHeightAt(t, x + radius, z) > y + cliffStep ||
+        megaTerrainHeightAt(t, x - radius, z) > y + cliffStep ||
+        megaTerrainHeightAt(t, x, z + radius) > y + cliffStep ||
+        megaTerrainHeightAt(t, x, z - radius) > y + cliffStep
+      ) return true;
+    }
   }
   return false;
 }
 
 /** Highest walkable surface at or below `y + STEP`. */
 export function groundAt(x: number, z: number, y: number, radius = 0.3): number {
-  let g = 0;
+  let g = currentMap === "mega" ? -8 : 0;
   near(x, z, radius, (b) => {
     if (Math.abs(x - b.x) < b.w / 2 + radius * 0.5 && Math.abs(z - b.z) < b.d / 2 + radius * 0.5) {
       const t = b.y0 + b.h;
@@ -724,6 +736,26 @@ export function groundAt(x: number, z: number, y: number, radius = 0.3): number 
         if (hs <= y + STEP && hs > g) g = hs;
       }
     }
+  } else if (currentMap === "mega") {
+    const t = MEGA_WORLD.terrain;
+    const sampleMegaFloor = (sx: number, sz: number) => {
+      const surf = megaSurfaceAt(t, sx, sz);
+      let h = megaTerrainHeightAt(t, sx, sz);
+      if (surf === 2) h = Math.max(h, 0.25); // Frozen Mirror Lake walkable ice
+      else if (surf === 3) h = Math.max(h, -0.45); // Canal / Reservoir water
+      else if (surf === 1) h = Math.max(h, -0.15); // Molten lava pool surface
+      return h;
+    };
+    const hCenter = sampleMegaFloor(x, z);
+    if (hCenter <= y + STEP + 0.35 && hCenter > g) g = hCenter;
+    if (radius > 0.8) {
+      const r = radius * 0.6;
+      for (const [sx, sz] of [[x + r, z], [x - r, z], [x, z + r], [x, z - r]] as const) {
+        const hs = sampleMegaFloor(sx, sz);
+        if (hs <= y + STEP + 0.35 && hs > g) g = hs;
+      }
+    }
+    if (g < -5) g = -0.15;
   }
   return g;
 }
@@ -837,6 +869,15 @@ export function rayBlocked(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: n
       const px = origin.x + dir.x * t;
       const pz = origin.z + dir.z * t;
       if (py <= terrainHeightAt(terrain, px, pz)) return true;
+    }
+  } else if (currentMap === "mega") {
+    const terrain = MEGA_WORLD.terrain;
+    for (let t = 6; t <= maxDist; t += 10) {
+      const py = origin.y + dir.y * t;
+      if (py < -2 || py > 34) continue;
+      const px = origin.x + dir.x * t;
+      const pz = origin.z + dir.z * t;
+      if (py <= megaTerrainHeightAt(terrain, px, pz)) return true;
     }
   }
   return false;

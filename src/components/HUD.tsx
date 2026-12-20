@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setPauseHandlers } from "../lib/input";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
-import { MEGA_HALF } from "../lib/mega";
+import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
@@ -88,6 +88,42 @@ function Minimap() {
     return canvas;
   }, []);
 
+  const megaMapCanvas = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const S = 160;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const cctx = canvas.getContext("2d");
+    if (!cctx) return null;
+    const t = MEGA_WORLD.terrain;
+    for (let py = 0; py < S; py++) {
+      const wz = (py / S) * (MEGA_HALF * 2) - MEGA_HALF;
+      for (let px = 0; px < S; px++) {
+        const wx = (px / S) * (MEGA_HALF * 2) - MEGA_HALF;
+        const surf = megaSurfaceAt(t, wx, wz);
+        if (surf === 1) cctx.fillStyle = "#ff5500";
+        else if (surf === 2) cctx.fillStyle = "#bae6fd";
+        else if (surf === 3) cctx.fillStyle = "#0284c7";
+        else {
+          const ix = Math.max(0, Math.min(t.cols - 1, Math.round((wx + t.half) / t.step)));
+          const iz = Math.max(0, Math.min(t.cols - 1, Math.round((wz + t.half) / t.step)));
+          const b = t.biome[iz * t.cols + ix]!;
+          cctx.fillStyle =
+            b === 1 ? "#292524"
+            : b === 2 ? "#94a3b8"
+            : b === 3 ? "#e2e8f0"
+            : b === 4 ? "#c2591b"
+            : b === 5 ? "#cbd5e1"
+            : b === 6 ? "#334155"
+            : "#446c3d";
+        }
+        cctx.fillRect(px, py, 1, 1);
+      }
+    }
+    return canvas;
+  }, []);
+
   const backroomsMapCanvas = useMemo(() => {
     if (typeof document === "undefined") return null;
     const S = 160;
@@ -148,27 +184,8 @@ function Minimap() {
         const sc = S / (half * 2);
         ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : mega ? "#272c38" : "#141827";
         ctx.fillRect(0, 0, S, S);
-        if (mega) {
-          // 5 Biomes on 5x5 km Minimap
-          ctx.fillStyle = "#6b7280";
-          ctx.fillRect(m(-2500), m(-2500), 1850 * sc, 1850 * sc); // NW Moon
-          ctx.fillStyle = "#dbeafe";
-          ctx.fillRect(m(650), m(-2500), 1850 * sc, 1850 * sc); // NE Alpine
-          ctx.fillStyle = "#b45309";
-          ctx.fillRect(m(-2500), m(650), 1850 * sc, 1850 * sc); // SW Desert
-          ctx.fillStyle = "#0369a1";
-          ctx.fillRect(m(650), m(650), 1850 * sc, 1850 * sc); // SE Cyber-Venice
-          ctx.fillStyle = "#475569";
-          ctx.fillRect(0, m(0) - 1, S, 2);
-          ctx.fillRect(m(0) - 1, 0, 2, S);
-          ctx.fillStyle = "#1c1917";
-          ctx.beginPath();
-          ctx.arc(m(0), m(0), 520 * sc, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "#ff4d00";
-          ctx.beginPath();
-          ctx.arc(m(0), m(0), 345 * sc, 0, Math.PI * 2);
-          ctx.fill();
+        if (mega && megaMapCanvas) {
+          ctx.drawImage(megaMapCanvas, 0, 0);
         }
         if (backrooms && backroomsMapCanvas) {
           ctx.drawImage(backroomsMapCanvas, 0, 0);

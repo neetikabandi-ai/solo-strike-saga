@@ -13,7 +13,7 @@ export type AllyHudStatus = { id: number; name: string; health: number; maxHealt
 export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
 export const BACKROOMS_BOTS = 500;
-export const MEGA_BOTS = 240;
+export const MEGA_BOTS = 450;
 export function getTotalBots(mapId: MapId): number {
   return mapId === "backrooms" ? BACKROOMS_BOTS : mapId === "mega" ? MEGA_BOTS : TOTAL_BOTS;
 }

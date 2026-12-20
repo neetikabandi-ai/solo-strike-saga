@@ -264,8 +264,9 @@ export function initRun() {
             { name: "Southeast Fuel", x: 240, z: 240, baseY: 0 },
           ];
   runtime.fuelStations = fuelSeeds.map((fs, id) => {
-    const spot = findFree(fs.x, fs.z, 3.2, fs.baseY);
-    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, fs.baseY + 3);
+    const base = currentMap === "mega" ? Math.max(fs.baseY, groundAt(fs.x, fs.z, 60)) : fs.baseY;
+    const spot = findFree(fs.x, fs.z, 3.2, base);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 3);
     return { id, name: fs.name, x: spot.x, y, z: spot.z };
   });
   const a = Math.random() * Math.PI * 2;
@@ -293,7 +294,7 @@ export function initRun() {
     ? VEHICLE_SPOTS.map((v, i) => ({
         id: i,
         x: v.x,
-        y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : 0,
+        y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : currentMap === "mega" ? groundAt(v.x, v.z, 60) : 0,
         z: v.z,
         yaw: v.yaw,
         speed: 0,
@@ -306,6 +307,15 @@ export function initRun() {
   runtime.driving = -1;
   runtime.ridingTrain = -1;
   runtime.aircraft = opVehiclesEnabled ? makeAircraft(currentMap) : [];
+  if (currentMap === "mega") {
+    for (const ac of runtime.aircraft) {
+      if (ac.kind === "jet") {
+        const gy = groundAt(ac.x, ac.z, 60) + 0.6;
+        ac.y = gy;
+        ac.home.y = gy;
+      }
+    }
+  }
   runtime.piloting = -1;
   runtime.riding = -1;
   runtime.sub = -1;
@@ -367,9 +377,9 @@ export function initRun() {
           ? BACKROOMS_TOP_Y
           : ((id * 2) % 6) * BACKROOMS_LAYER_H
         : 0;
-    const base = currentMap === "naval" ? groundAt(dx, dz, 25) : layerY;
+    const base = currentMap === "naval" ? groundAt(dx, dz, 25) : currentMap === "mega" ? groundAt(dx, dz, 60) : layerY;
     const spot = findFree(dx, dz, 0.8, base);
-    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : groundAt(spot.x, spot.z, base + 2);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 2);
     return { id, x: spot.x, y, z: spot.z, rot: (id * 1.1) % (Math.PI * 2), exploded: false };
   });
   runtime.dynamiteBlasts = [];
@@ -378,16 +388,16 @@ export function initRun() {
   runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit(currentMap) : [];
   runtime.tanks = opVehiclesEnabled ? makeTanks(currentMap) : [];
   for (const tk of runtime.tanks) {
-    const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : 0;
+    const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : currentMap === "mega" ? groundAt(tk.x, tk.z, 60) : 0;
     const spot = findFree(tk.x, tk.z, 3.2, baseH);
     tk.x = spot.x;
     tk.z = spot.z;
-    tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : 0;
+    tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : 0;
   }
   resetNavalFleet(currentMap, vehicleMode);
   for (const hf of navalFleet.hydrofoils) {
     if (currentMap !== "naval") {
-      const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : 0;
+      const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "mega" ? 40 : 0;
       const spot = findFree(hf.homeX, hf.homeZ, 3, hfBase);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;

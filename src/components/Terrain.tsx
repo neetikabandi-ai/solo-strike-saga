@@ -1,7 +1,7 @@
 import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
-import { MEGA_SIZE } from "../lib/mega";
+import { MEGA_WORLD, type MegaTerrain } from "../lib/mega";
 import { BACKROOMS_WORLD } from "../lib/backrooms";
 import { runtime } from "../lib/runtime";
 import type { MapId } from "../lib/naval";
@@ -156,41 +156,11 @@ export function Ground() {
 
   if (mapId === "mega") {
     return (
-      <group>
-        {/* Lightweight 5x5 km expressway & base ground for IdeaPad iGPU performance */}
-        <mesh rotation-x={-Math.PI / 2}>
-          <planeGeometry args={[MEGA_SIZE + 80, MEGA_SIZE + 80]} />
-          <meshStandardMaterial color="#272c38" roughness={0.88} metalness={0.08} />
-        </mesh>
-        {/* NW Orbital Moon Base plateau */}
-        <mesh rotation-x={-Math.PI / 2} position={[-1575, 0.04, -1575]}>
-          <planeGeometry args={[1850, 1850]} />
-          <meshStandardMaterial color="#6b7280" roughness={0.94} metalness={0.04} />
-        </mesh>
-        {/* NE Alpine Glacier snowfield */}
-        <mesh rotation-x={-Math.PI / 2} position={[1575, 0.04, -1575]}>
-          <planeGeometry args={[1850, 1850]} />
-          <meshStandardMaterial color="#dbeafe" roughness={0.9} metalness={0.04} />
-        </mesh>
-        {/* SW Desert Canyon sandstone plateau */}
-        <mesh rotation-x={-Math.PI / 2} position={[-1575, 0.04, 1575]}>
-          <planeGeometry args={[1850, 1850]} />
-          <meshStandardMaterial color="#b45309" roughness={0.92} metalness={0.04} />
-        </mesh>
-        {/* Central Volcanic Obsidian Rim + Glowing Molten Lava Basin */}
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.05, 0]}>
-          <circleGeometry args={[520, 48]} />
-          <meshStandardMaterial color="#1c1917" roughness={0.95} />
-        </mesh>
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.09, 0]}>
-          <circleGeometry args={[345, 48]} />
-          <meshBasicMaterial color="#ff4d00" toneMapped={false} />
-        </mesh>
-        <mesh rotation-x={-Math.PI / 2} position-y={-0.7}>
-          <planeGeometry args={[7000, 7000]} />
-          <meshStandardMaterial color="#090d16" roughness={0.6} />
-        </mesh>
-      </group>
+      <AssetBoundary fallback={<MegaGroundPlain />}>
+        <Suspense fallback={<MegaGroundPlain />}>
+          <MegaGroundTextured />
+        </Suspense>
+      </AssetBoundary>
     );
   }
 
@@ -205,6 +175,219 @@ export function Ground() {
         <planeGeometry args={[6000, 6000]} />
         <meshStandardMaterial color="#0b1330" roughness={0.14} metalness={0.72} />
       </mesh>
+    </group>
+  );
+}
+
+const MEGA_EULER = new THREE.Euler();
+
+function buildMegaTerrainGeo(terrain: MegaTerrain): THREE.BufferGeometry {
+  const { cols, half, step, heights, biome, surface } = terrain;
+  const vertCount = cols * cols;
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
+
+  const cGrassA = new THREE.Color("#446c3d");
+  const cGrassB = new THREE.Color("#5b7d48");
+  const cVolcano = new THREE.Color("#1f1d1b");
+  const cEmber = new THREE.Color("#7c2d12");
+  const cMoonA = new THREE.Color("#9ca3af");
+  const cMoonB = new THREE.Color("#64748b");
+  const cAlpineSnow = new THREE.Color("#f1f5f9");
+  const cAlpineRock = new THREE.Color("#7c8ba1");
+  const cDesertA = new THREE.Color("#c2591b");
+  const cDesertB = new THREE.Color("#e09145");
+  const cVenice = new THREE.Color("#cbd5e1");
+  const cSeabed = new THREE.Color("#0f293a");
+  const cRoad = new THREE.Color("#272c38");
+  const cRoadStripe = new THREE.Color("#94a3b8");
+  const col = new THREE.Color();
+
+  for (let iz = 0; iz < cols; iz++) {
+    const z = -half + iz * step;
+    for (let ix = 0; ix < cols; ix++) {
+      const x = -half + ix * step;
+      const i = iz * cols + ix;
+      const h = heights[i]!;
+      const b = biome[i]!;
+      const surf = surface[i]!;
+
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = h;
+      positions[i * 3 + 2] = z;
+      uvs[i * 2] = x / 28;
+      uvs[i * 2 + 1] = z / 28;
+
+      const patch = 0.5 + 0.5 * Math.sin(x * 0.017 + z * 0.013);
+      if (surf === 3 || surf === 2) {
+        col.copy(cSeabed);
+      } else if (b === 1) {
+        const rimGlow = Math.max(0, 1 - Math.abs(Math.hypot(x, z) - 365) / 80);
+        col.copy(cVolcano).lerp(cEmber, rimGlow * 0.65);
+      } else if (b === 2) {
+        const t = THREE.MathUtils.clamp((h + 2) / 10, 0, 1);
+        col.copy(cMoonB).lerp(cMoonA, t);
+      } else if (b === 3) {
+        const snowMix = THREE.MathUtils.clamp((h - 3.5) / 12, 0, 1);
+        col.copy(cAlpineRock).lerp(cAlpineSnow, 0.45 + snowMix * 0.55);
+      } else if (b === 4) {
+        const strata = 0.5 + 0.5 * Math.sin(h * 0.9 + patch * 1.4);
+        col.copy(cDesertA).lerp(cDesertB, strata * 0.8);
+      } else if (b === 5) {
+        col.copy(cVenice).offsetHSL(0, 0, (patch - 0.5) * 0.08);
+      } else if (b === 6) {
+        const nearLine = Math.abs(x) < 11 || Math.abs(z) < 11 || Math.abs(Math.abs(x) - 1450) < 11 || Math.abs(Math.abs(z) - 1450) < 11;
+        col.copy(cRoad).lerp(cRoadStripe, nearLine ? 0.14 : 0);
+      } else {
+        const t = THREE.MathUtils.clamp((h - 0.5) / 5.5, 0, 1);
+        col.copy(cGrassA).lerp(cGrassB, t * 0.7 + patch * 0.3);
+      }
+
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+  }
+
+  const indices: number[] = [];
+  for (let iz = 0; iz < cols - 1; iz++) {
+    for (let ix = 0; ix < cols - 1; ix++) {
+      const i00 = iz * cols + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + cols;
+      const i11 = i01 + 1;
+      const h00 = heights[i00]!;
+      const h10 = heights[i10]!;
+      const h01 = heights[i01]!;
+      const h11 = heights[i11]!;
+      if (Math.abs(h00 - h11) <= Math.abs(h10 - h01)) {
+        indices.push(i00, i01, i11, i00, i11, i10);
+      } else {
+        indices.push(i00, i01, i10, i10, i01, i11);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Swirling procedural molten magma shader sitting 2.25m above the recessed caldera pit (zero z-fighting). */
+function MegaLavaPool() {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 } },
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vWp;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWp = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          varying vec2 vUv;
+          varying vec3 vWp;
+          float n2(vec2 p) {
+            return sin(p.x) * cos(p.y) + 0.5 * sin(p.x * 2.13 + p.y * 1.7) + 0.25 * cos(p.x * 4.1 - p.y * 3.7);
+          }
+          void main() {
+            vec2 p = vWp.xz * 0.032;
+            float v1 = n2(p + vec2(uTime * 0.16, -uTime * 0.11));
+            float v2 = n2(p * 1.65 - vec2(uTime * 0.12, uTime * 0.19));
+            float heat = smoothstep(-0.9, 1.15, v1 + v2 * 0.65);
+            vec3 crust = vec3(0.16, 0.03, 0.01);
+            vec3 red = vec3(0.95, 0.22, 0.02);
+            vec3 gold = vec3(1.0, 0.72, 0.12);
+            vec3 col = mix(crust, red, smoothstep(0.18, 0.58, heat));
+            col = mix(col, gold, smoothstep(0.64, 0.98, heat));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      }),
+    [],
+  );
+
+  useEffect(() => () => mat.dispose(), [mat]);
+  useFrame((_, dt) => {
+    mat.uniforms.uTime!.value += dt;
+  });
+
+  return (
+    <mesh rotation-x={-Math.PI / 2} position={[0, -0.15, 0]} material={mat}>
+      <circleGeometry args={[375, 64]} />
+    </mesh>
+  );
+}
+
+function MegaWaterAndIce() {
+  return (
+    <>
+      <MegaLavaPool />
+      {/* Frozen Mirror Lake translucent walkable ice sheet (2.45m above carved bed) */}
+      <mesh rotation-x={-Math.PI / 2} position={[1320, 0.25, -1240]} scale={[205, 155, 1]}>
+        <circleGeometry args={[1, 48]} />
+        <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.2} roughness={0.14} metalness={0.25} />
+      </mesh>
+      {/* Flooded Cyber-Venice canal lagoon water (2.4m above seabed) */}
+      <mesh rotation-x={-Math.PI / 2} position={[1520, 0.0, 1520]}>
+        <planeGeometry args={[1960, 1960]} />
+        <meshStandardMaterial color="#0284c7" emissive="#0ea5e9" emissiveIntensity={0.22} roughness={0.22} metalness={0.18} />
+      </mesh>
+      {/* Desert Canyon Mega Dam turquoise reservoir */}
+      <mesh rotation-x={-Math.PI / 2} position={[-1450, 0.45, 965]}>
+        <planeGeometry args={[480, 410]} />
+        <meshStandardMaterial color="#0369a1" emissive="#38bdf8" emissiveIntensity={0.2} roughness={0.24} metalness={0.15} />
+      </mesh>
+      {/* Dark abyssal skirt outside 5x5 km arena perimeter */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -3.5, 0]}>
+        <planeGeometry args={[8000, 8000]} />
+        <meshStandardMaterial color="#090d16" roughness={0.9} />
+      </mesh>
+    </>
+  );
+}
+
+function MegaGroundPlain() {
+  const geo = useMemo(() => buildMegaTerrainGeo(MEGA_WORLD.terrain), []);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return (
+    <group>
+      <mesh geometry={geo}>
+        <meshStandardMaterial vertexColors roughness={0.92} metalness={0.04} />
+      </mesh>
+      <MegaWaterAndIce />
+    </group>
+  );
+}
+
+function MegaGroundTextured() {
+  const rawConcrete = useLoader(THREE.TextureLoader, "/textures/concrete.jpg");
+  const detailMap = useMemo(() => prepStaticTex(rawConcrete, 1), [rawConcrete]);
+  const geo = useMemo(() => buildMegaTerrainGeo(MEGA_WORLD.terrain), []);
+  useEffect(() => () => {
+    detailMap.dispose();
+    geo.dispose();
+  }, [detailMap, geo]);
+  return (
+    <group>
+      <mesh geometry={geo}>
+        <meshStandardMaterial map={detailMap} vertexColors roughness={0.9} metalness={0.04} />
+      </mesh>
+      <MegaWaterAndIce />
     </group>
   );
 }
@@ -465,6 +648,12 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
           M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
           rockRef.current.setMatrixAt(i, M);
           rockRef.current.setColorAt(i, C.set(b.color));
+        } else if (mega) {
+          MEGA_EULER.set((i * 0.71) % 3.14, (i * 1.13) % 6.28, (i * 0.43) % 3.14);
+          Q.setFromEuler(MEGA_EULER);
+          M.compose(P.set(b.x, b.y0 + b.h * 0.42, b.z), Q, S.set(b.w * 0.56, b.h * 0.62, b.d * 0.56));
+          rockRef.current.setMatrixAt(i, M);
+          rockRef.current.setColorAt(i, C.set(b.color));
         } else {
           M.compose(P.set(b.x, b.y0 + b.h * 0.35, b.z), Q.setFromAxisAngle(UP, i), S.set(b.w * 0.6, b.h * 0.7, b.d * 0.6));
           rockRef.current.setMatrixAt(i, M);
@@ -589,11 +778,12 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
           </instancedMesh>
         </>
       )}
-      <instancedMesh ref={rockRef} args={[undefined, undefined, rocks.length]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
+      <instancedMesh ref={rockRef} args={[undefined, undefined, Math.max(1, rocks.length + 128)]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
         {mapId === "naval" ? <boxGeometry /> : <dodecahedronGeometry args={[1, 0]} />}
-        <meshStandardMaterial color={mapId === "naval" ? "#ffffff" : "#565b66"} roughness={0.92} flatShading={mapId !== "naval"} />
+        <meshStandardMaterial color={mapId === "naval" || mega ? "#ffffff" : "#565b66"} roughness={0.92} flatShading={mapId !== "naval"} />
       </instancedMesh>
       {mapId === "city" && <Trees />}
+      {mega && <MegaTrees />}
       <Chests />
     </group>
   );
@@ -611,6 +801,62 @@ export function Structures() {
     );
   }
   return <ProceduralStructures mapId={mapId} />;
+}
+
+function MegaTrees() {
+  const trunk = useRef<THREE.InstancedMesh>(null);
+  const crown = useRef<THREE.InstancedMesh>(null);
+  const list = MEGA_WORLD.trees;
+  useLayoutEffect(() => {
+    list.forEach((t, i) => {
+      const cactus = t.kind === "cactus";
+      M.compose(
+        P.set(t.x, t.y + (cactus ? 1.5 * t.s : 1.7 * t.s), t.z),
+        Q.setFromAxisAngle(UP, (i * 0.9) % 6.28),
+        S.set(cactus ? t.s * 1.1 : t.s, cactus ? t.s * 1.1 : t.s, cactus ? t.s * 1.1 : t.s),
+      );
+      trunk.current?.setMatrixAt(i, M);
+      trunk.current?.setColorAt(i, C.set(t.kind === "burnt" ? "#292524" : cactus ? "#3f6212" : "#6b4423"));
+
+      const crownScale = t.kind === "burnt" ? 0.01 : cactus ? t.s * 0.65 : t.s * 1.25;
+      M.compose(
+        P.set(t.x, t.y + (cactus ? 2.6 * t.s : 4.5 * t.s), t.z),
+        Q.setFromAxisAngle(UP, (i * 1.4) % 6.28),
+        S.set(crownScale, t.kind === "palm" ? crownScale * 0.55 : crownScale, crownScale),
+      );
+      crown.current?.setMatrixAt(i, M);
+      crown.current?.setColorAt(
+        i,
+        C.set(
+          t.kind === "palm"
+            ? i % 2 === 0 ? "#16a34a" : "#22c55e"
+            : t.kind === "cactus"
+              ? "#4d7c0f"
+              : i % 3 === 0 ? "#14532d" : i % 3 === 1 ? "#166534" : "#15803d",
+        ),
+      );
+    });
+    for (const r of [trunk, crown]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+      r.current.computeBoundingSphere();
+    }
+  }, [list]);
+
+  if (!list.length) return null;
+  return (
+    <group>
+      <instancedMesh ref={trunk} args={[undefined, undefined, list.length]}>
+        <cylinderGeometry args={[0.24, 0.36, 3.4, 6]} />
+        <meshStandardMaterial roughness={0.95} />
+      </instancedMesh>
+      <instancedMesh ref={crown} args={[undefined, undefined, list.length]}>
+        <coneGeometry args={[1.9, 4.4, 6]} />
+        <meshStandardMaterial roughness={0.92} flatShading />
+      </instancedMesh>
+    </group>
+  );
 }
 
 function Trees() {

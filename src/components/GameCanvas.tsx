@@ -157,8 +157,8 @@ export function GameCanvas() {
 
   const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : mega ? "#181426" : "#070a14";
   const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : "#1c1236";
-  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 190 : 45;
-  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 950 : 300;
+  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 240 : 45;
+  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : 300;
 
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0">
@@ -171,7 +171,7 @@ export function GameCanvas() {
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: naval ? 1.05 : backrooms ? 1.08 : mega ? 1.15 : 1.22,
         }}
-        camera={{ position: [0, 10, 14], fov: 70, far: naval ? 1700 : mega ? 1650 : 2500, near: 0.05 }}
+        camera={{ position: [0, 10, 14], fov: 70, far: naval ? 1700 : mega ? 1750 : 2500, near: mega ? 0.18 : 0.05 }}
       >
         <color attach="background" args={[bgColor]} />
         <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
