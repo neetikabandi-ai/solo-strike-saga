@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, applyMapExplosion, BUS_ALT, busPos, carUnder, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { addTracer, allyIdFromTag, applyMapExplosion, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -244,7 +244,9 @@ export function Player() {
         m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt; m.life -= dt;
         HIT.set(m.x, m.y, m.z);
         addTracer(MUZ, HIT, false);
-        const isBotMissile = m.shooterBotId !== undefined && m.shooterBotId !== null;
+        const shooterAllyId = allyIdFromTag(m.shooterBotId);
+        const isAllyMissile = shooterAllyId !== null;
+        const isBotMissile = !isAllyMissile && m.shooterBotId !== undefined && m.shooterBotId !== null;
         let boom = m.life <= 0 || collides(m.x, m.z, 0.3, m.y - 1);
         for (const b of runtime.bots) {
           if (!b.alive || b.id === m.shooterBotId) continue;
@@ -255,17 +257,25 @@ export function Player() {
               store.markHit();
               store.recordDamageDealt(450);
             }
-            if (hurtBot(b, isBotMissile ? 240 : 9999)) {
-              if (!isBotMissile) store.addKill(b.name, { isBoss: b.isBoss });
-              else store.pushFeed(`${runtime.bots[m.shooterBotId!]?.name ?? "Bot"} missile-struck ${b.name}`);
+            if (hurtBot(b, isBotMissile ? 240 : isAllyMissile ? 340 : 9999)) {
+              if (!isBotMissile && !isAllyMissile) store.addKill(b.name, { isBoss: b.isBoss });
+              else if (isAllyMissile) {
+                const ally = runtime.allies[shooterAllyId!];
+                store.pushFeed(`✚ ${ally?.name ?? "Ally"} missile-struck ${b.name}`);
+                useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+              } else {
+                store.pushFeed(`${runtime.bots[m.shooterBotId!]?.name ?? "Bot"} missile-struck ${b.name}`);
+              }
             }
           }
         }
-        for (const ally of runtime.allies) {
-          if (!ally.alive) continue;
-          if (Math.hypot(ally.pos.x - m.x, ally.pos.y + 1 - m.y, ally.pos.z - m.z) < 14) {
-            boom = true;
-            hurtAlly(ally, isBotMissile ? 140 : 180, isBotMissile ? runtime.bots[m.shooterBotId!]?.name : "you");
+        if (!isAllyMissile) {
+          for (const ally of runtime.allies) {
+            if (!ally.alive) continue;
+            if (Math.hypot(ally.pos.x - m.x, ally.pos.y + 1 - m.y, ally.pos.z - m.z) < 14) {
+              boom = true;
+              hurtAlly(ally, isBotMissile ? 140 : 180, isBotMissile ? runtime.bots[m.shooterBotId!]?.name : "you");
+            }
           }
         }
         if (isBotMissile && phase === "playing") {
@@ -350,16 +360,22 @@ export function Player() {
             break;
           }
         }
+        const shooterAllyId = allyIdFromTag(s.shooterBotId);
+        const isAllyShell = shooterAllyId !== null;
         const isPlayerShell = s.shooterBotId === null;
         let hitEnemy = false;
         for (const b of runtime.bots) {
           if (!b.alive || b.id === s.shooterBotId) continue;
           if (Math.hypot(b.pos.x - s.x, b.pos.y + 1 - s.y, b.pos.z - s.z) < 7) {
             hitEnemy = true;
-            if (isPlayerShell) store.recordDamageDealt(160);
+            if (isPlayerShell || isAllyShell) store.recordDamageDealt(160);
             if (hurtBot(b, 160)) {
               if (isPlayerShell) store.addKill(b.name, { isBoss: b.isBoss });
-              else {
+              else if (isAllyShell) {
+                const ally = runtime.allies[shooterAllyId!];
+                store.pushFeed(`✚ ${ally?.name ?? "Ally"} blasted ${b.name}`);
+                useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+              } else {
                 const shooter = runtime.bots[s.shooterBotId!];
                 store.pushFeed(`${shooter?.name ?? "Tank"} blasted ${b.name}`);
               }
@@ -368,30 +384,32 @@ export function Player() {
         }
         for (const c of runtime.vehicles) {
           if (!c.destroyed && Math.hypot(c.x - s.x, c.y + 1 - s.y, c.z - s.z) < 7.5) {
-            damageVehicle("car", c.id, 240, isPlayerShell);
+            damageVehicle("car", c.id, 240, isPlayerShell || isAllyShell);
           }
         }
         for (const tk of runtime.tanks) {
           if (!tk.destroyed && !(isPlayerShell && runtime.tank === tk.id) && Math.hypot(tk.x - s.x, tk.y + 1.5 - s.y, tk.z - s.z) < 8) {
-            if (tk.driverBotId !== s.shooterBotId) damageVehicle("tank", tk.id, 260, isPlayerShell);
+            if (tk.driverBotId !== s.shooterBotId) damageVehicle("tank", tk.id, 260, isPlayerShell || isAllyShell);
           }
         }
         for (const hf of navalFleet.hydrofoils) {
           if (!hf.destroyed && Math.hypot(hf.x - s.x, hf.y + 1 - s.y, hf.z - s.z) < 8) {
-            damageVehicle("hydrofoil", hf.id, 260, isPlayerShell);
+            damageVehicle("hydrofoil", hf.id, 260, isPlayerShell || isAllyShell);
           }
         }
         for (const ac of runtime.aircraft) {
           if (!ac.destroyed && Math.hypot(ac.x - s.x, ac.y + 1 - s.y, ac.z - s.z) < 8) {
-            damageVehicle("aircraft", ac.id, 260, isPlayerShell);
+            damageVehicle("aircraft", ac.id, 260, isPlayerShell || isAllyShell);
           }
         }
-        damageAlliesInRadius(s.x, s.y, s.z, 7, 135, isPlayerShell ? "you" : runtime.bots[s.shooterBotId!]?.name);
+        if (!isAllyShell) {
+          damageAlliesInRadius(s.x, s.y, s.z, 7, 135, isPlayerShell ? "you" : runtime.bots[s.shooterBotId!]?.name);
+        }
         if (isPlayerShell && hitEnemy) {
           sound.hitmarker(false);
           store.markHit();
         }
-        if (!isPlayerShell && phase === "playing") {
+        if (!isPlayerShell && !isAllyShell && phase === "playing") {
           const dp = Math.hypot(pos.x - s.x, height.current + 1 - s.y, pos.z - s.z);
           if (dp < 6.5 && runtime.tank < 0) store.damage(Math.round(45 * (1 - dp / 7)));
         }
@@ -472,14 +490,8 @@ export function Player() {
         }
       } else if (t.sub !== undefined && navalFleet.submarines[t.sub]) {
         const sb = navalFleet.submarines[t.sub]!;
-        if (sb.pilotBotId !== null) {
-          const prevBot = runtime.bots[sb.pilotBotId];
-          if (prevBot && prevBot.vehicle?.kind === "submarine" && prevBot.vehicle.id === sb.id) {
-            prevBot.vehicle = null;
-            prevBot.vehicleTime = 0;
-          }
-          sb.pilotBotId = null;
-        }
+        clearDriverOccupant(sb.pilotBotId);
+        sb.pilotBotId = null;
         runtime.ridingTrain = -1;
         runtime.sub = t.sub;
         look.yaw = sb.yaw;
@@ -490,14 +502,8 @@ export function Player() {
         if (im.locked) {
           store.pushFeed(`${im.name} is permanently locked to its bot pilot!`);
         } else {
-          if (im.pilotBotId !== null) {
-            const prevBot = runtime.bots[im.pilotBotId];
-            if (prevBot && prevBot.vehicle?.kind === "ironman" && prevBot.vehicle.id === im.id) {
-              prevBot.vehicle = null;
-              prevBot.vehicleTime = 0;
-            }
-            im.pilotBotId = null;
-          }
+          clearDriverOccupant(im.pilotBotId);
+          im.pilotBotId = null;
           sound.vehicleMount("ironman");
           runtime.ridingTrain = -1;
           im.mounted = true;
@@ -518,14 +524,8 @@ export function Player() {
         }
       } else if (t.tank !== undefined && runtime.tanks[t.tank]) {
         const tk = runtime.tanks[t.tank]!;
-        if (tk.driverBotId !== null) {
-          const prevBot = runtime.bots[tk.driverBotId];
-          if (prevBot && prevBot.vehicle?.kind === "tank" && prevBot.vehicle.id === tk.id) {
-            prevBot.vehicle = null;
-            prevBot.vehicleTime = 0;
-          }
-          tk.driverBotId = null;
-        }
+        clearDriverOccupant(tk.driverBotId);
+        tk.driverBotId = null;
         runtime.ridingTrain = -1;
         sound.vehicleMount("tank");
         runtime.tank = t.tank;
@@ -534,14 +534,7 @@ export function Player() {
         height.current = tk.y;
       } else if (t.hydrofoil !== undefined && navalFleet.hydrofoils[t.hydrofoil]) {
         const hf = navalFleet.hydrofoils[t.hydrofoil]!;
-        if (hf.pilotBotId !== null) {
-          const prevBot = runtime.bots[hf.pilotBotId];
-          if (prevBot && prevBot.vehicle?.kind === "hydrofoil" && prevBot.vehicle.id === hf.id) {
-            prevBot.vehicle = null;
-            prevBot.vehicleTime = 0;
-          }
-          hf.pilotBotId = null;
-        }
+        clearDriverOccupant(hf.pilotBotId);
         hf.pilotBotId = null;
         runtime.ridingTrain = -1;
         runtime.hydrofoil = t.hydrofoil;
@@ -550,14 +543,8 @@ export function Player() {
         height.current = hf.y;
       } else if (t.vessel !== undefined && navalFleet.vessels[t.vessel]) {
         const v = navalFleet.vessels[t.vessel]!;
-        if (v.pilotBotId !== null) {
-          const prevBot = runtime.bots[v.pilotBotId];
-          if (prevBot && prevBot.vehicle?.kind === "ship" && prevBot.vehicle.id === v.id) {
-            prevBot.vehicle = null;
-            prevBot.vehicleTime = 0;
-          }
-          v.pilotBotId = null;
-        }
+        clearDriverOccupant(v.pilotBotId);
+        v.pilotBotId = null;
         runtime.ridingTrain = -1;
         runtime.sub = -1;
         runtime.vessel = -1;
@@ -746,10 +733,7 @@ export function Player() {
         runtime.grace = 4;
         runtime.gliding = false;
         look.pitch = -0.05;
-        if (!runtime.alliesDropped) {
-          runtime.alliesDropped = true;
-          syncAlliesToPlayer(pos.x, height.current, pos.z);
-        }
+        runtime.alliesDropped = true;
         set({ phase: "playing" });
       }
       EYE.set(pos.x, height.current + 1.6, pos.z);
@@ -2163,28 +2147,16 @@ export function Player() {
     } else if (nearSub >= 0 && pressed.has("KeyE")) {
       cancelActions();
       const sb = navalFleet.submarines[nearSub]!;
-      if (sb.pilotBotId !== null) {
-        const prevBot = runtime.bots[sb.pilotBotId];
-        if (prevBot && prevBot.vehicle?.kind === "submarine" && prevBot.vehicle.id === sb.id) {
-          prevBot.vehicle = null;
-          prevBot.vehicleTime = 0;
-        }
-        sb.pilotBotId = null;
-      }
+      clearDriverOccupant(sb.pilotBotId);
+      sb.pilotBotId = null;
       sound.vehicleMount("sub");
       runtime.sub = nearSub;
       set({ prompt: null });
     } else if (nearVessel >= 0 && pressed.has("KeyE")) {
       cancelActions();
       const vs = navalFleet.vessels[nearVessel]!;
-      if (vs.pilotBotId !== null) {
-        const prevBot = runtime.bots[vs.pilotBotId];
-        if (prevBot && prevBot.vehicle?.kind === "ship" && prevBot.vehicle.id === vs.id) {
-          prevBot.vehicle = null;
-          prevBot.vehicleTime = 0;
-        }
-        vs.pilotBotId = null;
-      }
+      clearDriverOccupant(vs.pilotBotId);
+      vs.pilotBotId = null;
       sound.vehicleMount("ship");
       runtime.vessel = nearVessel;
       set({ prompt: null });

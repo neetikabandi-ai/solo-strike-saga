@@ -5,7 +5,7 @@ import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { runtime, initRun } from "../lib/runtime";
+import { allyIdFromTag, initRun, runtime } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
@@ -506,6 +506,8 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                     <span>{im.name}</span>
                     {im.locked ? (
                       <span className="text-[10px] bg-rose-700 text-white px-1.5 py-0.5 rounded font-black">LOCKED BOT</span>
+                    ) : allyIdFromTag(im.pilotBotId) !== null ? (
+                      <span className="text-[10px] bg-sky-500 text-black px-1.5 py-0.5 rounded font-black">ALLY PILOTING</span>
                     ) : im.pilotBotId !== null ? (
                       <span className="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black">BOT PILOTING</span>
                     ) : (
@@ -535,6 +537,8 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                     <span>{tk.name}</span>
                     {tk.destroyed ? (
                       <span className="text-[10px] bg-destructive text-destructive-foreground px-1.5 py-0.5 rounded">WRECKED</span>
+                    ) : allyIdFromTag(tk.driverBotId) !== null ? (
+                      <span className="text-[10px] bg-sky-500 text-black px-1.5 py-0.5 rounded font-black">ALLY</span>
                     ) : tk.driverBotId !== null ? (
                       <span className="text-[10px] bg-lime-600 text-white px-1.5 py-0.5 rounded">BOT</span>
                     ) : null}
@@ -560,6 +564,8 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                     <span>{hf.name}</span>
                     {hf.destroyed ? (
                       <span className="text-[10px] bg-destructive text-destructive-foreground px-1.5 py-0.5 rounded">WRECKED</span>
+                    ) : allyIdFromTag(hf.pilotBotId) !== null ? (
+                      <span className="text-[10px] bg-sky-500 text-black px-1.5 py-0.5 rounded font-black">ALLY</span>
                     ) : hf.pilotBotId !== null ? (
                       <span className="text-[10px] bg-pink-500/80 text-white px-1.5 py-0.5 rounded">BOT</span>
                     ) : null}
@@ -1193,6 +1199,16 @@ export function HUD() {
       {streakVisible && s.streakText && (
         <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 animate-pulse rounded border-2 border-amber-400 bg-red-950/90 px-5 py-1.5 text-lg font-black tracking-widest text-amber-300 shadow-lg">
           ⚡ {s.streakText}
+        </div>
+      )}
+      {s.squadJumpFlash && Date.now() - s.squadJumpFlash.at < 3800 && (
+        <div
+          key={s.squadJumpFlash.at}
+          className="pointer-events-none fixed left-1/2 top-14 z-30 -translate-x-1/2 animate-pulse rounded-lg border-2 border-sky-400 bg-sky-950/95 px-5 py-2 text-center shadow-2xl"
+        >
+          <div className="text-sm font-black tracking-wider text-sky-200">
+            🚌 {s.squadJumpFlash.name.toUpperCase()} DEBOARDED THE BATTLE BUS!
+          </div>
         </div>
       )}
       {s.tpRequest && (

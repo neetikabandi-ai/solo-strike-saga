@@ -82,6 +82,7 @@ type Data = {
   prompt: string | null;
   allyStatus: AllyHudStatus[];
   tpRequest: AllyTpRequest | null;
+  squadJumpFlash: { name: string; at: number } | null;
   supplyDropsActive: number;
   biomeLabel: string;
   inLava: boolean;
@@ -188,6 +189,7 @@ function initial(mapId: MapId = "city"): Data {
     prompt: null,
     allyStatus: [],
     tpRequest: null,
+    squadJumpFlash: null,
     supplyDropsActive: 0,
     biomeLabel: "",
     inLava: false,

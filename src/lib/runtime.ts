@@ -2,13 +2,32 @@ import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
 import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, mapHalf, POIS, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
-import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
-import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
+import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
+import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
 export { JETPACK_MAX_FUEL, TRAIN_Y };
+
+export const ALLY_DRIVER_BASE = -100;
+export function allyDriverTag(allyId: number): number {
+  return ALLY_DRIVER_BASE - allyId;
+}
+export function allyIdFromTag(tag: number | null | undefined): number | null {
+  return tag !== undefined && tag !== null && tag <= ALLY_DRIVER_BASE ? ALLY_DRIVER_BASE - tag : null;
+}
+export function clearDriverOccupant(tag: number | null) {
+  if (tag === null) return;
+  const allyId = allyIdFromTag(tag);
+  if (allyId !== null) {
+    const ally = runtime.allies[allyId];
+    if (ally) { ally.vehicle = null; ally.vehicleTime = 0; }
+  } else if (tag >= 0) {
+    const bot = runtime.bots[tag];
+    if (bot) { bot.vehicle = null; bot.vehicleTime = 0; }
+  }
+}
 
 export type Bot = {
   id: number;
@@ -30,6 +49,11 @@ export type Bot = {
   moving: boolean;
   aware: boolean;
   target: number;
+  inBus: boolean;
+  jumpAt: number;
+  dropX: number;
+  dropY: number;
+  dropZ: number;
   landed: boolean;
   landAt: number;
   vehicle: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "ironman" | "submarine" | "ship"; id: number };
@@ -92,6 +116,13 @@ export type AllyBot = {
   healCooldown: number;
   lastHurtAt?: number;
   tpRequestCd?: number;
+  inBus: boolean;
+  landed: boolean;
+  jumpAt: number;
+  dropX: number;
+  dropZ: number;
+  vehicle: null | { kind: "car" | "tank" | "hydrofoil" | "aircraft" | "ironman"; id: number };
+  vehicleTime: number;
 };
 export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; hp: number; maxHp: number; destroyed: boolean; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
@@ -417,104 +448,64 @@ export function initRun() {
 
   if (currentMap === "backrooms") updateBackroomsFlow(0, 0);
 
-  const startingHelicopters = opVehiclesEnabled ? assignStartingHelicopters(runtime.aircraft) : [];
-  const jetStartBot = startingHelicopters.length;
-  const startingJets = opVehiclesEnabled ? assignStartingJets(runtime.aircraft, jetStartBot) : [];
-  const foilStartBot = jetStartBot + startingJets.length;
-  const startingHydrofoils = opVehiclesEnabled
-    ? assignStartingHydrofoilPilots(navalFleet.hydrofoils, foilStartBot, currentMap === "city" ? 1 : 4)
-    : [];
-  const carStartBot = foilStartBot + startingHydrofoils.length;
-  const startingCarDrivers = vehiclesEnabled ? assignStartingCarDrivers(runtime.vehicles, carStartBot) : [];
-  const tankStartBot = carStartBot + startingCarDrivers.length;
-  const startingTanks = opVehiclesEnabled ? assignStartingTanks(runtime.tanks, tankStartBot) : [];
-  const ironStartBot = tankStartBot + startingTanks.length;
-  const startingIronMen = opVehiclesEnabled
-    ? assignStartingIronManBots(runtime.ironMen, ironStartBot, currentMap === "backrooms" ? 3 : 2)
-    : [];
-  const subStartBot = ironStartBot + startingIronMen.length;
-  const startingSubmarines =
-    opVehiclesEnabled && currentMap === "naval" ? assignStartingSubmarines(navalFleet.submarines, subStartBot, 2) : [];
-  const shipStartBot = subStartBot + startingSubmarines.length;
-  const startingShips =
-    vehiclesEnabled && currentMap === "naval" ? assignStartingShips(navalFleet.vessels, shipStartBot, 3) : [];
   const diff = useGameStore.getState().difficulty;
   const tune = DIFFICULTY_TUNING[diff];
   const totalBots = getTotalBots(currentMap);
   const bossCount = getBossCount(currentMap);
+  const halfSpread = mapHalf() * 0.88;
+  const busDx = b.ex - b.sx;
+  const busDz = b.ez - b.sz;
+  const busLen2 = Math.max(1, busDx * busDx + busDz * busDz);
+
   runtime.bots = Array.from({ length: totalBots }, (_, i) => {
-    const jump = b.dur * (0.08 + Math.random() * 0.85);
-    busPos(jump / b.dur, TMP);
-    let tx = TMP.x + (Math.random() - 0.5) * 240;
-    let tz = TMP.z + (Math.random() - 0.5) * 240;
-    let best = POIS[0]!;
-    let bd = Infinity;
-    for (const p of POIS) {
-      const d = Math.hypot(p.x - TMP.x, p.z - TMP.z);
-      if (d < bd) {
-        bd = d;
-        best = p;
-      }
+    const isBoss = i >= totalBots - bossCount;
+    let tx: number;
+    let tz: number;
+    if (isBoss) {
+      const poiIdx = currentMap === "mega" ? ([0, 3, 6, 9, 12][i - (totalBots - bossCount)] ?? 0) : ((i - (totalBots - bossCount)) * 3) % POIS.length;
+      const hub = POIS[poiIdx] ?? POIS[0]!;
+      tx = hub.x + (Math.random() - 0.5) * 90;
+      tz = hub.z + (Math.random() - 0.5) * 90;
+    } else if (i % 3 === 0 && POIS.length > 0) {
+      const hub = POIS[i % POIS.length]!;
+      tx = hub.x + (Math.random() - 0.5) * (currentMap === "mega" ? 180 : 120);
+      tz = hub.z + (Math.random() - 0.5) * (currentMap === "mega" ? 180 : 120);
+    } else {
+      // Golden-angle sunflower distribution spreads all bots evenly across the whole arena
+      const frac = (i + 0.5) / Math.max(1, totalBots);
+      const rad = Math.sqrt(frac) * halfSpread;
+      const ang = i * 2.3999632 + Math.random() * 0.35;
+      tx = Math.cos(ang) * rad;
+      tz = Math.sin(ang) * rad;
     }
-    if (currentMap === "mega") {
-      // Spread bots evenly across all 5 biome POIs (and put 1 Boss inside each biome hub!)
-      const hub = i >= totalBots - bossCount
-        ? (POIS[[0, 3, 6, 9, 12][i - (totalBots - bossCount)] ?? 0] ?? POIS[0]!)
-        : (POIS[i % POIS.length] ?? best);
-      tx = hub.x + (Math.random() - 0.5) * 140;
-      tz = hub.z + (Math.random() - 0.5) * 140;
-    } else if (bd < 320 && Math.random() < 0.7) {
-      tx = best.x + (Math.random() - 0.5) * 90;
-      tz = best.z + (Math.random() - 0.5) * 90;
+    if (currentMap === "mega" && Math.hypot(tx, tz) < 385) {
+      const outAng = i * 2.3999632;
+      tx = Math.cos(outAng) * 430;
+      tz = Math.sin(outAng) * 430;
     }
     const cx = clampMap(tx);
     const cz = clampMap(tz);
     const brLayer = i % 3 === 0 ? BACKROOMS_TOP_Y : (i % 6) * BACKROOMS_LAYER_H;
-    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : currentMap === "mega" ? 12 : 0;
+    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : currentMap === "mega" ? 18 : 0;
     const spot = findFree(cx, cz, 0.8, floorHint);
-    const startingAircraftId =
-      startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId ??
-      startingJets.find((assignment) => assignment.botId === i)?.aircraftId;
-    const startingAircraft = startingAircraftId === undefined
-      ? undefined
-      : runtime.aircraft.find((aircraft) => aircraft.id === startingAircraftId);
-    const startingCarId = startingCarDrivers.find((assignment) => assignment.botId === i)?.vehicleId;
-    const startingCar = startingCarId === undefined
-      ? undefined
-      : runtime.vehicles.find((vehicle) => vehicle.id === startingCarId);
-    const startingHydrofoilId = startingHydrofoils.find((assignment) => assignment.botId === i)?.hydrofoilId;
-    const startingHydrofoil = startingHydrofoilId === undefined
-      ? undefined
-      : navalFleet.hydrofoils.find((hydrofoil) => hydrofoil.id === startingHydrofoilId);
-    const startingTankId = startingTanks.find((assignment) => assignment.botId === i)?.tankId;
-    const startingTank = startingTankId === undefined
-      ? undefined
-      : runtime.tanks.find((tank) => tank.id === startingTankId);
-    const startingIronManId = startingIronMen.find((assignment) => assignment.botId === i)?.suitId;
-    const startingIronMan = startingIronManId === undefined
-      ? undefined
-      : runtime.ironMen.find((suit) => suit.id === startingIronManId);
-    const startingSubId = startingSubmarines.find((assignment) => assignment.botId === i)?.subId;
-    const startingSub = startingSubId === undefined
-      ? undefined
-      : navalFleet.submarines.find((sb) => sb.id === startingSubId);
-    const startingShipId = startingShips.find((assignment) => assignment.botId === i)?.vesselId;
-    const startingShip = startingShipId === undefined
-      ? undefined
-      : navalFleet.vessels.find((vs) => vs.id === startingShipId);
-    const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? startingTank?.x ?? startingIronMan?.x ?? startingSub?.x ?? startingShip?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, floorHint + 1.5) : currentMap === "mega" ? groundAt(spot.x, spot.z, 25) : 0);
-    const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? startingTank?.z ?? startingIronMan?.z ?? startingSub?.z ?? startingShip?.z ?? spot.z;
-    const isBoss = i >= totalBots - bossCount;
-    const isLockedIronMan = !!startingIronMan?.locked;
+    const dropY = currentMap === "naval"
+      ? groundAt(spot.x, spot.z, 40)
+      : currentMap === "backrooms"
+        ? groundAt(spot.x, spot.z, floorHint + 1.5)
+        : currentMap === "mega"
+          ? groundAt(spot.x, spot.z, 45)
+          : 0;
+    const projT = THREE.MathUtils.clamp(((spot.x - b.sx) * busDx + (spot.z - b.sz) * busDz) / busLen2, 0.04, 0.9);
+    const jumpT = THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
+    const jumpAt = jumpT * b.dur;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
-    const maxHealth = Math.round((isBoss || isLockedIronMan ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);
-    const maxShield = Math.round((isBoss || isLockedIronMan ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
+    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);
+    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
     return {
       id: i,
       name: isBoss ? `[BOSS] ${rawName}` : rawName,
       isBoss,
-      pos: new THREE.Vector3(spawnX, spawnY, spawnZ),
+      pos: new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
       yaw: Math.random() * Math.PI * 2,
       health: maxHealth,
       maxHealth,
@@ -526,28 +517,19 @@ export function initRun() {
       burst: 0,
       repath: 0,
       scan: Math.random(),
-      dest: new THREE.Vector3(spawnX, spawnY, spawnZ),
+      dest: new THREE.Vector3(spot.x, dropY, spot.z),
       moving: false,
       aware: false,
       target: -1,
-      landed: !!startingAircraft || !!startingCar || !!startingHydrofoil || !!startingTank || !!startingIronMan || !!startingSub || !!startingShip,
-      landAt: startingAircraft || startingCar || startingHydrofoil || startingTank || startingIronMan || startingSub || startingShip ? 0 : jump + 14 + Math.random() * 6,
-      vehicle: startingAircraft
-        ? { kind: "aircraft", id: startingAircraft.id }
-        : startingCar
-          ? { kind: "car", id: startingCar.id }
-          : startingHydrofoil
-            ? { kind: "hydrofoil", id: startingHydrofoil.id }
-            : startingTank
-              ? { kind: "tank", id: startingTank.id }
-              : startingIronMan
-                ? { kind: "ironman", id: startingIronMan.id }
-                : startingSub
-                  ? { kind: "submarine", id: startingSub.id }
-                  : startingShip
-                    ? { kind: "ship", id: startingShip.id }
-                    : null,
-      vehicleTime: startingIronMan ? 45 + Math.random() * 25 : startingAircraft || startingCar || startingHydrofoil || startingTank || startingSub || startingShip ? 22 + Math.random() * 22 : 0,
+      inBus: true,
+      jumpAt,
+      dropX: spot.x,
+      dropY,
+      dropZ: spot.z,
+      landed: false,
+      landAt: jumpAt + 6,
+      vehicle: null,
+      vehicleTime: 0,
       healCooldown: Math.random() * 3,
       medkits: isBoss ? 3 : 1,
       shieldPotions: isBoss ? 3 : 2,
@@ -556,30 +538,53 @@ export function initRun() {
 
   const ALLY_NAMES = ["Valkyrie", "Nomad", "Echo"];
   const allyCount = Math.max(0, state.squadSize - 1);
-  runtime.allies = Array.from({ length: allyCount }, (_, i) => ({
-    id: i,
-    name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
-    pos: new THREE.Vector3((i - 1) * 4, 0, 4),
-    yaw: 0,
-    health: 220,
-    maxHealth: 220,
-    shield: 100,
-    maxShield: 100,
-    alive: true,
-    dying: 0,
-    fireCd: 0.5,
-    burst: 0,
-    repath: 0,
-    scan: 0,
-    dest: new THREE.Vector3((i - 1) * 4, 0, 4),
-    moving: false,
-    targetBotId: -1,
-    revivesLeft: 1,
-    medkits: 2,
-    healCooldown: 0,
-    lastHurtAt: -99,
-    tpRequestCd: 0,
-  }));
+  runtime.allies = Array.from({ length: allyCount }, (_, i) => {
+    // Stagger random Battle Bus deboard times so each squadmate jumps visibly at different times
+    const slotFrac = (i + 0.25 + Math.random() * 0.5) / Math.max(1, allyCount);
+    const jumpT = THREE.MathUtils.clamp(0.08 + slotFrac * 0.68, 0.06, 0.85);
+    const jumpAt = jumpT * b.dur;
+    busPos(jumpT, TMP);
+    const spreadAng = (i / Math.max(1, allyCount)) * Math.PI * 2 + 0.4 + Math.random() * 0.5;
+    const spreadDist = (currentMap === "mega" ? 280 : 150) + Math.random() * (currentMap === "mega" ? 240 : 140);
+    let ax = clampMap(TMP.x + Math.cos(spreadAng) * spreadDist);
+    let az = clampMap(TMP.z + Math.sin(spreadAng) * spreadDist);
+    if (currentMap === "mega" && Math.hypot(ax, az) < 385) {
+      ax = clampMap(Math.cos(spreadAng) * 430);
+      az = clampMap(Math.sin(spreadAng) * 430);
+    }
+    const freeDrop = findFree(ax, az, 0.8, 35);
+    return {
+      id: i,
+      name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
+      pos: new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
+      yaw: Math.random() * Math.PI * 2,
+      health: 220,
+      maxHealth: 220,
+      shield: 100,
+      maxShield: 100,
+      alive: true,
+      dying: 0,
+      fireCd: 0.5,
+      burst: 0,
+      repath: 0,
+      scan: 0,
+      dest: new THREE.Vector3(freeDrop.x, 0, freeDrop.z),
+      moving: false,
+      targetBotId: -1,
+      revivesLeft: 1,
+      medkits: 2,
+      healCooldown: 0,
+      lastHurtAt: -99,
+      tpRequestCd: 0,
+      inBus: true,
+      landed: false,
+      jumpAt,
+      dropX: freeDrop.x,
+      dropZ: freeDrop.z,
+      vehicle: null,
+      vehicleTime: 0,
+    };
+  });
 
   registerSquadReviveHook(() => {
     for (const ally of runtime.allies) {
@@ -865,13 +870,23 @@ export function damageVehicle(
     store.damage(65);
   }
   if (pilotBotId !== null) {
-    const bot = runtime.bots[pilotBotId];
-    if (bot && bot.alive) {
-      bot.vehicle = null;
-      bot.vehicleTime = 0;
-      if (hurtBot(bot, 320)) {
-        if (byPlayer) store.addKill(bot.name, { isBoss: bot.isBoss });
-        else store.pushFeed(`${bot.name} blew up in ${label}`);
+    const allyId = allyIdFromTag(pilotBotId);
+    if (allyId !== null) {
+      const ally = runtime.allies[allyId];
+      if (ally && ally.alive) {
+        ally.vehicle = null;
+        ally.vehicleTime = 0;
+        hurtAlly(ally, 160, `${label} explosion`);
+      }
+    } else if (pilotBotId >= 0) {
+      const bot = runtime.bots[pilotBotId];
+      if (bot && bot.alive) {
+        bot.vehicle = null;
+        bot.vehicleTime = 0;
+        if (hurtBot(bot, 320)) {
+          if (byPlayer) store.addKill(bot.name, { isBoss: bot.isBoss });
+          else store.pushFeed(`${bot.name} blew up in ${label}`);
+        }
       }
     }
   }
