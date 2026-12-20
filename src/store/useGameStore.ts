@@ -9,6 +9,7 @@ export type VehicleMode = "all" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
 export type FeedEntry = { id: number; text: string };
 export type AllyHudStatus = { id: number; name: string; health: number; maxHealth: number; alive: boolean; revivesLeft: number };
+export type AllyTpRequest = { allyId: number; allyName: string; health: number; maxHealth: number; expiresAt: number };
 
 export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
@@ -80,6 +81,7 @@ type Data = {
   hitMarker: number;
   prompt: string | null;
   allyStatus: AllyHudStatus[];
+  tpRequest: AllyTpRequest | null;
   supplyDropsActive: number;
   biomeLabel: string;
   inLava: boolean;
@@ -185,6 +187,7 @@ function initial(mapId: MapId = "city"): Data {
     hitMarker: 0,
     prompt: null,
     allyStatus: [],
+    tpRequest: null,
     supplyDropsActive: 0,
     biomeLabel: "",
     inLava: false,

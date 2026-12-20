@@ -1166,6 +1166,17 @@ export function HUD() {
           ⚡ {s.streakText}
         </div>
       )}
+      {s.tpRequest && (
+        <div className="pointer-events-none fixed left-1/2 top-28 z-30 -translate-x-1/2 animate-pulse rounded-lg border-2 border-amber-400 bg-red-950/95 px-5 py-2.5 text-center shadow-2xl">
+          <div className="text-xs font-black uppercase tracking-widest text-amber-300">
+            🆘 LOW HEALTH TP REQUEST · {s.tpRequest.allyName} ({s.tpRequest.health}/{s.tpRequest.maxHealth} HP)
+          </div>
+          <div className="mt-1 flex items-center justify-center gap-3 text-xs font-bold">
+            <span className="rounded bg-emerald-600/90 px-2 py-0.5 text-white">[Y] Accept TP</span>
+            <span className="rounded bg-rose-700/90 px-2 py-0.5 text-white">[X] Decline</span>
+          </div>
+        </div>
+      )}
       {s.inLava && (
         <div className="absolute left-1/2 top-28 -translate-x-1/2 animate-pulse rounded border-2 border-orange-400 bg-red-950/90 px-4 py-1 text-sm font-black text-orange-200">
           🔥 MOLTEN LAVA — BRIDGE, CLIMB OR JETPACK UP!

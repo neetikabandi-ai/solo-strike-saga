@@ -90,6 +90,8 @@ export type AllyBot = {
   revivesLeft: number;
   medkits: number;
   healCooldown: number;
+  lastHurtAt?: number;
+  tpRequestCd?: number;
 };
 export type Vehicle = { id: number; x: number; y: number; z: number; yaw: number; speed: number; hp: number; maxHp: number; destroyed: boolean; botDriver: number | null };
 export type Chest = { id: number; x: number; z: number; y: number; rot: number; opened: boolean };
@@ -559,10 +561,10 @@ export function initRun() {
     name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
     pos: new THREE.Vector3((i - 1) * 4, 0, 4),
     yaw: 0,
-    health: 150,
-    maxHealth: 150,
-    shield: 50,
-    maxShield: 50,
+    health: 220,
+    maxHealth: 220,
+    shield: 100,
+    maxShield: 100,
     alive: true,
     dying: 0,
     fireCd: 0.5,
@@ -573,8 +575,10 @@ export function initRun() {
     moving: false,
     targetBotId: -1,
     revivesLeft: 1,
-    medkits: 1,
+    medkits: 2,
     healCooldown: 0,
+    lastHurtAt: -99,
+    tpRequestCd: 0,
   }));
 
   registerSquadReviveHook(() => {
@@ -729,6 +733,7 @@ export function hurtBot(bot: Bot, n: number): boolean {
 
 export function hurtAlly(ally: AllyBot, n: number, killerLabel?: string): boolean {
   if (!ally.alive || n <= 0) return false;
+  ally.lastHurtAt = runtime.clock;
   const abs = Math.min(ally.shield, n);
   ally.shield -= abs;
   ally.health -= n - abs;
@@ -739,6 +744,7 @@ export function hurtAlly(ally: AllyBot, n: number, killerLabel?: string): boolea
     const store = useGameStore.getState();
     store.pushFeed(`✖ Squadmate ${ally.name} was eliminated${killerLabel ? ` by ${killerLabel}` : ""}`);
     useGameStore.setState({
+      tpRequest: store.tpRequest?.allyId === ally.id ? null : store.tpRequest,
       allyStatus: runtime.allies.map((a) => ({
         id: a.id,
         name: a.name,

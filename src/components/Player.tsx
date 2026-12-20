@@ -764,6 +764,29 @@ export function Player() {
       return;
     }
 
+    // ---- accept [Y] / decline [X] low-health ally TP requests ----
+    const tpReq = store.tpRequest;
+    if (tpReq) {
+      if (pressed.has("KeyY")) {
+        const ally = runtime.allies[tpReq.allyId];
+        if (ally && ally.alive) {
+          const ang = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.8;
+          const free = findFree(clampMap(pos.x + Math.cos(ang) * 4), clampMap(pos.z + Math.sin(ang) * 4), 0.7, height.current);
+          const gy = groundAt(free.x, free.z, height.current + 4);
+          ally.pos.set(free.x, gy, free.z);
+          ally.dest.set(free.x, gy, free.z);
+          ally.targetBotId = -1;
+          ally.health = Math.min(ally.maxHealth, ally.health + 20);
+          sound.consumableDone("med");
+          store.pushFeed(`✚ Teleported ${ally.name} to safety (+20 HP)!`);
+        }
+        set({ tpRequest: null });
+      } else if (pressed.has("KeyX")) {
+        store.pushFeed(`✖ Declined TP request from ${tpReq.allyName}.`);
+        set({ tpRequest: null });
+      }
+    }
+
     // ---- nukes in flight -----------------------------------------
     runtime.nukeCd -= dt;
     for (let i = runtime.bombs.length - 1; i >= 0; i--) {

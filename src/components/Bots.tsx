@@ -1132,7 +1132,7 @@ export function Bots() {
               if (fightPlayer) {
                 store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * (bot.isBoss ? 1.35 : 1));
               } else if (targetingAlly && fightAlly) {
-                hurtAlly(fightAlly, (12 + Math.random() * 9) * (bot.isBoss ? 1.4 : 1), bot.name);
+                hurtAlly(fightAlly, (7 + Math.random() * 5) * (bot.isBoss ? 1.3 : 1), bot.name);
               } else if (foe) {
                 foe.aware = true;
                 if (foe.target < 0) foe.target = bot.id;
@@ -1160,15 +1160,31 @@ export function Bots() {
     // ---- AI Squadmates update ------------------------------------
     if (runtime.allies.length > 0) {
       let statusChanged = store.allyStatus.length !== runtime.allies.length;
+      const activeReq = useGameStore.getState().tpRequest;
+      if (activeReq) {
+        const reqAlly = runtime.allies[activeReq.allyId];
+        if (!reqAlly || !reqAlly.alive || reqAlly.health > 180 || Date.now() >= activeReq.expiresAt) {
+          useGameStore.setState({ tpRequest: null });
+        } else if (Math.abs(Math.round(reqAlly.health) - activeReq.health) >= 5) {
+          useGameStore.setState({ tpRequest: { ...activeReq, health: Math.round(reqAlly.health) } });
+        }
+      }
+
       for (const ally of runtime.allies) {
         if (!ally.alive) {
           ally.dying += dt;
           continue;
         }
         ally.healCooldown = Math.max(0, ally.healCooldown - dt);
+        ally.tpRequestCd = Math.max(0, (ally.tpRequestCd ?? 0) - dt);
         ally.fireCd -= dt;
         ally.scan -= dt;
         ally.repath -= dt;
+
+        // Passive out-of-combat shield regen so allies aren't overly fragile
+        if (runtime.clock - (ally.lastHurtAt ?? -99) > 5 && ally.shield < ally.maxShield) {
+          ally.shield = Math.min(ally.maxShield, ally.shield + 5 * dt);
+        }
 
         const distToPlayer = Math.hypot(player.x - ally.pos.x, player.z - ally.pos.z);
 
@@ -1179,6 +1195,21 @@ export function Bots() {
         }
         if (currentMap === "mega" && isInMegaLava(ally.pos.x, ally.pos.y, ally.pos.z)) {
           if (hurtAlly(ally, 22 * dt, "Molten Lava")) continue;
+        }
+
+        // Send low-health TP request alert ([Y] Accept / [X] Decline)
+        if (ally.health <= 105 && ally.shield <= 25 && (ally.tpRequestCd ?? 0) <= 0 && !useGameStore.getState().tpRequest) {
+          ally.tpRequestCd = 20;
+          sound.bossAlert();
+          useGameStore.setState({
+            tpRequest: {
+              allyId: ally.id,
+              allyName: ally.name,
+              health: Math.round(ally.health),
+              maxHealth: ally.maxHealth,
+              expiresAt: Date.now() + 12000,
+            },
+          });
         }
 
         EYE.set(ally.pos.x, ally.pos.y + 1.5, ally.pos.z);
@@ -1224,8 +1255,8 @@ export function Bots() {
           }
         }
 
-        if (!targetBot && ally.health < 90 && ally.medkits > 0 && ally.healCooldown <= 0) {
-          ally.health = Math.min(ally.maxHealth, ally.health + 75);
+        if ((ally.health < 70 || (!targetBot && ally.health < 110)) && ally.medkits > 0 && ally.healCooldown <= 0) {
+          ally.health = Math.min(ally.maxHealth, ally.health + 115);
           ally.medkits--;
           ally.healCooldown = 8;
         }
@@ -1235,7 +1266,10 @@ export function Bots() {
           const formAng = runtime.playerYaw + (ally.id - (runtime.allies.length - 1) * 0.5) * 1.15 + Math.PI * 0.72;
           const formX = clampMap(player.x + Math.cos(formAng) * 5.5);
           const formZ = clampMap(player.z + Math.sin(formAng) * 5.5);
-          if (targetBot && distToPlayer < 48) {
+          if (targetBot && ally.health < 85) {
+            const awayAng = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x);
+            ally.dest.set(clampMap(ally.pos.x + Math.cos(awayAng) * 18), 0, clampMap(ally.pos.z + Math.sin(awayAng) * 18));
+          } else if (targetBot && distToPlayer < 48) {
             const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + 0.35;
             ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * 13), 0, clampMap(targetBot.pos.z + Math.sin(ang) * 13));
           } else if (currentMap === "backrooms" && distToPlayer > 18) {
