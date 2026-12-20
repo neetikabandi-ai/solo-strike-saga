@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, teleportAllyNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -758,16 +758,24 @@ export function Player() {
       return;
     }
 
-    // ---- accept [Y] / decline [X] low-health ally TP requests ----
+    // ---- accept [Y] / decline [X] low-health tribe TP requests ---
     const tpReq = store.tpRequest;
     if (tpReq) {
-      if (pressed.has("KeyY")) {
-        const ally = runtime.allies[tpReq.allyId];
+      if (Date.now() > tpReq.expiresAt) {
+        set({ tpRequest: null });
+      } else if (pressed.has("KeyY")) {
+        const ally = tpReq.allyId !== undefined ? runtime.allies[tpReq.allyId] : undefined;
+        const tribeBot = tpReq.botId !== undefined ? runtime.bots[tpReq.botId] : undefined;
         if (ally && ally.alive) {
           teleportAllyNear(ally, pos.x, height.current, pos.z);
           ally.health = Math.min(ally.maxHealth, ally.health + 20);
           sound.consumableDone("med");
           store.pushFeed(`✚ Teleported ${ally.name} to safety (+20 HP)!`);
+        } else if (tribeBot && tribeBot.alive) {
+          teleportTeamBotNear(tribeBot, pos.x, height.current, pos.z, 0, 1);
+          tribeBot.health = Math.min(tribeBot.maxHealth, tribeBot.health + 25);
+          sound.consumableDone("med");
+          store.pushFeed(`✚ Teleported tribe member ${tribeBot.name} to safety (+25 HP)!`);
         }
         set({ tpRequest: null });
       } else if (pressed.has("KeyX")) {

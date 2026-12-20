@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -18,40 +18,7 @@ const FIRE_RANGE = 48;
 const TEAM_FIRE_RANGE = 64;
 const BOT_SPEED = 4.2;
 
-function releaseBotVehicle(bot: Bot) {
-  if (!bot.vehicle) return;
-  if (bot.vehicle.kind === "aircraft") {
-    const aircraft = runtime.aircraft[bot.vehicle.id];
-    if (aircraft?.pilotBotId === bot.id) aircraft.pilotBotId = null;
-  } else if (bot.vehicle.kind === "hydrofoil") {
-    const hydrofoil = navalFleet.hydrofoils[bot.vehicle.id];
-    if (hydrofoil?.pilotBotId === bot.id) hydrofoil.pilotBotId = null;
-  } else if (bot.vehicle.kind === "tank") {
-    const tank = runtime.tanks[bot.vehicle.id];
-    if (tank?.driverBotId === bot.id) tank.driverBotId = null;
-  } else if (bot.vehicle.kind === "ironman") {
-    const suit = runtime.ironMen[bot.vehicle.id];
-    if (suit?.pilotBotId === bot.id) {
-      suit.pilotBotId = null;
-      suit.speed = 0;
-      suit.invisible = false;
-      suit.poisonAura = false;
-      suit.unlimitedShield = false;
-      suit.mach40 = false;
-    }
-  } else if (bot.vehicle.kind === "submarine") {
-    const sub = navalFleet.submarines[bot.vehicle.id];
-    if (sub?.pilotBotId === bot.id) sub.pilotBotId = null;
-  } else if (bot.vehicle.kind === "ship") {
-    const ship = navalFleet.vessels[bot.vehicle.id];
-    if (ship?.pilotBotId === bot.id) ship.pilotBotId = null;
-  } else {
-    const vehicle = runtime.vehicles[bot.vehicle.id];
-    if (vehicle?.botDriver === bot.id) vehicle.botDriver = null;
-  }
-  bot.vehicle = null;
-  bot.vehicleTime = 0;
-}
+let lastTeamTpReqAt = -99;
 
 function turnToward(current: number, target: number, maxTurn: number, dt: number) {
   let diff = target - current;
@@ -132,13 +99,13 @@ export function Bots() {
         const dzDrop = bot.dropZ - bot.pos.z;
         const dDrop = Math.hypot(dxDrop, dzDrop);
         if (dDrop > 1.5) {
-          const glideSpd = currentMap === "mega" ? 42 : 24;
+          const glideSpd = currentMap === "mega" ? 48 : 28;
           const stepH = Math.min(dDrop, glideSpd * dt);
           bot.pos.x += (dxDrop / dDrop) * stepH;
           bot.pos.z += (dzDrop / dDrop) * stepH;
           bot.yaw = Math.atan2(dxDrop, dzDrop);
         }
-        bot.pos.y -= 30 * dt;
+        bot.pos.y -= (dDrop < 12 ? 42 : 34) * dt;
         const floorNow = Math.max(bot.dropY, groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 3));
         if (bot.pos.y <= floorNow + 0.25) {
           bot.pos.y = floorNow;
@@ -158,6 +125,34 @@ export function Bots() {
       RAY.normalize();
       const playerCloaked = runtime.ironManMounted && runtime.ironMan.invisible;
       const friendlyToPlayer = teamMode && bot.team === playerTeam;
+      if (friendlyToPlayer) {
+        bot.tpRequestCd = Math.max(0, (bot.tpRequestCd ?? 0) - dt);
+        if (runtime.clock - (bot.lastHurtAt ?? -99) > 5 && bot.shield < bot.maxShield) {
+          bot.shield = Math.min(bot.maxShield, bot.shield + 3.5 * dt);
+        }
+        if (
+          matchActive &&
+          !bot.vehicle &&
+          bot.health <= Math.round(bot.maxHealth * 0.36) &&
+          bot.shield <= 15 &&
+          (bot.tpRequestCd ?? 0) <= 0 &&
+          runtime.clock - lastTeamTpReqAt > 14 &&
+          !useGameStore.getState().tpRequest
+        ) {
+          bot.tpRequestCd = 30;
+          lastTeamTpReqAt = runtime.clock;
+          sound.bossAlert();
+          useGameStore.setState({
+            tpRequest: {
+              botId: bot.id,
+              allyName: `${bot.name} (Tribe)`,
+              health: Math.round(bot.health),
+              maxHealth: bot.maxHealth,
+              expiresAt: Date.now() + 12000,
+            },
+          });
+        }
+      }
       const playerVisible =
         !friendlyToPlayer &&
         !playerCloaked &&
@@ -187,7 +182,12 @@ export function Bots() {
           if (dy > 34 || dy < -34) continue;
           if (other.vehicle?.kind === "ironman" && runtime.ironMen[other.vehicle.id]?.invisible) continue;
           const d2 = dx * dx + dz * dz;
-          const score = teamMode ? d2 - (other.isBoss ? 1200 : 0) - (other.aware ? 400 : 0) : d2;
+          const dPlayer2 = friendlyToPlayer
+            ? (other.pos.x - player.x) ** 2 + (other.pos.z - player.z) ** 2
+            : 999999;
+          const score = teamMode
+            ? d2 - (other.isBoss ? 1200 : 0) - (other.aware ? 400 : 0) - (dPlayer2 < 2025 ? 2400 : 0)
+            : d2;
           if (score < best1Score) {
             best2Score = best1Score;
             best2Id = best1Id;
@@ -398,11 +398,22 @@ export function Bots() {
             const ex = getBackroomsExploreTarget(bot.pos.x, bot.pos.y, bot.pos.z, bot.id, runtime.clock);
             bot.dest.set(ex.x, 0, ex.z);
           } else if (teamMode) {
-            // In Team Battle, smartly advance toward contested mid-zone fronts rather than camping corners
-            const teamSector = (bot.team ? ["red", "blue", "green", "yellow"].indexOf(bot.team) : 0) * (Math.PI / 2);
-            const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
-            const pushR = Math.min(store.zoneRadius * 0.45, 300);
-            bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
+            if (friendlyToPlayer && store.health < 55 && (bot.revivesLeft ?? 0) > 0 && toPlayer < 95) {
+              // Tribe guardian instinct: rush close to revive an injured player
+              const ang = (bot.id % 12) * (Math.PI / 6);
+              bot.dest.set(clampMap(player.x + Math.cos(ang) * 9), 0, clampMap(player.z + Math.sin(ang) * 9));
+            } else if (friendlyToPlayer && (bot.id % 5 === 0 || toPlayer < 55)) {
+              // Escort & hold flanking wing around the player
+              const wingAng = (bot.id % 16) * (Math.PI / 8) + runtime.clock * 0.08;
+              const wingR = 16 + (bot.id % 4) * 7;
+              bot.dest.set(clampMap(player.x + Math.cos(wingAng) * wingR), 0, clampMap(player.z + Math.sin(wingAng) * wingR));
+            } else {
+              // In Team Battle, smartly advance toward contested mid-zone fronts rather than camping corners
+              const teamSector = (bot.team ? ["red", "blue", "green", "yellow"].indexOf(bot.team) : 0) * (Math.PI / 2);
+              const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
+              const pushR = Math.min(store.zoneRadius * 0.45, 300);
+              bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
+            }
           } else {
             const ang = Math.random() * Math.PI * 2;
             const r = 12 + Math.random() * 25;
@@ -1783,6 +1794,8 @@ export function Bots() {
 function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
   const group = useRef<THREE.Group>(null);
   const badgeRef = useRef<THREE.Mesh>(null);
+  const tribeRingRef = useRef<THREE.Mesh>(null);
+  const chuteRef = useRef<THREE.Mesh>(null);
   const [clip, setClip] = useState<SoldierClip>("idle");
   const [tint, setTint] = useState("#b08a6a");
 
@@ -1794,6 +1807,8 @@ function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
       group.current.visible = false;
       return;
     }
+    const store = useGameStore.getState();
+    const isTribe = store.battleMode === "team" && bot.team === store.playerTeam;
     group.current.visible = true;
     group.current.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
     group.current.rotation.y = bot.yaw;
@@ -1804,22 +1819,39 @@ function PooledBotSlot({ slotIdx }: { slotIdx: number }) {
       badgeRef.current.visible = !!bot.team && bot.alive;
       if (bot.team) (badgeRef.current.material as THREE.MeshBasicMaterial).color.set(TEAM_COLORS[bot.team].hex);
     }
+    if (tribeRingRef.current) {
+      tribeRingRef.current.visible = isTribe && bot.alive;
+    }
+    if (chuteRef.current) {
+      chuteRef.current.visible = !bot.inBus && !bot.landed && bot.alive;
+      if (bot.team) (chuteRef.current.material as THREE.MeshStandardMaterial).color.set(TEAM_COLORS[bot.team].hex);
+    }
     const next: SoldierClip = !bot.alive
       ? "die"
-      : bot.moving
-        ? bot.aware
-          ? "sprint"
-          : "walk"
-        : "idle";
+      : !bot.landed
+        ? "idle"
+        : bot.moving
+          ? bot.aware
+            ? "sprint"
+            : "walk"
+          : "idle";
     setClip((c) => (c === next ? c : next));
   });
 
   return (
     <group ref={group} visible={false}>
-      <Soldier url="/models/enemy.glb" tint={tint} clip={clip} />
+      <Soldier url="/models/enemy.glb" tint={tint} clip={clip} phaseOffset={(slotIdx % 11) * 0.43} />
       <mesh ref={badgeRef} position={[0, 2.35, 0]} visible={false}>
         <octahedronGeometry args={[0.16, 0]} />
         <meshBasicMaterial color="#ffffff" toneMapped={false} />
+      </mesh>
+      <mesh ref={tribeRingRef} position={[0, 2.58, 0]} rotation={[Math.PI / 2, 0, 0]} visible={false}>
+        <torusGeometry args={[0.2, 0.035, 6, 14]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+      <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>
+        <boxGeometry args={[2.6, 0.18, 1.3]} />
+        <meshStandardMaterial color="#475569" />
       </mesh>
     </group>
   );
@@ -1844,13 +1876,15 @@ function DistantBotProxies() {
       if (bot.isBoss || bot.vehicle || bot.inBus || !bot.alive) continue;
       if (bot.id < MAX_PROXIES && isPooledMask[bot.id]) continue;
       if (count >= MAX_PROXIES) break;
-      PQ.setFromAxisAngle(TARGET.set(0, 1, 0), bot.yaw);
-      PP.set(bot.pos.x, bot.pos.y + 0.85, bot.pos.z);
+      const bob = bot.landed && bot.moving ? Math.abs(Math.sin(runtime.clock * 9 + bot.id * 0.7)) * 0.14 : 0;
+      const sway = bot.landed && bot.moving ? Math.sin(runtime.clock * 9 + bot.id * 0.7) * 0.08 : 0;
+      PQ.setFromAxisAngle(TARGET.set(0, 1, 0), bot.yaw + sway);
+      PP.set(bot.pos.x, bot.pos.y + 0.85 + bob, bot.pos.z);
       PS.set(0.65, 1.35, 0.45);
       PM.compose(PP, PQ, PS);
       bodyRef.current.setMatrixAt(count, PM);
       bodyRef.current.setColorAt(count, PC.set(bot.team ? TEAM_COLORS[bot.team].hex : "#8c6d53"));
-      PP.set(bot.pos.x, bot.pos.y + 1.72, bot.pos.z);
+      PP.set(bot.pos.x, bot.pos.y + 1.72 + bob, bot.pos.z);
       PS.set(0.38, 0.38, 0.38);
       PM.compose(PP, PQ, PS);
       headRef.current.setMatrixAt(count, PM);
@@ -1915,6 +1949,9 @@ function BotView({ bot }: { bot: Bot }) {
   const group = useRef<THREE.Group>(null);
   const chuteRef = useRef<THREE.Mesh>(null);
   const [clip, setClip] = useState<SoldierClip>("idle");
+  const battleMode = useGameStore((s) => s.battleMode);
+  const playerTeam = useGameStore((s) => s.playerTeam);
+  const isTribe = battleMode === "team" && bot.team === playerTeam;
   const botTint = bot.team ? TEAM_COLORS[bot.team].hex : bot.isBoss ? "#f59e0b" : "#b08a6a";
 
   useFrame(() => {
@@ -1926,21 +1963,29 @@ function BotView({ bot }: { bot: Bot }) {
     if (chuteRef.current) chuteRef.current.visible = !bot.inBus && !bot.landed && bot.alive;
     const next: SoldierClip = !bot.alive
       ? "die"
-      : bot.moving
-        ? bot.aware
-          ? "sprint"
-          : "walk"
-        : "idle";
+      : !bot.landed
+        ? "idle"
+        : bot.moving
+          ? bot.aware
+            ? "sprint"
+            : "walk"
+          : "idle";
     setClip((c) => (c === next ? c : next));
   });
 
   return (
     <group ref={group}>
-      <Soldier url="/models/enemy.glb" tint={botTint} clip={clip} />
+      <Soldier url="/models/enemy.glb" tint={botTint} clip={clip} phaseOffset={(bot.id % 17) * 0.37} />
       {bot.team && (
         <mesh position={[0, 2.35, 0]}>
           <octahedronGeometry args={[0.18, 0]} />
           <meshBasicMaterial color={botTint} toneMapped={false} />
+        </mesh>
+      )}
+      {isTribe && (
+        <mesh position={[0, 2.58, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.2, 0.035, 6, 14]} />
+          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
         </mesh>
       )}
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>

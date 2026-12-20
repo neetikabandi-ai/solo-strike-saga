@@ -18,7 +18,7 @@ export const TEAM_COLORS: Record<TeamColor, { name: string; hex: string; light: 
 };
 export type FeedEntry = { id: number; text: string };
 export type AllyHudStatus = { id: number; name: string; health: number; maxHealth: number; alive: boolean; revivesLeft: number };
-export type AllyTpRequest = { allyId: number; allyName: string; health: number; maxHealth: number; expiresAt: number };
+export type AllyTpRequest = { allyId?: number; botId?: number; allyName: string; health: number; maxHealth: number; expiresAt: number };
 
 export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
@@ -316,7 +316,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (savior) {
         sound.consumableDone("med");
         set({ health: 65, shield: Math.max(s.shield - absorbed, 35) });
-        get().pushFeed(`✚ Squadmate ${savior} revived you (+65 HP & +35 Shield)!`);
+        const roleLabel = s.battleMode === "team" ? "Tribe" : "Squadmate";
+        get().pushFeed(`✚ ${roleLabel} ${savior} revived you (+65 HP & +35 Shield)!`);
         return;
       }
       sound.matchResult(false);

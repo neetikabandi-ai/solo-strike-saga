@@ -292,13 +292,13 @@ function Minimap() {
         for (const b of runtime.bots) {
           if (!b.alive) continue;
           if (st.battleMode === "team" && b.team) {
-            if (!b.isBoss && b.id % 2 !== 0 && !mega) continue;
+            if (!b.isBoss && b.team !== st.playerTeam && b.id % 2 !== 0 && !mega) continue;
             ctx.fillStyle = TEAM_COLORS[b.team].hex;
             ctx.fillRect(m(b.pos.x) - 1.5, m(b.pos.z) - 1.5, 3, 3);
-            if (b.isBoss) {
-              ctx.strokeStyle = "#ffffff";
-              ctx.lineWidth = 1;
-              ctx.strokeRect(m(b.pos.x) - 2.5, m(b.pos.z) - 2.5, 5, 5);
+            if (b.isBoss || b.team === st.playerTeam) {
+              ctx.strokeStyle = b.isBoss ? "#ffffff" : "#e0f2fe";
+              ctx.lineWidth = b.isBoss ? 1 : 0.7;
+              ctx.strokeRect(m(b.pos.x) - 2, m(b.pos.z) - 2, 4, 4);
             }
           } else if (b.isBoss) {
             ctx.fillStyle = "#f59e0b";
@@ -403,10 +403,10 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const recallTribe = () => {
     sound.uiClick();
     sound.consumableDone("med");
-    syncAlliesToPlayer(runtime.player.x, runtime.altitude, runtime.player.z);
+    const count = syncAlliesToPlayer(runtime.player.x, runtime.altitude, runtime.player.z);
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, alliesToMe: true };
     useGameStore.setState({ tpRequest: null, paused: false });
-    useGameStore.getState().pushFeed("🛡️ Teleported all of your tribe to you!");
+    useGameStore.getState().pushFeed(`🛡️ Teleported ${count} tribe members to you!`);
     onClose();
   };
   const goFuel = (fuelStation: number) => {
@@ -420,8 +420,14 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
+  const battleMode = useGameStore((s) => s.battleMode);
+  const playerTeam = useGameStore((s) => s.playerTeam);
   const aliveBosses = runtime.bots.filter((b) => b.alive && b.isBoss);
   const aliveAllies = runtime.allies.filter((a) => a.alive);
+  const teamTribe = battleMode === "team" ? runtime.bots.filter((b) => b.team === playerTeam) : [];
+  const aliveTeamTribe = teamTribe.filter((b) => b.alive);
+  const tribeAliveCount = aliveAllies.length + aliveTeamTribe.length;
+  const tribeTotalCount = runtime.allies.length + teamTribe.length;
   let nearestBoss: (typeof aliveBosses)[number] | null = null;
   let nearestBossDist = Infinity;
   for (const b of aliveBosses) {
@@ -492,10 +498,10 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
             </div>
           </button>
           <button
-            disabled={aliveAllies.length === 0}
+            disabled={tribeAliveCount === 0}
             onClick={recallTribe}
             className={`rounded border-2 px-3 py-2 text-left text-sm transition-colors ${
-              aliveAllies.length > 0
+              tribeAliveCount > 0
                 ? "border-sky-400 bg-sky-950/60 hover:bg-sky-500 hover:text-black"
                 : "border-border bg-muted opacity-40 cursor-not-allowed"
             }`}
@@ -503,15 +509,17 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
             <div className="flex items-center justify-between font-bold text-sky-300">
               <span>🛡️ TP All of Tribe to You</span>
               <span className="rounded bg-sky-400 px-1.5 py-0.5 text-[10px] font-black text-black">
-                {runtime.allies.length === 0 ? "SOLO" : `${aliveAllies.length}/${runtime.allies.length} ALIVE`}
+                {tribeTotalCount === 0 ? "SOLO" : `${tribeAliveCount}/${tribeTotalCount} ALIVE`}
               </span>
             </div>
             <div className="text-[10px] opacity-80">
-              {runtime.allies.length === 0
-                ? "Switch to Duo or Squad mode in main menu"
-                : aliveAllies.length > 0
-                  ? `Summons ${aliveAllies.map((a) => a.name).join(", ")} to your position`
-                  : "All tribe squadmates have been eliminated"}
+              {tribeTotalCount === 0
+                ? "Switch to Duo, Squad, or Team Battle mode"
+                : tribeAliveCount > 0
+                  ? battleMode === "team"
+                    ? `Summons ${TEAM_COLORS[playerTeam].name} (${aliveTeamTribe.length} tribe bots${aliveAllies.length > 0 ? ` + ${aliveAllies.length} squad` : ""})`
+                    : `Summons ${aliveAllies.map((a) => a.name).join(", ")} to your position`
+                  : "All tribe members have been eliminated"}
             </div>
           </button>
         </div>
@@ -1266,6 +1274,14 @@ export function HUD() {
         {s.feed.map((f) => (
           <div key={f.id} className="rounded bg-card/70 px-2 py-0.5">{f.text}</div>
         ))}
+        {s.battleMode === "team" && (
+          <div
+            className="mt-2 w-52 rounded border bg-card/85 px-2 py-1 text-xs font-bold"
+            style={{ borderColor: TEAM_COLORS[s.playerTeam].hex, color: TEAM_COLORS[s.playerTeam].light }}
+          >
+            🛡️ {TEAM_COLORS[s.playerTeam].name} Tribe · {s.teamCounts[s.playerTeam]} Bots{s.allyStatus.length > 0 ? ` + ${s.allyStatus.filter((a) => a.alive).length} Squad` : ""}
+          </div>
+        )}
         {s.allyStatus.length > 0 && (
           <div className="mt-2 w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs">
             <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Squadmates</div>

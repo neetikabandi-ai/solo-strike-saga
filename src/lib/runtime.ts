@@ -74,6 +74,9 @@ export type Bot = {
   healCooldown: number;
   medkits: number;
   shieldPotions: number;
+  revivesLeft?: number;
+  lastHurtAt?: number;
+  tpRequestCd?: number;
 };
 
 export type Tracer = {
@@ -559,6 +562,9 @@ export function initRun() {
       healCooldown: Math.random() * 3,
       medkits: isBoss ? 3 : 1,
       shieldPotions: isBoss ? 3 : 2,
+      revivesLeft: isTeamBattle && team === state.playerTeam ? 1 : 0,
+      lastHurtAt: -99,
+      tpRequestCd: 0,
     };
   });
 
@@ -620,6 +626,16 @@ export function initRun() {
         return ally.name;
       }
     }
+    const st = useGameStore.getState();
+    if (st.battleMode === "team") {
+      for (const bot of runtime.bots) {
+        if (!bot.alive || bot.team !== st.playerTeam || (bot.revivesLeft ?? 0) <= 0) continue;
+        if (Math.hypot(bot.pos.x - runtime.player.x, bot.pos.z - runtime.player.z) <= 45) {
+          bot.revivesLeft = (bot.revivesLeft ?? 1) - 1;
+          return bot.name;
+        }
+      }
+    }
     return null;
   });
 
@@ -664,6 +680,66 @@ export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number
   useGameStore.setState({ supplyDropsActive: runtime.supplyDrops.filter((d) => !d.opened).length });
   useGameStore.getState().pushFeed("📦 Supply Drop incoming! Follow the sky beam or minimap crate!");
   return drop;
+}
+
+export function releaseBotVehicle(bot: Bot) {
+  if (!bot.vehicle) return;
+  if (bot.vehicle.kind === "aircraft") {
+    const aircraft = runtime.aircraft[bot.vehicle.id];
+    if (aircraft?.pilotBotId === bot.id) aircraft.pilotBotId = null;
+  } else if (bot.vehicle.kind === "hydrofoil") {
+    const hydrofoil = navalFleet.hydrofoils[bot.vehicle.id];
+    if (hydrofoil?.pilotBotId === bot.id) hydrofoil.pilotBotId = null;
+  } else if (bot.vehicle.kind === "tank") {
+    const tank = runtime.tanks[bot.vehicle.id];
+    if (tank?.driverBotId === bot.id) tank.driverBotId = null;
+  } else if (bot.vehicle.kind === "ironman") {
+    const suit = runtime.ironMen[bot.vehicle.id];
+    if (suit?.pilotBotId === bot.id) {
+      suit.pilotBotId = null;
+      suit.speed = 0;
+      suit.invisible = false;
+      suit.poisonAura = false;
+      suit.unlimitedShield = false;
+      suit.mach40 = false;
+    }
+  } else if (bot.vehicle.kind === "submarine") {
+    const sub = navalFleet.submarines[bot.vehicle.id];
+    if (sub?.pilotBotId === bot.id) sub.pilotBotId = null;
+  } else if (bot.vehicle.kind === "ship") {
+    const ship = navalFleet.vessels[bot.vehicle.id];
+    if (ship?.pilotBotId === bot.id) ship.pilotBotId = null;
+  } else {
+    const vehicle = runtime.vehicles[bot.vehicle.id];
+    if (vehicle?.botDriver === bot.id) vehicle.botDriver = null;
+  }
+  bot.vehicle = null;
+  bot.vehicleTime = 0;
+}
+
+export function teleportTeamBotNear(bot: Bot, px: number, py: number, pz: number, indexOffset = 0, count = 1) {
+  if (!bot.alive) return;
+  releaseBotVehicle(bot);
+  bot.inBus = false;
+  bot.landed = true;
+  const ring = Math.floor(indexOffset / 10);
+  const slot = indexOffset % 10;
+  const ringCount = Math.min(10, Math.max(1, count - ring * 10));
+  const radius = 4.5 + ring * 2.8;
+  const ang = (slot / ringCount) * Math.PI * 2 + ring * 0.45 + 0.8;
+  const bx = clampMap(px + Math.cos(ang) * radius);
+  const bz = clampMap(pz + Math.sin(ang) * radius);
+  const baseHint = Math.max(groundAt(px, pz, py + 3), py);
+  const free = findFree(bx, bz, 0.75, baseHint);
+  let gy = groundAt(free.x, free.z, baseHint + 3);
+  if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
+    free.x = px;
+    free.z = pz;
+    gy = Math.max(groundAt(px, pz, py + 3), py);
+  }
+  bot.pos.set(free.x, gy, free.z);
+  bot.dest.set(free.x, gy, free.z);
+  bot.target = -1;
 }
 
 export function releaseAllyVehicle(ally: AllyBot) {
@@ -714,9 +790,21 @@ export function teleportAllyNear(ally: AllyBot, px: number, py: number, pz: numb
   ally.targetBotId = -1;
 }
 
-export function syncAlliesToPlayer(px: number, py: number, pz: number) {
+export function syncAlliesToPlayer(px: number, py: number, pz: number): number {
+  let summoned = 0;
   for (let i = 0; i < runtime.allies.length; i++) {
-    teleportAllyNear(runtime.allies[i]!, px, py, pz, i, runtime.allies.length);
+    const a = runtime.allies[i]!;
+    if (!a.alive) continue;
+    teleportAllyNear(a, px, py, pz, i, runtime.allies.length);
+    summoned++;
+  }
+  const store = useGameStore.getState();
+  if (store.battleMode === "team") {
+    const tribeBots = runtime.bots.filter((b) => b.alive && b.team === store.playerTeam);
+    for (let i = 0; i < tribeBots.length; i++) {
+      teleportTeamBotNear(tribeBots[i]!, px, py, pz, i, tribeBots.length);
+      summoned++;
+    }
   }
   useGameStore.setState({
     allyStatus: runtime.allies.map((a) => ({
@@ -728,6 +816,7 @@ export function syncAlliesToPlayer(px: number, py: number, pz: number) {
       revivesLeft: a.revivesLeft,
     })),
   });
+  return summoned;
 }
 
 export function detonateRocket(
@@ -803,12 +892,17 @@ export function detonateRocket(
 
 export function hurtBot(bot: Bot, n: number): boolean {
   if (!bot.alive) return false;
+  bot.lastHurtAt = runtime.clock;
   const abs = Math.min(bot.shield, n);
   bot.shield -= abs;
   bot.health -= n - abs;
   if (bot.health <= 0) {
     bot.alive = false;
     bot.dying = 0;
+    const store = useGameStore.getState();
+    if (store.tpRequest?.botId === bot.id) {
+      useGameStore.setState({ tpRequest: null });
+    }
     return true;
   }
   return false;
