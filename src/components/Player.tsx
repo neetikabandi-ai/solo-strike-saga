@@ -784,6 +784,14 @@ export function Player() {
       }
     }
 
+    const odActiveNow = runtime.overdriveUntil > runtime.clock;
+    const odLeftNow = odActiveNow ? Math.ceil(runtime.overdriveUntil - runtime.clock) : 0;
+    if (odActiveNow) runtime.jetpackFuel = JETPACK_MAX_FUEL;
+    if (odLeftNow !== store.overdriveLeft) {
+      set({ overdriveLeft: odLeftNow, ...(odActiveNow ? { jetpackFuel: JETPACK_MAX_FUEL } : {}) });
+      if (odLeftNow === 0 && store.overdriveLeft > 0) store.pushFeed("Jetpack Overdrive finished.");
+    }
+
     // ---- nukes in flight -----------------------------------------
     runtime.nukeCd -= dt;
     for (let i = runtime.bombs.length - 1; i >= 0; i--) {
@@ -1767,9 +1775,10 @@ export function Player() {
       set({ jetpackActive: true });
     }
 
-    const jetFlying = runtime.jetpackActive && runtime.jetpackFuel > 0;
+    const overdriveActive = runtime.overdriveUntil > runtime.clock;
+    const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
     const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
-    const speed = jetFlying ? JETPACK_SPEED : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
+    const speed = jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
     MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
     const moving = MOVE.lengthSq() > 0;
     if (runtime.grapplePull) {
@@ -1796,7 +1805,7 @@ export function Player() {
     } else if (moving) {
       MOVE.normalize().multiplyScalar(speed * dt);
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
-      if (jetFlying) store.updateMaxSpeed(180);
+      if (jetFlying) store.updateMaxSpeed(overdriveActive ? 240 : 180);
     }
     const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
     const inMoonLowG = mega && bInfo?.id === "moon";
@@ -1824,13 +1833,13 @@ export function Player() {
     } else {
       if (jetFlying) {
         if (k.has("Space")) {
-          vy.current += (16 - vy.current) * (1 - Math.exp(-8 * dt));
+          vy.current += ((overdriveActive ? 22 : 16) - vy.current) * (1 - Math.exp(-8 * dt));
         } else if (crouching) {
           vy.current += (-14 - vy.current) * (1 - Math.exp(-8 * dt));
         } else {
           vy.current *= Math.exp(-6 * dt);
         }
-        const fuelDrain = (!onGround || k.has("Space") || moving) ? 15 : 5;
+        const fuelDrain = overdriveActive ? 0 : (!onGround || k.has("Space") || moving) ? 15 : 5;
         runtime.jetpackFuel = Math.max(0, runtime.jetpackFuel - fuelDrain * dt);
         if (runtime.jetpackFuel <= 0) {
           runtime.jetpackFuel = 0;

@@ -5,7 +5,7 @@ import { IRON_MAN_COUNT, TANK_COUNT } from "../lib/fleet";
 import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { TRAIN_Y } from "../lib/world";
 import { PADS, VEHICLE_SPOTS } from "../lib/world";
-import { useGameStore } from "../store/useGameStore";
+import { TEAM_COLORS, useGameStore } from "../store/useGameStore";
 
 export function LaunchPads() {
   const ring = useRef<THREE.Group>(null);
@@ -932,6 +932,87 @@ export function Rockets() {
           <mesh position={[0, 0, -0.58]}>
             <sphereGeometry args={[0.18, 8, 8]} />
             <meshBasicMaterial color="#fb923c" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Glowing territory Capture Zones / Flags in Team Battle mode. */
+export function CaptureZones() {
+  const runSeed = useGameStore((s) => s.runSeed);
+  const battleMode = useGameStore((s) => s.battleMode);
+  const ringMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const beamMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const flagRefs = useRef<(THREE.Mesh | null)[]>([]);
+
+  useFrame(({ clock }) => {
+    if (battleMode !== "team") return;
+    const zones = runtime.captureZones;
+    for (let i = 0; i < zones.length; i++) {
+      const cz = zones[i]!;
+      const colHex = cz.owner
+        ? TEAM_COLORS[cz.owner].hex
+        : cz.capturingTeam
+          ? TEAM_COLORS[cz.capturingTeam].light
+          : "#e2e8f0";
+      const rm = ringMats.current[i];
+      if (rm) {
+        rm.color.set(colHex);
+        rm.opacity = cz.capturingTeam ? 0.55 + Math.sin(clock.elapsedTime * 8) * 0.25 : 0.6;
+      }
+      const bm = beamMats.current[i];
+      if (bm) {
+        bm.color.set(colHex);
+        bm.opacity = cz.owner ? 0.14 : 0.08 + (cz.progress / 100) * 0.08;
+      }
+      const fm = flagRefs.current[i];
+      if (fm) {
+        (fm.material as THREE.MeshStandardMaterial).color.set(colHex);
+        (fm.material as THREE.MeshStandardMaterial).emissive.set(colHex);
+        fm.rotation.y = clock.elapsedTime * 1.4 + i;
+        fm.position.y = 4.2 + (cz.progress / 100) * 3.8 + Math.sin(clock.elapsedTime * 2.5 + i) * 0.35;
+      }
+    }
+  });
+
+  if (battleMode !== "team" || runtime.captureZones.length === 0) return null;
+  return (
+    <group key={runSeed}>
+      {runtime.captureZones.map((cz, i) => (
+        <group key={`${runSeed}-cz-${cz.id}`} position={[cz.x, cz.y + 0.15, cz.z]}>
+          <mesh rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[cz.radius - 0.9, cz.radius, 40]} />
+            <meshBasicMaterial
+              ref={(el) => { ringMats.current[i] = el; }}
+              color="#e2e8f0"
+              transparent
+              opacity={0.6}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, 4.5, 0]}>
+            <cylinderGeometry args={[0.14, 0.18, 9, 10]} />
+            <meshStandardMaterial color="#e2e8f0" metalness={0.6} roughness={0.3} />
+          </mesh>
+          <mesh ref={(el) => { flagRefs.current[i] = el; }} position={[0, 4.5, 0]}>
+            <octahedronGeometry args={[1.35, 0]} />
+            <meshStandardMaterial color="#e2e8f0" emissive="#e2e8f0" emissiveIntensity={0.85} toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 58, 0]}>
+            <cylinderGeometry args={[1.6, 2.8, 116, 14, 1, true]} />
+            <meshBasicMaterial
+              ref={(el) => { beamMats.current[i] = el; }}
+              color="#e2e8f0"
+              transparent
+              opacity={0.09}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+              toneMapped={false}
+            />
           </mesh>
         </group>
       ))}

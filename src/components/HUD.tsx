@@ -5,10 +5,10 @@ import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { allyIdFromTag, initRun, runtime, syncAlliesToPlayer } from "../lib/runtime";
+import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type VehicleMode } from "../store/useGameStore";
+import { DOMINATION_TARGET, getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -310,6 +310,23 @@ function Minimap() {
             ctx.stroke();
           }
         }
+        for (const cz of runtime.captureZones) {
+          const cx = m(cz.x);
+          const czm = m(cz.z);
+          const col = cz.owner ? TEAM_COLORS[cz.owner].hex : cz.capturingTeam ? TEAM_COLORS[cz.capturingTeam].light : "#e2e8f0";
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(cx, czm, Math.max(4, cz.radius * sc), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.fillRect(cx - 4, czm - 4, 8, 8);
+          ctx.fillStyle = "#090d16";
+          ctx.font = "bold 7px monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(cz.name[0]!, cx, czm + 0.5);
+        }
         for (const a of runtime.allies) {
           if (!a.alive) continue;
           ctx.fillStyle = "#38bdf8";
@@ -523,6 +540,33 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
             </div>
           </button>
         </div>
+
+        {battleMode === "team" && runtime.captureZones.length > 0 && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">⚑ Domination Capture Zones (Race to {DOMINATION_TARGET} Pts)</h3>
+            <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {runtime.captureZones.map((cz) => {
+                const ownerCol = cz.owner ? TEAM_COLORS[cz.owner].hex : "#64748b";
+                return (
+                  <button
+                    key={cz.id}
+                    onClick={() => go(cz.x, cz.z)}
+                    className="rounded border-2 bg-secondary/70 px-2.5 py-2 text-left text-xs transition-colors hover:bg-secondary"
+                    style={{ borderColor: ownerCol }}
+                  >
+                    <div className="flex items-center justify-between font-black">
+                      <span>⚑ {cz.name}</span>
+                      <span style={{ color: ownerCol }}>{cz.owner ? cz.owner.toUpperCase() : "NEUTRAL"}</span>
+                    </div>
+                    <div className="text-[10px] opacity-75">
+                      {cz.capturingTeam ? `Capturing (${Math.round(cz.progress)}%)` : `${Math.round(cz.progress)}% Control`}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         {opVehiclesEnabled && runtime.ironMen.length > 0 && (
           <>
@@ -742,14 +786,39 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
 export function HUD() {
   const s = useGameStore();
   const [tp, setTp] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  const chooseOrder = (order: TribeOrder) => {
+    if (order === "hold") {
+      runtime.holdAnchor = { x: runtime.player.x, z: runtime.player.z };
+    } else {
+      runtime.holdAnchor = null;
+    }
+    useGameStore.getState().setTribeOrder(order);
+    runtime.cmdOpen = false;
+    setCmdOpen(false);
+  };
+
+  const purchasePerk = (perkId: ShopPerkId) => {
+    if (buyShopReward(perkId)) {
+      runtime.shopOpen = false;
+      setShopOpen(false);
+    }
+  };
+
   useEffect(() => {
     setPauseHandlers(
       () => {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
-        if (runtime.tpOpen) {
+        if (runtime.tpOpen || runtime.shopOpen || runtime.cmdOpen) {
           runtime.tpOpen = false;
+          runtime.shopOpen = false;
+          runtime.cmdOpen = false;
           setTp(false);
+          setShopOpen(false);
+          setCmdOpen(false);
           return;
         }
         st.togglePaused();
@@ -757,7 +826,7 @@ export function HUD() {
       () => {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
-        if (!runtime.tpOpen && !st.paused) {
+        if (!runtime.tpOpen && !runtime.shopOpen && !runtime.cmdOpen && !st.paused) {
           st.setPaused(true);
         }
       },
@@ -768,10 +837,55 @@ export function HUD() {
         useGameStore.getState().toggleMute();
         return;
       }
-      if (e.code !== "KeyM") return;
       const st = useGameStore.getState();
       if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+      if (runtime.cmdOpen && (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4")) {
+        const map: Record<string, TribeOrder> = { Digit1: "follow", Digit2: "hold", Digit3: "rush", Digit4: "vehicles" };
+        const ord = map[e.code];
+        if (ord) {
+          if (ord === "hold") runtime.holdAnchor = { x: runtime.player.x, z: runtime.player.z };
+          else runtime.holdAnchor = null;
+          st.setTribeOrder(ord);
+          runtime.cmdOpen = false;
+          setCmdOpen(false);
+        }
+        return;
+      }
+      if (runtime.shopOpen && (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4" || e.code === "Digit5")) {
+        const idx = Number(e.code.replace("Digit", "")) - 1;
+        const item = SHOP_CATALOG[idx];
+        if (item && buyShopReward(item.id)) {
+          runtime.shopOpen = false;
+          setShopOpen(false);
+        }
+        return;
+      }
+      if (e.code === "KeyB") {
+        if (st.paused) st.setPaused(false);
+        runtime.tpOpen = false; setTp(false);
+        runtime.cmdOpen = false; setCmdOpen(false);
+        setShopOpen((o) => {
+          const next = !o;
+          runtime.shopOpen = next;
+          return next;
+        });
+        return;
+      }
+      if (e.code === "KeyT") {
+        if (st.paused) st.setPaused(false);
+        runtime.tpOpen = false; setTp(false);
+        runtime.shopOpen = false; setShopOpen(false);
+        setCmdOpen((o) => {
+          const next = !o;
+          runtime.cmdOpen = next;
+          return next;
+        });
+        return;
+      }
+      if (e.code !== "KeyM") return;
       if (st.paused) st.setPaused(false);
+      runtime.shopOpen = false; setShopOpen(false);
+      runtime.cmdOpen = false; setCmdOpen(false);
       setTp((o) => {
         const next = !o;
         runtime.tpOpen = next;
@@ -803,7 +917,11 @@ export function HUD() {
   useEffect(() => {
     if (s.phase === "menu" || s.phase === "dead" || s.phase === "won") {
       runtime.tpOpen = false;
+      runtime.shopOpen = false;
+      runtime.cmdOpen = false;
       setTp(false);
+      setShopOpen(false);
+      setCmdOpen(false);
       if (s.paused) useGameStore.getState().setPaused(false);
       document.exitPointerLock?.();
     }
@@ -811,15 +929,17 @@ export function HUD() {
 
   useEffect(() => {
     runtime.tpOpen = tp;
+    runtime.shopOpen = shopOpen;
+    runtime.cmdOpen = cmdOpen;
     try {
-      if (tp || s.paused) document.exitPointerLock?.();
+      if (tp || shopOpen || cmdOpen || s.paused) document.exitPointerLock?.();
       else if (s.phase === "playing" || s.phase === "dive") {
         void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
       }
     } catch {
       // Ignore pointer-lock denial when document focus is absent
     }
-  }, [tp, s.paused, s.phase]);
+  }, [tp, shopOpen, cmdOpen, s.paused, s.phase]);
 
   if (s.phase === "menu") {
     const naval = s.mapId === "naval";
@@ -1115,7 +1235,101 @@ export function HUD() {
           }}
         />
       )}
-      {s.paused && !tp && (
+      {shopOpen && (
+        <div className="pointer-events-auto fixed inset-0 z-25 flex items-center justify-center bg-background/70">
+          <div className="w-[min(560px,94vw)] rounded-lg border-2 border-amber-400/70 bg-card p-6 text-card-foreground shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-2xl font-black tracking-wider text-amber-300">⚔️ TACTICAL UPGRADE SHOP</h2>
+                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-5 or click</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="rounded bg-amber-500 px-3 py-1 text-sm font-black text-black">💰 {s.credits} Cr</span>
+                <button
+                  type="button"
+                  onClick={() => { runtime.shopOpen = false; setShopOpen(false); }}
+                  className="rounded border border-border px-2.5 py-1 text-xs"
+                >
+                  Close (B)
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {SHOP_CATALOG.map((item, idx) => {
+                const canAfford = s.credits >= item.cost;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => purchasePerk(item.id)}
+                    className={`flex items-center justify-between rounded border-2 px-3.5 py-2.5 text-left transition-colors ${
+                      canAfford
+                        ? "border-amber-400/60 bg-secondary/80 hover:bg-amber-500 hover:text-black"
+                        : "border-border bg-muted/50 opacity-45 cursor-not-allowed"
+                    }`}
+                  >
+                    <div>
+                      <div className="text-sm font-black">
+                        [{idx + 1}] {item.icon} {item.name}
+                      </div>
+                      <div className="text-[11px] opacity-80">{item.desc}</div>
+                    </div>
+                    <span className={`rounded px-2.5 py-1 text-xs font-black ${canAfford ? "bg-amber-400 text-black" : "bg-black/40 text-muted-foreground"}`}>
+                      {item.cost} Cr
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+      {cmdOpen && (
+        <div className="pointer-events-auto fixed inset-0 z-25 flex items-center justify-center bg-background/60">
+          <div className="w-[min(460px,92vw)] rounded-lg border-2 border-sky-400/75 bg-card p-6 text-center text-card-foreground shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xl font-black tracking-wider text-sky-300">🧭 TRIBE COMMAND WHEEL</h2>
+              <button
+                type="button"
+                onClick={() => { runtime.cmdOpen = false; setCmdOpen(false); }}
+                className="rounded border border-border px-2.5 py-1 text-xs"
+              >
+                Close (T)
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-muted-foreground">Direct your Tribe &amp; Squadmates · Press Keys 1-4 or click</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  { id: "follow", k: 1, icon: "🛡️", title: "Follow & Escort", desc: "Stick near you & guard against threats" },
+                  { id: "hold", k: 2, icon: "🛑", title: "Hold Position", desc: "Pin formation & defend your current spot" },
+                  { id: "rush", k: 3, icon: "⚔️", title: "Rush & Capture", desc: "Storm Capture Zones & push enemies" },
+                  { id: "vehicles", k: 4, icon: "🚘", title: "Hunt Vehicles", desc: "Prioritize Iron Man, Tanks, Jets & Boats" },
+                ] as const
+              ).map((cmd) => {
+                const active = s.tribeOrder === cmd.id;
+                return (
+                  <button
+                    key={cmd.id}
+                    type="button"
+                    onClick={() => chooseOrder(cmd.id)}
+                    className={`rounded border-2 px-3 py-3 text-left transition-all ${
+                      active
+                        ? "border-white bg-sky-500 text-black shadow-lg"
+                        : "border-sky-400/50 bg-secondary/80 hover:bg-sky-500/30"
+                    }`}
+                  >
+                    <div className="text-sm font-black">[{cmd.k}] {cmd.icon} {cmd.title}</div>
+                    <div className="mt-0.5 text-[10px] opacity-80">{cmd.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+      {s.paused && !tp && !shopOpen && !cmdOpen && (
         <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-background/75 backdrop-blur-sm">
           <div className="w-[min(420px,92vw)] rounded-lg border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
             <h2 className="text-3xl font-black tracking-widest">PAUSED</h2>
@@ -1227,25 +1441,49 @@ export function HUD() {
         <Minimap />
         <div className="flex items-center gap-2">
           <div className="rounded bg-card/80 px-2.5 py-1 text-xs">{s.muted ? "🔇 (N)" : "🔊 (N)"}</div>
-          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">⏸ (P/Esc)</div>
+          <div className="rounded border border-amber-400/60 bg-amber-950/80 px-2.5 py-1 text-xs font-black text-amber-300">
+            💰 {s.credits} Cr (B)
+          </div>
           <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
         </div>
         {s.battleMode === "team" && (
-          <div className="grid grid-cols-4 gap-1 rounded border border-border bg-card/85 px-2 py-1 text-[11px] font-bold">
-            {TEAMS.map((t) => {
-              const count = s.teamCounts[t] + (s.playerTeam === t && s.phase !== "dead" ? 1 : 0);
-              const mine = s.playerTeam === t;
-              return (
-                <div
-                  key={t}
-                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 ${mine ? "ring-1 ring-white bg-white/10" : ""}`}
-                  style={{ color: TEAM_COLORS[t].light }}
-                >
-                  <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: TEAM_COLORS[t].hex }} />
-                  <span>{count}</span>
-                </div>
-              );
-            })}
+          <div className="space-y-1 rounded border border-border bg-card/85 p-1.5 text-[11px] font-bold">
+            <div className="grid grid-cols-4 gap-1">
+              {TEAMS.map((t) => {
+                const count = s.teamCounts[t] + (s.playerTeam === t && s.phase !== "dead" ? 1 : 0);
+                const mine = s.playerTeam === t;
+                const sc = s.teamScores[t];
+                return (
+                  <div
+                    key={t}
+                    className={`rounded px-1.5 py-0.5 ${mine ? "ring-1 ring-white bg-white/10" : ""}`}
+                    style={{ color: TEAM_COLORS[t].light }}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: TEAM_COLORS[t].hex }} />
+                      <span>{count}</span>
+                    </div>
+                    <div className="text-[9px] opacity-90">{sc}/{DOMINATION_TARGET}</div>
+                  </div>
+                );
+              })}
+            </div>
+            {s.captureZones.length > 0 && (
+              <div className="grid grid-cols-4 gap-1 pt-0.5">
+                {s.captureZones.map((cz) => {
+                  const col = cz.owner ? TEAM_COLORS[cz.owner].hex : cz.capturingTeam ? TEAM_COLORS[cz.capturingTeam].light : "#64748b";
+                  return (
+                    <div
+                      key={cz.id}
+                      className="rounded border px-1 py-0.5 text-center text-[9px]"
+                      style={{ borderColor: col, color: col }}
+                    >
+                      ⚑ {cz.name[0]} {cz.progress > 0 && cz.progress < 100 ? `${cz.progress}%` : ""}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         {s.stormLabel && (
@@ -1276,10 +1514,16 @@ export function HUD() {
         ))}
         {s.battleMode === "team" && (
           <div
-            className="mt-2 w-52 rounded border bg-card/85 px-2 py-1 text-xs font-bold"
+            className="mt-2 w-56 rounded border bg-card/85 px-2 py-1 text-xs font-bold"
             style={{ borderColor: TEAM_COLORS[s.playerTeam].hex, color: TEAM_COLORS[s.playerTeam].light }}
           >
-            🛡️ {TEAM_COLORS[s.playerTeam].name} Tribe · {s.teamCounts[s.playerTeam]} Bots{s.allyStatus.length > 0 ? ` + ${s.allyStatus.filter((a) => a.alive).length} Squad` : ""}
+            <div>🛡️ {TEAM_COLORS[s.playerTeam].name} Tribe · {s.teamCounts[s.playerTeam]} Bots{s.allyStatus.length > 0 ? ` + ${s.allyStatus.filter((a) => a.alive).length} Squad` : ""}</div>
+            <div className="text-[10px] text-sky-300">🧭 Order: {s.tribeOrder.toUpperCase()} (T) · Shop (B)</div>
+          </div>
+        )}
+        {s.battleMode !== "team" && (
+          <div className="mt-1 rounded border border-border bg-card/75 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+            🧭 Orders (T): {s.tribeOrder.toUpperCase()} · 💰 Shop (B)
           </div>
         )}
         {s.allyStatus.length > 0 && (
@@ -1385,8 +1629,10 @@ export function HUD() {
           </div>
           <div className="flex justify-between text-xs">
             <span>🛡 {s.inIronMan && s.ironManShield ? "∞" : s.shield}</span>
-            <span className={s.jetpackActive ? "font-bold text-emerald-300" : "text-amber-300"}>
-              🚀 {Math.round(s.jetpackFuel)}/{JETPACK_MAX_FUEL} {s.jetpackActive ? "· 180 KM/H (J)" : "(J)"}
+            <span className={s.overdriveLeft > 0 ? "animate-pulse font-black text-cyan-300" : s.jetpackActive ? "font-bold text-emerald-300" : "text-amber-300"}>
+              {s.overdriveLeft > 0
+                ? `⚡ OVERDRIVE ${s.overdriveLeft}s · 240 KM/H`
+                : `🚀 ${Math.round(s.jetpackFuel)}/${JETPACK_MAX_FUEL} ${s.jetpackActive ? "· 180 KM/H (J)" : "(J)"}`}
             </span>
             <span>❤ {Math.round(s.health)}</span>
           </div>

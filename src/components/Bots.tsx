@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, tickCaptureZones, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -67,11 +67,13 @@ export function Bots() {
 
     if (matchActive && runtime.grace > 0) runtime.grace -= dt;
     if (matchActive && currentMap === "backrooms") updateBackroomsFlow(store.zoneX, store.zoneZ);
+    tickCaptureZones(dt, matchActive);
 
     const player = runtime.player;
     const tune = DIFFICULTY_TUNING[store.difficulty];
     const teamMode = store.battleMode === "team";
     const playerTeam = store.playerTeam;
+    const tribeOrder = store.tribeOrder;
     const effSight = teamMode ? TEAM_SIGHT : SIGHT;
     const effFireRange = teamMode ? TEAM_FIRE_RANGE : FIRE_RANGE;
     const teamAlive: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
@@ -357,8 +359,8 @@ export function Bots() {
               }
             }
           }
-          if (Number.isNaN(seekX) && bot.landed && Math.random() < (teamMode ? 0.88 : 0.65)) {
-            let bestDist = currentMap === "mega" ? (teamMode ? 460 : 320) : (teamMode ? 260 : 150);
+          if (Number.isNaN(seekX) && bot.landed && Math.random() < (friendlyToPlayer && tribeOrder === "vehicles" ? 1 : teamMode ? 0.88 : 0.65)) {
+            let bestDist = friendlyToPlayer && tribeOrder === "vehicles" ? 640 : currentMap === "mega" ? (teamMode ? 460 : 320) : (teamMode ? 260 : 150);
             for (const v of runtime.vehicles) {
               if (v.destroyed || v.botDriver !== null || runtime.driving === v.id || Math.abs(v.y - bot.pos.y) > 5) continue;
               const d = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
@@ -402,8 +404,35 @@ export function Bots() {
               // Tribe guardian instinct: rush close to revive an injured player
               const ang = (bot.id % 12) * (Math.PI / 6);
               bot.dest.set(clampMap(player.x + Math.cos(ang) * 9), 0, clampMap(player.z + Math.sin(ang) * 9));
+            } else if (friendlyToPlayer && tribeOrder === "hold") {
+              const ha = runtime.holdAnchor ?? player;
+              const holdAng = (bot.id % 14) * ((Math.PI * 2) / 14);
+              const holdR = 9 + (bot.id % 4) * 5;
+              bot.dest.set(clampMap(ha.x + Math.cos(holdAng) * holdR), 0, clampMap(ha.z + Math.sin(holdAng) * holdR));
+            } else if (friendlyToPlayer && tribeOrder === "follow" && (bot.id % 2 === 0 || toPlayer < 85)) {
+              const wingAng = (bot.id % 16) * (Math.PI / 8) + runtime.clock * 0.08;
+              const wingR = 12 + (bot.id % 4) * 5.5;
+              bot.dest.set(clampMap(player.x + Math.cos(wingAng) * wingR), 0, clampMap(player.z + Math.sin(wingAng) * wingR));
+            } else if (runtime.captureZones.length > 0 && ((friendlyToPlayer && tribeOrder === "rush") || (!friendlyToPlayer && bot.id % 2 === 0))) {
+              // Contest / capture domination zones not currently owned by our team
+              let bestCap = null as (typeof runtime.captureZones)[number] | null;
+              let bestCapD = Infinity;
+              for (const cz of runtime.captureZones) {
+                if (cz.owner === bot.team) continue;
+                const dCap = Math.hypot(cz.x - bot.pos.x, cz.z - bot.pos.z);
+                if (dCap < bestCapD) { bestCapD = dCap; bestCap = cz; }
+              }
+              if (bestCap) {
+                const capAng = (bot.id % 10) * ((Math.PI * 2) / 10);
+                const capSpread = Math.min(bestCap.radius * 0.65, 14);
+                bot.dest.set(clampMap(bestCap.x + Math.cos(capAng) * capSpread), 0, clampMap(bestCap.z + Math.sin(capAng) * capSpread));
+              } else {
+                const teamSector = (bot.team ? ["red", "blue", "green", "yellow"].indexOf(bot.team) : 0) * (Math.PI / 2);
+                const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
+                const pushR = Math.min(store.zoneRadius * 0.45, 300);
+                bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
+              }
             } else if (friendlyToPlayer && (bot.id % 5 === 0 || toPlayer < 55)) {
-              // Escort & hold flanking wing around the player
               const wingAng = (bot.id % 16) * (Math.PI / 8) + runtime.clock * 0.08;
               const wingR = 16 + (bot.id % 4) * 7;
               bot.dest.set(clampMap(player.x + Math.cos(wingAng) * wingR), 0, clampMap(player.z + Math.sin(wingAng) * wingR));
@@ -1598,16 +1627,17 @@ export function Bots() {
           ally.repath = 0.45;
           // Early storm rotation, guardian instinct when player is low HP, otherwise tactical flanking & vehicle hunt
           const spreadAng = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.55;
-          const anchorX = Math.hypot(player.x - store.zoneX, player.z - store.zoneZ) <= store.zoneRadius ? player.x : store.zoneX;
-          const anchorZ = Math.hypot(player.x - store.zoneX, player.z - store.zoneZ) <= store.zoneRadius ? player.z : store.zoneZ;
-          const spreadR = 26 + (ally.id % 3) * 14;
+          const baseAnchor = tribeOrder === "hold" && runtime.holdAnchor ? runtime.holdAnchor : player;
+          const anchorX = Math.hypot(baseAnchor.x - store.zoneX, baseAnchor.z - store.zoneZ) <= store.zoneRadius ? baseAnchor.x : store.zoneX;
+          const anchorZ = Math.hypot(baseAnchor.x - store.zoneX, baseAnchor.z - store.zoneZ) <= store.zoneRadius ? baseAnchor.z : store.zoneZ;
+          const spreadR = tribeOrder === "hold" ? 12 + (ally.id % 3) * 6 : tribeOrder === "follow" ? 14 + (ally.id % 3) * 7 : 26 + (ally.id % 3) * 14;
           const formX = clampMap(anchorX + Math.cos(spreadAng) * spreadR);
           const formZ = clampMap(anchorZ + Math.sin(spreadAng) * spreadR);
 
           let vehX = NaN;
           let vehZ = NaN;
-          if (!allyMustRotate && store.vehiclesEnabled && ally.health >= 85 && Math.random() < 0.95) {
-            let bestVehD = currentMap === "mega" ? 540 : 360;
+          if (!allyMustRotate && store.vehiclesEnabled && ally.health >= 85 && Math.random() < (tribeOrder === "vehicles" ? 1 : 0.95)) {
+            let bestVehD = tribeOrder === "vehicles" ? 720 : currentMap === "mega" ? 540 : 360;
             for (const im of runtime.ironMen) {
               if (im.soloOnly || im.locked || im.mounted || im.pilotBotId !== null) continue;
               const d = Math.hypot(im.x - ally.pos.x, im.z - ally.pos.z);
@@ -1651,6 +1681,9 @@ export function Bots() {
             const idealR = targetDist < 12 ? 18 : 16;
             const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + strafeSign * 0.65;
             ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * idealR), 0, clampMap(targetBot.pos.z + Math.sin(ang) * idealR));
+          } else if (tribeOrder === "rush" && teamMode && runtime.captureZones.length > 0) {
+            let rushZone = runtime.captureZones.find((cz) => cz.owner !== playerTeam) ?? runtime.captureZones[0]!;
+            ally.dest.set(clampMap(rushZone.x + Math.cos(spreadAng) * 10), 0, clampMap(rushZone.z + Math.sin(spreadAng) * 10));
           } else if (currentMap === "backrooms" && distToPlayer > 24) {
             const wp = getBackroomsFlowTarget(ally.pos.x, ally.pos.y, ally.pos.z, player.x, player.z, false);
             ally.dest.set(wp.x, 0, wp.z);

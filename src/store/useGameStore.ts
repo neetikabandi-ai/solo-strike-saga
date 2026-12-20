@@ -8,7 +8,18 @@ export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
 export type VehicleMode = "all" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
 export type BattleMode = "royale" | "team";
+export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
 export type TeamColor = "red" | "blue" | "green" | "yellow";
+export const DOMINATION_TARGET = 500;
+export type CaptureHudZone = {
+  id: number;
+  name: string;
+  x: number;
+  z: number;
+  owner: TeamColor | null;
+  capturingTeam: TeamColor | null;
+  progress: number;
+};
 export const TEAMS: readonly TeamColor[] = ["red", "blue", "green", "yellow"];
 export const TEAM_COLORS: Record<TeamColor, { name: string; hex: string; light: string }> = {
   red: { name: "Red Team", hex: "#ef4444", light: "#fca5a5" },
@@ -94,6 +105,11 @@ type Data = {
   squadJumpFlash: { name: string; at: number } | null;
   supplyDropsActive: number;
   teamCounts: Record<TeamColor, number>;
+  teamScores: Record<TeamColor, number>;
+  captureZones: CaptureHudZone[];
+  tribeOrder: TribeOrder;
+  credits: number;
+  overdriveLeft: number;
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -122,6 +138,9 @@ type GameState = Data & {
   setSquadSize: (size: SquadSize) => void;
   setBattleMode: (mode: BattleMode) => void;
   setPlayerTeam: (team: TeamColor) => void;
+  setTribeOrder: (order: TribeOrder) => void;
+  spendCredits: (amount: number) => boolean;
+  addCredits: (amount: number) => void;
   setPaused: (paused: boolean) => void;
   togglePaused: () => void;
   grantSpecialWeapon: (kind: SpecialWeaponKind, sourceLabel: string) => void;
@@ -206,6 +225,11 @@ function initial(mapId: MapId = "city"): Data {
     squadJumpFlash: null,
     supplyDropsActive: 0,
     teamCounts: { red: 0, blue: 0, green: 0, yellow: 0 },
+    teamScores: { red: 0, blue: 0, green: 0, yellow: 0 },
+    captureZones: [],
+    tribeOrder: "follow",
+    credits: 100,
+    overdriveLeft: 0,
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
@@ -275,6 +299,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   setSquadSize: (squadSize) => set({ squadSize }),
   setBattleMode: (battleMode) => set({ battleMode }),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
+  setTribeOrder: (tribeOrder) => {
+    sound.uiClick();
+    const label =
+      tribeOrder === "follow" ? "FOLLOW & ESCORT ME" :
+      tribeOrder === "hold" ? "HOLD THIS POSITION" :
+      tribeOrder === "rush" ? "RUSH ZONES & ENEMIES" :
+      "HUNT VEHICLES";
+    set({ tribeOrder });
+    get().pushFeed(`🧭 Tribe Order: ${label}`);
+  },
+  spendCredits: (amount) => {
+    const s = get();
+    if (s.credits < amount) return false;
+    set({ credits: s.credits - amount });
+    return true;
+  },
+  addCredits: (amount) => set((s) => ({ credits: s.credits + Math.max(0, Math.round(amount)) })),
   setPaused: (paused) => set({ paused }),
   togglePaused: () =>
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
@@ -379,9 +420,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
     }
 
+    const earnedCredits = isBoss ? 200 : 50 + Math.min(4, streak - 1) * 20;
     set({
       kills: s.kills + 1,
       bossKills: s.bossKills + (isBoss ? 1 : 0),
+      credits: s.credits + earnedCredits,
       streak,
       streakText: streakLabel,
       streakAt: streakLabel ? now : s.streakAt,
@@ -392,9 +435,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       potions: nextPotions,
       jetpackFuel: nextFuel,
     });
-    if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+Mythic ${bossRewardLabel} & Supplies!)`);
-    else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel})`);
-    else get().pushFeed(`You eliminated ${name}`);
+    if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, Mythic ${bossRewardLabel}!)`);
+    else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
+    else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
   },
   recordShot: (hit, dmg = 0) =>
     set((s) => ({
@@ -407,10 +450,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   recordVehicleDestroyed: (name) =>
     set((s) => ({
       vehiclesDestroyed: s.vehiclesDestroyed + 1,
-      feed: [...s.feed, { id: ++feedId, text: `Destroyed ${name}` }].slice(-5),
+      credits: s.credits + 60,
+      feed: [...s.feed, { id: ++feedId, text: `Destroyed ${name} (+60 Cr)` }].slice(-5),
     })),
   recordDynamiteDetonation: (count = 1) =>
-    set((s) => ({ dynamiteDetonated: s.dynamiteDetonated + count })),
+    set((s) => ({ dynamiteDetonated: s.dynamiteDetonated + count, credits: s.credits + count * 15 })),
   updateMaxSpeed: (kmh) => {
     if (kmh > get().maxSpeedKmh) set({ maxSpeedKmh: Math.round(kmh) });
   },

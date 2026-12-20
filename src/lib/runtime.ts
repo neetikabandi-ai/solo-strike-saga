@@ -5,7 +5,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { DOMINATION_TARGET, getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
@@ -109,6 +109,17 @@ export type SupplyDrop = {
   opened: boolean;
   reward: SpecialWeaponKind;
 };
+export type CaptureZone = {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  owner: TeamColor | null;
+  capturingTeam: TeamColor | null;
+  progress: number;
+};
 export type AllyBot = {
   id: number;
   name: string;
@@ -195,6 +206,14 @@ export const runtime = {
   rockets: [] as Rocket[],
   supplyDrops: [] as SupplyDrop[],
   supplyDropVersion: 0,
+  captureZones: [] as CaptureZone[],
+  teamScores: { red: 0, blue: 0, green: 0, yellow: 0 } as Record<TeamColor, number>,
+  scoreTickAccum: 0,
+  captureHudAccum: 0,
+  holdAnchor: null as null | { x: number; z: number },
+  overdriveUntil: -1,
+  shopOpen: false,
+  cmdOpen: false,
   grapplePull: null as null | { x: number; y: number; z: number; t: number },
   muzzle: 0,
   grace: 0,
@@ -263,6 +282,14 @@ export function initRun() {
   runtime.alliesDropped = false;
   runtime.supplyDrops = [];
   runtime.supplyDropVersion++;
+  runtime.captureZones = [];
+  runtime.teamScores = { red: 0, blue: 0, green: 0, yellow: 0 };
+  runtime.scoreTickAccum = 0;
+  runtime.captureHudAccum = 0;
+  runtime.holdAnchor = null;
+  runtime.overdriveUntil = -1;
+  runtime.shopOpen = false;
+  runtime.cmdOpen = false;
   runtime.grapplePull = null;
   runtime.jetpackFuel = JETPACK_MAX_FUEL;
   runtime.jetpackActive = false;
@@ -639,6 +666,31 @@ export function initRun() {
     return null;
   });
 
+  if (isTeamBattle) {
+    const capNames = ["ALPHA", "BRAVO", "CHARLIE", "DELTA"];
+    const capDist = currentMap === "mega" ? 390 : currentMap === "backrooms" ? 115 : currentMap === "naval" ? 245 : 195;
+    const capR = currentMap === "mega" ? 32 : 22;
+    const capHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 24 : 38;
+    runtime.captureZones = capNames.map((name, idx) => {
+      const ang = idx * (Math.PI / 2) + 0.45;
+      const sx = clampMap(Math.cos(ang) * capDist);
+      const sz = clampMap(Math.sin(ang) * capDist);
+      const free = findFree(sx, sz, 2.2, capHint);
+      const gy = Math.max(0, groundAt(free.x, free.z, capHint + 4));
+      return {
+        id: idx,
+        name,
+        x: free.x,
+        y: gy,
+        z: free.z,
+        radius: capR,
+        owner: null,
+        capturingTeam: null,
+        progress: 0,
+      };
+    });
+  }
+
   useGameStore.setState({
     allyStatus: runtime.allies.map((a) => ({
       id: a.id,
@@ -649,6 +701,16 @@ export function initRun() {
       revivesLeft: a.revivesLeft,
     })),
     teamCounts: initTeamCounts,
+    teamScores: { red: 0, blue: 0, green: 0, yellow: 0 },
+    captureZones: runtime.captureZones.map((cz) => ({
+      id: cz.id,
+      name: cz.name,
+      x: cz.x,
+      z: cz.z,
+      owner: cz.owner,
+      capturingTeam: cz.capturingTeam,
+      progress: cz.progress,
+    })),
     supplyDropsActive: 0,
   });
 }
@@ -680,6 +742,229 @@ export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number
   useGameStore.setState({ supplyDropsActive: runtime.supplyDrops.filter((d) => !d.opened).length });
   useGameStore.getState().pushFeed("📦 Supply Drop incoming! Follow the sky beam or minimap crate!");
   return drop;
+}
+
+export const SHOP_CATALOG = [
+  { id: "refill", name: "Armor & Med Resupply", cost: 75, desc: "Full 100 HP & 100 Shield + 1 Potion & 1 Medkit", icon: "🛡" },
+  { id: "overdrive", name: "Jetpack Overdrive (25s)", cost: 120, desc: "Max fuel + 25s infinite turbo flight (240 km/h)", icon: "🚀" },
+  { id: "tribeMed", name: "Tribe Medic Wave", cost: 150, desc: "Heal +100 HP / +60 Shield & refresh revives for your Tribe", icon: "➕" },
+  { id: "supply", name: "Mythic Supply Drop", cost: 175, desc: "Calls an instant Mythic Weapon Supply Drop beside you", icon: "📦" },
+  { id: "airstrike", name: "Tactical Airstrike", cost: 250, desc: "7-bomb explosive barrage ahead of you / nearest cluster", icon: "☄️" },
+] as const;
+
+export type ShopPerkId = (typeof SHOP_CATALOG)[number]["id"];
+
+export function triggerPlayerAirstrike(px: number, py: number, pz: number, yaw: number) {
+  const fwdX = -Math.sin(yaw);
+  const fwdZ = -Math.cos(yaw);
+  let aimX = clampMap(px + fwdX * 50);
+  let aimZ = clampMap(pz + fwdZ * 50);
+  const teamMode = useGameStore.getState().battleMode === "team";
+  const playerTeam = useGameStore.getState().playerTeam;
+  let bestScore = Infinity;
+  for (const b of runtime.bots) {
+    if (!b.alive || !b.landed || (teamMode && b.team === playerTeam)) continue;
+    const dx = b.pos.x - px;
+    const dz = b.pos.z - pz;
+    const d = Math.hypot(dx, dz);
+    if (d < 12 || d > 170) continue;
+    const dot = (dx / d) * fwdX + (dz / d) * fwdZ;
+    if (dot < 0.35) continue;
+    const sc = d * (1.3 - dot);
+    if (sc < bestScore) { bestScore = sc; aimX = b.pos.x; aimZ = b.pos.z; }
+  }
+  const baseY = Math.max(groundAt(aimX, aimZ, py + 25), py) + 95;
+  for (let i = 0; i < 7; i++) {
+    const ang = (i / 7) * Math.PI * 2;
+    const rad = i === 0 ? 0 : 9 + (i % 3) * 7;
+    runtime.bombs.push({
+      id: Date.now() + Math.random() + i * 0.01,
+      x: clampMap(aimX + Math.cos(ang) * rad),
+      y: baseY + i * 11,
+      z: clampMap(aimZ + Math.sin(ang) * rad),
+      vx: fwdX * 14,
+      vy: -24,
+      vz: fwdZ * 14,
+      mega: false,
+      blastRadius: 34,
+    });
+  }
+  sound.missileLaunch();
+}
+
+export function buyShopReward(perkId: ShopPerkId): boolean {
+  const item = SHOP_CATALOG.find((x) => x.id === perkId);
+  if (!item) return false;
+  const st = useGameStore.getState();
+  if (!st.spendCredits(item.cost)) {
+    sound.uiClick();
+    st.pushFeed(`Need ${item.cost} Cr for ${item.name} (you have ${st.credits} Cr).`);
+    return false;
+  }
+  sound.consumableDone("shield");
+  if (perkId === "refill") {
+    useGameStore.setState((s) => ({
+      health: 100,
+      shield: 100,
+      potions: { shield: s.potions.shield + 1, med: s.potions.med + 1 },
+    }));
+    st.pushFeed("🛡 Armor & Med Resupply activated!");
+  } else if (perkId === "overdrive") {
+    runtime.jetpackFuel = JETPACK_MAX_FUEL;
+    runtime.overdriveUntil = runtime.clock + 25;
+    useGameStore.setState({ jetpackFuel: JETPACK_MAX_FUEL, overdriveLeft: 25 });
+    st.pushFeed("🚀 Jetpack Overdrive active for 25s (240 km/h, unlimited fuel)!");
+  } else if (perkId === "tribeMed") {
+    let healedCount = 0;
+    for (const a of runtime.allies) {
+      if (!a.alive) continue;
+      a.health = Math.min(a.maxHealth, a.health + 100);
+      a.shield = Math.min(a.maxShield, a.shield + 60);
+      a.revivesLeft = Math.max(a.revivesLeft, 1);
+      healedCount++;
+    }
+    if (st.battleMode === "team") {
+      for (const b of runtime.bots) {
+        if (!b.alive || b.team !== st.playerTeam) continue;
+        b.health = Math.min(b.maxHealth, b.health + 100);
+        b.shield = Math.min(b.maxShield, b.shield + 60);
+        b.revivesLeft = Math.max(b.revivesLeft ?? 0, 1);
+        healedCount++;
+      }
+    }
+    st.pushFeed(`➕ Tribe Medic Wave healed ${healedCount} teammates & refreshed revives!`);
+  } else if (perkId === "supply") {
+    spawnSupplyDrop(runtime.player.x, runtime.player.z, 24);
+  } else if (perkId === "airstrike") {
+    triggerPlayerAirstrike(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
+    st.pushFeed("☄️ Tactical Airstrike inbound on target area!");
+  }
+  return true;
+}
+
+export function tickCaptureZones(dt: number, matchActive: boolean) {
+  const store = useGameStore.getState();
+  if (store.battleMode !== "team" || runtime.captureZones.length === 0) return;
+  const teamPresence: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
+
+  for (const cz of runtime.captureZones) {
+    teamPresence.red = 0; teamPresence.blue = 0; teamPresence.green = 0; teamPresence.yellow = 0;
+    if (matchActive && Math.hypot(runtime.player.x - cz.x, runtime.player.z - cz.z) <= cz.radius) {
+      teamPresence[store.playerTeam] += 2;
+    }
+    for (const a of runtime.allies) {
+      if (a.alive && a.landed && Math.hypot(a.pos.x - cz.x, a.pos.z - cz.z) <= cz.radius) {
+        teamPresence[store.playerTeam]++;
+      }
+    }
+    for (const b of runtime.bots) {
+      if (!b.alive || !b.landed || !b.team) continue;
+      const dx = b.pos.x - cz.x;
+      const dz = b.pos.z - cz.z;
+      if (dx * dx + dz * dz <= cz.radius * cz.radius) {
+        teamPresence[b.team]++;
+        if (cz.owner === b.team) {
+          b.health = Math.min(b.maxHealth, b.health + 2.5 * dt);
+        }
+      }
+    }
+
+    let topTeam: TeamColor | null = null;
+    let topCount = 0;
+    let runnerUp = 0;
+    for (const t of TEAMS) {
+      const c = teamPresence[t];
+      if (c > topCount) {
+        runnerUp = topCount;
+        topCount = c;
+        topTeam = t;
+      } else if (c > runnerUp) {
+        runnerUp = c;
+      }
+    }
+
+    if (topTeam && topCount > runnerUp) {
+      const advantage = Math.min(4, topCount - runnerUp);
+      if (cz.owner && cz.owner !== topTeam) {
+        cz.capturingTeam = topTeam;
+        cz.progress -= (18 + advantage * 5) * dt;
+        if (cz.progress <= 0) {
+          cz.owner = null;
+          cz.progress = 0;
+        }
+      } else if (cz.owner === topTeam && cz.progress < 100) {
+        cz.capturingTeam = topTeam;
+        cz.progress = Math.min(100, cz.progress + 18 * dt);
+      } else if (!cz.owner) {
+        cz.capturingTeam = topTeam;
+        cz.progress = Math.min(100, cz.progress + (15 + advantage * 5) * dt);
+        if (cz.progress >= 100) {
+          cz.owner = topTeam;
+          cz.capturingTeam = null;
+          const label = topTeam.toUpperCase();
+          store.pushFeed(`⚑ ${label} TEAM captured Zone ${cz.name}!`);
+          if (topTeam === store.playerTeam) {
+            sound.streakChime(2);
+            const playerInside = Math.hypot(runtime.player.x - cz.x, runtime.player.z - cz.z) <= cz.radius * 1.6;
+            const bonus = playerInside ? 120 : 45;
+            store.addCredits(bonus);
+            store.pushFeed(`💰 Zone ${cz.name} secured (+${bonus} Cr)!`);
+          }
+        }
+      }
+    } else {
+      cz.capturingTeam = null;
+    }
+  }
+
+  runtime.scoreTickAccum += dt;
+  if (runtime.scoreTickAccum >= 0.5) {
+    const step = runtime.scoreTickAccum;
+    runtime.scoreTickAccum = 0;
+    for (const cz of runtime.captureZones) {
+      if (cz.owner) runtime.teamScores[cz.owner] += step * 2.2;
+    }
+    if (matchActive) {
+      for (const t of TEAMS) {
+        if (runtime.teamScores[t] >= DOMINATION_TARGET) {
+          const won = t === store.playerTeam;
+          sound.matchResult(won);
+          useGameStore.setState({
+            phase: won ? "won" : "dead",
+            teamScores: {
+              red: Math.round(runtime.teamScores.red),
+              blue: Math.round(runtime.teamScores.blue),
+              green: Math.round(runtime.teamScores.green),
+              yellow: Math.round(runtime.teamScores.yellow),
+            },
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  runtime.captureHudAccum += dt;
+  if (runtime.captureHudAccum >= 0.25) {
+    runtime.captureHudAccum = 0;
+    useGameStore.setState({
+      teamScores: {
+        red: Math.round(runtime.teamScores.red),
+        blue: Math.round(runtime.teamScores.blue),
+        green: Math.round(runtime.teamScores.green),
+        yellow: Math.round(runtime.teamScores.yellow),
+      },
+      captureZones: runtime.captureZones.map((cz) => ({
+        id: cz.id,
+        name: cz.name,
+        x: cz.x,
+        z: cz.z,
+        owner: cz.owner,
+        capturingTeam: cz.capturingTeam,
+        progress: Math.round(cz.progress),
+      })),
+    });
+  }
 }
 
 export function releaseBotVehicle(bot: Bot) {
