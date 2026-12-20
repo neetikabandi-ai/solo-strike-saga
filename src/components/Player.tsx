@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, allyIdFromTag, applyMapExplosion, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { addTracer, allyIdFromTag, applyMapExplosion, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, hitDynamiteAlongRay, hurtAlly, hurtBot, JETPACK_MAX_FUEL, JETPACK_SPEED, placeDynamite, runtime, syncAlliesToPlayer, teleportAllyNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -449,8 +449,6 @@ export function Player() {
       runtime.teleport = null;
       if (t.alliesToMe) {
         syncAlliesToPlayer(pos.x, height.current, pos.z);
-        sound.consumableDone("med");
-        store.pushFeed("🛡️ Teleported all of your tribe to you!");
         set({ tpRequest: null });
         pressed.clear();
         mouse.clicked = false;
@@ -763,12 +761,7 @@ export function Player() {
       if (pressed.has("KeyY")) {
         const ally = runtime.allies[tpReq.allyId];
         if (ally && ally.alive) {
-          const ang = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.8;
-          const free = findFree(clampMap(pos.x + Math.cos(ang) * 4), clampMap(pos.z + Math.sin(ang) * 4), 0.7, height.current);
-          const gy = groundAt(free.x, free.z, height.current + 4);
-          ally.pos.set(free.x, gy, free.z);
-          ally.dest.set(free.x, gy, free.z);
-          ally.targetBotId = -1;
+          teleportAllyNear(ally, pos.x, height.current, pos.z);
           ally.health = Math.min(ally.maxHealth, ally.health + 20);
           sound.consumableDone("med");
           store.pushFeed(`✚ Teleported ${ally.name} to safety (+20 HP)!`);

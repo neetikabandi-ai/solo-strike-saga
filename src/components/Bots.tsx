@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -1205,27 +1205,7 @@ export function Bots() {
 
       for (const ally of runtime.allies) {
         if (!ally.alive) {
-          if (ally.vehicle) {
-            const tag = allyDriverTag(ally.id);
-            if (ally.vehicle.kind === "car") {
-              const v = runtime.vehicles[ally.vehicle.id];
-              if (v && v.botDriver === tag) v.botDriver = null;
-            } else if (ally.vehicle.kind === "tank") {
-              const tk = runtime.tanks[ally.vehicle.id];
-              if (tk && tk.driverBotId === tag) tk.driverBotId = null;
-            } else if (ally.vehicle.kind === "hydrofoil") {
-              const hf = navalFleet.hydrofoils[ally.vehicle.id];
-              if (hf && hf.pilotBotId === tag) hf.pilotBotId = null;
-            } else if (ally.vehicle.kind === "aircraft") {
-              const ac = runtime.aircraft[ally.vehicle.id];
-              if (ac && ac.pilotBotId === tag) ac.pilotBotId = null;
-            } else if (ally.vehicle.kind === "ironman") {
-              const im = runtime.ironMen[ally.vehicle.id];
-              if (im && im.pilotBotId === tag) { im.pilotBotId = null; im.speed = 0; im.poisonAura = false; }
-            }
-            ally.vehicle = null;
-            ally.vehicleTime = 0;
-          }
+          releaseAllyVehicle(ally);
           ally.dying += dt;
           continue;
         }
@@ -1276,9 +1256,11 @@ export function Bots() {
         }
 
         const distToPlayer = Math.hypot(player.x - ally.pos.x, player.z - ally.pos.z);
+        const allyZoneDist = Math.hypot(ally.pos.x - store.zoneX, ally.pos.z - store.zoneZ);
+        const allyMustRotate = allyZoneDist > store.zoneRadius * 0.72;
 
         // Allies take real storm and lava damage instead of being immune
-        if (Math.hypot(ally.pos.x - store.zoneX, ally.pos.z - store.zoneZ) > store.zoneRadius) {
+        if (allyZoneDist > store.zoneRadius) {
           const stormDps = (STORM_DPS[store.stormStage] ?? 12) * tune.stormMul;
           if (hurtAlly(ally, stormDps * dt, "the Storm")) continue;
         }
@@ -1301,24 +1283,28 @@ export function Bots() {
           });
         }
 
+        // Smart threat prioritization: focus enemies threatening player, Gold Bosses, then closest visible foe
         EYE.set(ally.pos.x, ally.pos.y + 1.5, ally.pos.z);
         let targetBot = ally.targetBotId >= 0 ? runtime.bots[ally.targetBotId] : undefined;
         if (targetBot && (!targetBot.alive || !targetBot.landed)) targetBot = undefined;
         if (!targetBot && ally.scan <= 0) {
-          ally.scan = 0.25;
+          ally.scan = 0.2;
           ally.targetBotId = -1;
-          const scanR = ally.vehicle ? 140 : 72;
-          let bestD2 = scanR * scanR;
+          const scanR = ally.vehicle ? 175 : 105;
+          let bestScore = Infinity;
           let bestId = -1;
           for (const b of runtime.bots) {
             if (!b.alive || !b.landed) continue;
             const dx = b.pos.x - ally.pos.x;
             const dz = b.pos.z - ally.pos.z;
             const dy = b.pos.y - ally.pos.y;
-            if (Math.abs(dx) > scanR || Math.abs(dz) > scanR || Math.abs(dy) > 40) continue;
-            const d2 = dx * dx + dz * dz;
-            if (d2 < bestD2) {
-              bestD2 = d2;
+            if (Math.abs(dx) > scanR || Math.abs(dz) > scanR || Math.abs(dy) > 48) continue;
+            const d = Math.hypot(dx, dz);
+            if (d > scanR) continue;
+            const dPlayer = Math.hypot(b.pos.x - player.x, b.pos.z - player.z);
+            const score = d - (dPlayer < 38 ? 55 : 0) - (b.isBoss ? 22 : 0) - (b.aware ? 12 : 0);
+            if (score < bestScore) {
+              bestScore = score;
               bestId = b.id;
             }
           }
@@ -1339,7 +1325,7 @@ export function Bots() {
           targetDist = Math.hypot(targetBot.pos.x - ally.pos.x, targetBot.pos.z - ally.pos.z);
           TARGET.set(targetBot.pos.x, targetBot.pos.y + 1.4, targetBot.pos.z);
           RAY.copy(TARGET).sub(EYE).normalize();
-          if (targetDist > (ally.vehicle ? 180 : 75) || (!ally.vehicle && rayBlocked(EYE, RAY, Math.max(0, targetDist - 0.6)))) {
+          if (targetDist > (ally.vehicle ? 200 : 108) || (!ally.vehicle && rayBlocked(EYE, RAY, Math.max(0, targetDist - 0.6)))) {
             targetBot = undefined;
             ally.targetBotId = -1;
           }
@@ -1355,8 +1341,16 @@ export function Bots() {
         const myTag = allyDriverTag(ally.id);
         if (ally.vehicle) {
           ally.vehicleTime -= dt;
-          const destX = targetBot ? targetBot.pos.x : store.zoneX + Math.cos((ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2) * Math.min(120, store.zoneRadius * 0.4);
-          const destZ = targetBot ? targetBot.pos.z : store.zoneZ + Math.sin((ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2) * Math.min(120, store.zoneRadius * 0.4);
+          const destX = allyMustRotate
+            ? store.zoneX
+            : targetBot
+              ? targetBot.pos.x
+              : store.zoneX + Math.cos((ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2) * Math.min(120, store.zoneRadius * 0.4);
+          const destZ = allyMustRotate
+            ? store.zoneZ
+            : targetBot
+              ? targetBot.pos.z
+              : store.zoneZ + Math.sin((ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2) * Math.min(120, store.zoneRadius * 0.4);
 
           if (ally.vehicle.kind === "car") {
             const v = runtime.vehicles[ally.vehicle.id];
@@ -1364,16 +1358,21 @@ export function Bots() {
               ally.vehicle = null;
             } else {
               const targetYaw = Math.atan2(-(destX - v.x), -(destZ - v.z));
-              v.yaw = turnToward(v.yaw, targetYaw, 2.0, dt);
-              v.speed += (34 - v.speed) * (1 - Math.exp(-3 * dt));
+              v.yaw = turnToward(v.yaw, targetYaw, 2.2, dt);
+              v.speed += (36 - v.speed) * (1 - Math.exp(-3.2 * dt));
               const nx = clampMap(v.x - Math.sin(v.yaw) * v.speed * dt);
               const nz = clampMap(v.z - Math.cos(v.yaw) * v.speed * dt);
               const ng = groundAt(nx, nz, v.y + 1.5, 1.5);
-              if (!(currentMap === "naval" && ng < 0.7) && !collides(nx, nz, 1.5, v.y)) {
+              if (!(currentMap === "naval" && ng < 0.7) && !(currentMap === "mega" && isInMegaLava(nx, ng, nz)) && !collides(nx, nz, 1.5, v.y)) {
                 v.x = nx; v.z = nz; v.y = ng;
               } else {
-                v.yaw += (ally.id % 2 === 0 ? 1 : -1) * 1.1;
+                v.yaw += (ally.id % 2 === 0 ? 1 : -1) * 1.25;
                 v.speed *= 0.45;
+              }
+              if (targetBot && targetDist < 5.5 && v.speed > 12 && hurtBot(targetBot, 85)) {
+                store.pushFeed(`✚ ${ally.name} ran over ${targetBot.name}!`);
+                useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+                ally.targetBotId = -1;
               }
               ally.pos.set(v.x, v.y, v.z);
               ally.yaw = v.yaw;
@@ -1558,8 +1557,8 @@ export function Bots() {
         }
 
         if (ally.repath <= 0) {
-          ally.repath = 0.65;
-          // Spread squadmates evenly along radial sectors instead of bunching tightly together
+          ally.repath = 0.45;
+          // Early storm rotation, guardian instinct when player is low HP, otherwise tactical flanking & vehicle hunt
           const spreadAng = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.55;
           const anchorX = Math.hypot(player.x - store.zoneX, player.z - store.zoneZ) <= store.zoneRadius ? player.x : store.zoneX;
           const anchorZ = Math.hypot(player.x - store.zoneX, player.z - store.zoneZ) <= store.zoneRadius ? player.z : store.zoneZ;
@@ -1569,7 +1568,7 @@ export function Bots() {
 
           let vehX = NaN;
           let vehZ = NaN;
-          if (store.vehiclesEnabled && ally.health >= 85 && Math.random() < 0.95) {
+          if (!allyMustRotate && store.vehiclesEnabled && ally.health >= 85 && Math.random() < 0.95) {
             let bestVehD = currentMap === "mega" ? 540 : 360;
             for (const im of runtime.ironMen) {
               if (im.soloOnly || im.locked || im.mounted || im.pilotBotId !== null) continue;
@@ -1598,14 +1597,22 @@ export function Bots() {
             }
           }
 
-          if (!Number.isNaN(vehX)) {
+          if (allyMustRotate) {
+            ally.dest.set(clampMap(store.zoneX + Math.cos(spreadAng) * Math.min(80, store.zoneRadius * 0.4)), 0, clampMap(store.zoneZ + Math.sin(spreadAng) * Math.min(80, store.zoneRadius * 0.4)));
+          } else if (store.health < 55 && ally.revivesLeft > 0 && distToPlayer > 28) {
+            // Guardian instinct: rush close enough to revive an injured player
+            ally.dest.set(clampMap(player.x + Math.cos(spreadAng) * 8), 0, clampMap(player.z + Math.sin(spreadAng) * 8));
+          } else if (!Number.isNaN(vehX)) {
             ally.dest.set(vehX, 0, vehZ);
-          } else if (targetBot && ally.health < 85) {
+          } else if (targetBot && ally.health < 90) {
             const awayAng = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x);
-            ally.dest.set(clampMap(ally.pos.x + Math.cos(awayAng) * 18), 0, clampMap(ally.pos.z + Math.sin(awayAng) * 18));
-          } else if (targetBot && distToPlayer < 95) {
-            const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + (ally.id - 1) * 0.45;
-            ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * 14), 0, clampMap(targetBot.pos.z + Math.sin(ang) * 14));
+            ally.dest.set(clampMap(ally.pos.x + Math.cos(awayAng) * 22), 0, clampMap(ally.pos.z + Math.sin(awayAng) * 22));
+          } else if (targetBot) {
+            // Smart tactical circle-strafe & range control around active threat
+            const strafeSign = (ally.id + Math.floor(runtime.clock * 0.4)) % 2 === 0 ? 1 : -1;
+            const idealR = targetDist < 12 ? 18 : 16;
+            const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + strafeSign * 0.65;
+            ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * idealR), 0, clampMap(targetBot.pos.z + Math.sin(ang) * idealR));
           } else if (currentMap === "backrooms" && distToPlayer > 24) {
             const wp = getBackroomsFlowTarget(ally.pos.x, ally.pos.y, ally.pos.z, player.x, player.z, false);
             ally.dest.set(wp.x, 0, wp.z);
@@ -1616,22 +1623,29 @@ export function Bots() {
 
         DIR.set(ally.dest.x - ally.pos.x, 0, ally.dest.z - ally.pos.z);
         const moveDist = DIR.length();
-        ally.moving = moveDist > 1.3;
+        ally.moving = moveDist > 1.2 || !!targetBot;
         const faceX = targetBot ? targetBot.pos.x - ally.pos.x : ally.dest.x - ally.pos.x;
         const faceZ = targetBot ? targetBot.pos.z - ally.pos.z : ally.dest.z - ally.pos.z;
         if (Math.hypot(faceX, faceZ) > 0.2) {
-          ally.yaw = turnToward(ally.yaw, Math.atan2(faceX, faceZ), 9, dt);
+          ally.yaw = turnToward(ally.yaw, Math.atan2(faceX, faceZ), 11, dt);
         }
 
-        if (ally.moving) {
+        if (ally.moving && moveDist > 0.4) {
           DIR.normalize();
-          const sp = distToPlayer > 36 ? 11.5 : distToPlayer > 16 ? 8.2 : 6.0;
+          const sp = allyMustRotate || distToPlayer > 36 ? 12.2 : distToPlayer > 16 ? 8.6 : 6.4;
           const bx = ally.pos.x;
           const bz = ally.pos.z;
-          moveWithCollision(ally.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.5, ally.pos.y);
+          const tryX = ally.pos.x + DIR.x * sp * dt;
+          const tryZ = ally.pos.z + DIR.z * sp * dt;
+          if (!(currentMap === "mega" && isInMegaLava(tryX, ally.pos.y, tryZ))) {
+            moveWithCollision(ally.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.5, ally.pos.y);
+          }
           if (Math.hypot(ally.pos.x - bx, ally.pos.z - bz) < sp * dt * 0.2) {
-            const side = ally.id % 2 === 0 ? 1 : -1;
+            const side = ((ally.id + Math.floor(runtime.clock * 0.5)) % 2 === 0) ? 1 : -1;
             moveWithCollision(ally.pos, -DIR.z * side * sp * dt, DIR.x * side * sp * dt, 0.5, ally.pos.y);
+            if (Math.hypot(ally.pos.x - bx, ally.pos.z - bz) < sp * dt * 0.15) {
+              moveWithCollision(ally.pos, -DIR.x * sp * dt * 0.7, -DIR.z * sp * dt * 0.7, 0.5, ally.pos.y);
+            }
           }
           const nextFloor = groundAt(ally.pos.x, ally.pos.z, ally.pos.y + 1.4);
           if (nextFloor >= ally.pos.y - 1.5) ally.pos.y = nextFloor;
@@ -1639,17 +1653,17 @@ export function Bots() {
         }
 
         if (targetBot && ally.fireCd <= 0) {
-          ally.fireCd = ally.burst > 0 ? 0.14 : 0.75 + Math.random() * 0.4;
+          ally.fireCd = ally.burst > 0 ? 0.11 : 0.55 + Math.random() * 0.3;
           if (ally.burst > 0) ally.burst--;
-          else ally.burst = 3;
+          else ally.burst = 4;
           TARGET.set(
-            targetBot.pos.x + (Math.random() - 0.5) * 1.1,
-            targetBot.pos.y + 1.2 + (Math.random() - 0.5) * 0.6,
-            targetBot.pos.z + (Math.random() - 0.5) * 1.1,
+            targetBot.pos.x + (Math.random() - 0.5) * 0.65,
+            targetBot.pos.y + 1.25 + (Math.random() - 0.5) * 0.35,
+            targetBot.pos.z + (Math.random() - 0.5) * 0.65,
           );
           addTracer(EYE, TARGET, false, "ally");
           sound.distantShot(distToPlayer);
-          const dmg = targetDist < 22 ? 32 : 20;
+          const dmg = targetDist < 26 ? 36 : 24;
           store.recordDamageDealt(dmg);
           if (hurtBot(targetBot, dmg)) {
             store.pushFeed(`✚ Squadmate ${ally.name} eliminated ${targetBot.name}`);

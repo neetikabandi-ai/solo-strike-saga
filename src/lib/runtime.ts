@@ -6,6 +6,7 @@ import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, 
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
+import { isInMegaLava } from "./mega";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
 export { JETPACK_MAX_FUEL, TRAIN_Y };
@@ -639,19 +640,68 @@ export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number
   return drop;
 }
 
+export function releaseAllyVehicle(ally: AllyBot) {
+  if (!ally.vehicle) return;
+  const tag = allyDriverTag(ally.id);
+  if (ally.vehicle.kind === "car") {
+    const v = runtime.vehicles[ally.vehicle.id];
+    if (v && v.botDriver === tag) v.botDriver = null;
+  } else if (ally.vehicle.kind === "tank") {
+    const tk = runtime.tanks[ally.vehicle.id];
+    if (tk && tk.driverBotId === tag) tk.driverBotId = null;
+  } else if (ally.vehicle.kind === "hydrofoil") {
+    const hf = navalFleet.hydrofoils[ally.vehicle.id];
+    if (hf && hf.pilotBotId === tag) hf.pilotBotId = null;
+  } else if (ally.vehicle.kind === "aircraft") {
+    const ac = runtime.aircraft[ally.vehicle.id];
+    if (ac && ac.pilotBotId === tag) ac.pilotBotId = null;
+  } else if (ally.vehicle.kind === "ironman") {
+    const im = runtime.ironMen[ally.vehicle.id];
+    if (im && im.pilotBotId === tag) {
+      im.pilotBotId = null;
+      im.speed = 0;
+      im.poisonAura = false;
+    }
+  }
+  ally.vehicle = null;
+  ally.vehicleTime = 0;
+}
+
+export function teleportAllyNear(ally: AllyBot, px: number, py: number, pz: number, indexOffset = ally.id, count = Math.max(1, runtime.allies.length)) {
+  if (!ally.alive) return;
+  releaseAllyVehicle(ally);
+  ally.inBus = false;
+  ally.landed = true;
+  const ang = (indexOffset / Math.max(1, count)) * Math.PI * 2 + 0.8;
+  const ax = clampMap(px + Math.cos(ang) * 4.5);
+  const az = clampMap(pz + Math.sin(ang) * 4.5);
+  const baseHint = Math.max(groundAt(px, pz, py + 3), py);
+  const free = findFree(ax, az, 0.75, baseHint);
+  let gy = groundAt(free.x, free.z, baseHint + 3);
+  if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
+    free.x = px;
+    free.z = pz;
+    gy = Math.max(groundAt(px, pz, py + 3), py);
+  }
+  ally.pos.set(free.x, gy, free.z);
+  ally.dest.set(free.x, gy, free.z);
+  ally.targetBotId = -1;
+}
+
 export function syncAlliesToPlayer(px: number, py: number, pz: number) {
   for (let i = 0; i < runtime.allies.length; i++) {
-    const ally = runtime.allies[i]!;
-    if (!ally.alive) continue;
-    const ang = (i / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.8;
-    const ax = clampMap(px + Math.cos(ang) * 4.5);
-    const az = clampMap(pz + Math.sin(ang) * 4.5);
-    const free = findFree(ax, az, 0.8, py);
-    const gy = groundAt(free.x, free.z, py + 3);
-    ally.pos.set(free.x, gy, free.z);
-    ally.dest.set(free.x, gy, free.z);
-    ally.targetBotId = -1;
+    teleportAllyNear(runtime.allies[i]!, px, py, pz, i, runtime.allies.length);
   }
+  useGameStore.setState({
+    allyStatus: runtime.allies.map((a) => ({
+      id: a.id,
+      name: a.name,
+      health: a.health,
+      maxHealth: a.maxHealth,
+      alive: a.alive,
+      revivesLeft: a.revivesLeft,
+    })),
+  });
 }
 
 export function detonateRocket(

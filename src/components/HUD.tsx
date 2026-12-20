@@ -5,7 +5,7 @@ import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { allyIdFromTag, initRun, runtime } from "../lib/runtime";
+import { allyIdFromTag, initRun, runtime, syncAlliesToPlayer } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
@@ -377,7 +377,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   };
   const recallTribe = () => {
     sound.uiClick();
+    sound.consumableDone("med");
+    syncAlliesToPlayer(runtime.player.x, runtime.altitude, runtime.player.z);
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, alliesToMe: true };
+    useGameStore.setState({ tpRequest: null, paused: false });
+    useGameStore.getState().pushFeed("🛡️ Teleported all of your tribe to you!");
     onClose();
   };
   const goFuel = (fuelStation: number) => {
