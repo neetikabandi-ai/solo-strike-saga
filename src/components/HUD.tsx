@@ -1053,28 +1053,30 @@ export function HUD() {
               ))}
             </div>
           )}
-          <div className="mt-2.5 grid grid-cols-3 gap-2">
-            {(
-              [
-                [1, "Solo"],
-                [2, "Duo (+1 Ally)"],
-                [4, "Squad (+3 Allies)"],
-              ] as const
-            ).map(([sz, label]) => (
-              <button
-                key={sz}
-                type="button"
-                onClick={() => selectSquadSize(sz)}
-                className={`rounded border px-2 py-1.5 text-xs font-bold transition-colors ${
-                  s.squadSize === sz
-                    ? "border-sky-400 bg-sky-500 text-black"
-                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {s.battleMode !== "team" && (
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
+              {(
+                [
+                  [1, "Solo"],
+                  [2, "Duo (+1 Ally)"],
+                  [4, "Squad (+3 Allies)"],
+                ] as const
+              ).map(([sz, label]) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => selectSquadSize(sz)}
+                  className={`rounded border px-2 py-1.5 text-xs font-bold transition-colors ${
+                    s.squadSize === sz
+                      ? "border-sky-400 bg-sky-500 text-black"
+                      : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="mt-2 text-xs text-muted-foreground">
             {s.vehicleMode === "off"
               ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. ${getBossCount(s.mapId)} Gold Bosses!).`
@@ -1336,7 +1338,7 @@ export function HUD() {
             <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
               {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
               {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
-              {DIFFICULTY_TUNING[s.difficulty].label} · {s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
+              {DIFFICULTY_TUNING[s.difficulty].label} · {s.battleMode === "team" ? TEAM_COLORS[s.playerTeam].name : s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
             </p>
             <div className="mt-4 flex justify-center gap-4 text-sm font-bold">
               <span>Alive: {s.alive}</span>

@@ -596,7 +596,7 @@ export function initRun() {
   });
 
   const ALLY_NAMES = ["Valkyrie", "Nomad", "Echo"];
-  const allyCount = Math.max(0, state.squadSize - 1);
+  const allyCount = isTeamBattle ? 0 : Math.max(0, state.squadSize - 1);
   runtime.allies = Array.from({ length: allyCount }, (_, i) => {
     // Stagger random Battle Bus deboard times so each squadmate jumps visibly at different times
     const slotFrac = (i + 0.25 + Math.random() * 0.5) / Math.max(1, allyCount);

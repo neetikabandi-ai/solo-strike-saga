@@ -296,8 +296,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       vehiclesEnabled,
       opVehiclesEnabled: vehiclesEnabled,
     }),
-  setSquadSize: (squadSize) => set({ squadSize }),
-  setBattleMode: (battleMode) => set({ battleMode }),
+  setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
+  setBattleMode: (battleMode) => set({ battleMode, ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}) }),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
   setTribeOrder: (tribeOrder) => {
     sound.uiClick();
