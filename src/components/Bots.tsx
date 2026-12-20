@@ -2,32 +2,19 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtBot, placeDynamite, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, runtime, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED } from "../lib/fleet";
+import { isInMegaLava } from "../lib/mega";
 import { sound } from "../lib/sound";
 import { makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, updateHydrofoilSpeed, updateShipSpeed, updateSubmarineSpeed } from "../lib/naval";
-import { useGameStore } from "../store/useGameStore";
+import { STORM_DPS, useGameStore } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
 
 const SIGHT = 55;
 const FIRE_RANGE = 48;
 const BOT_SPEED = 4.2;
-
-function hurtAlly(ally: AllyBot, n: number): boolean {
-  if (!ally.alive) return false;
-  const abs = Math.min(ally.shield, n);
-  ally.shield -= abs;
-  ally.health -= n - abs;
-  if (ally.health <= 0) {
-    ally.health = 0;
-    ally.alive = false;
-    ally.dying = 0;
-    return true;
-  }
-  return false;
-}
 
 function releaseBotVehicle(bot: Bot) {
   if (!bot.vehicle) return;
@@ -615,6 +602,12 @@ export function Bots() {
                   store.pushFeed(`${bot.name} (Iron Man Poison) eliminated ${o.name}`);
                 }
               }
+              for (const ally of runtime.allies) {
+                if (!ally.alive) continue;
+                if (Math.hypot(ally.pos.x - im.x, ally.pos.y - im.y, ally.pos.z - im.z) <= 22) {
+                  hurtAlly(ally, tickDmg, `${bot.name} (Poison Aura)`);
+                }
+              }
             }
           }
 
@@ -1139,9 +1132,7 @@ export function Bots() {
               if (fightPlayer) {
                 store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * (bot.isBoss ? 1.35 : 1));
               } else if (targetingAlly && fightAlly) {
-                if (hurtAlly(fightAlly, (8 + Math.random() * 7) * (bot.isBoss ? 1.35 : 1))) {
-                  store.pushFeed(`✖ Squadmate ${fightAlly.name} was eliminated by ${bot.name}`);
-                }
+                hurtAlly(fightAlly, (12 + Math.random() * 9) * (bot.isBoss ? 1.4 : 1), bot.name);
               } else if (foe) {
                 foe.aware = true;
                 if (foe.target < 0) foe.target = bot.id;
@@ -1180,12 +1171,14 @@ export function Bots() {
         ally.repath -= dt;
 
         const distToPlayer = Math.hypot(player.x - ally.pos.x, player.z - ally.pos.z);
-        if (distToPlayer > 78 && runtime.piloting < 0 && !runtime.ironManMounted) {
-          const ang = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.7;
-          const free = findFree(clampMap(player.x + Math.cos(ang) * 5), clampMap(player.z + Math.sin(ang) * 5), 0.7, runtime.altitude);
-          const gy = Math.max(0, groundAt(free.x, free.z, runtime.altitude + 4));
-          ally.pos.set(free.x, gy, free.z);
-          ally.dest.set(free.x, gy, free.z);
+
+        // Allies take real storm and lava damage instead of being immune
+        if (Math.hypot(ally.pos.x - store.zoneX, ally.pos.z - store.zoneZ) > store.zoneRadius) {
+          const stormDps = (STORM_DPS[store.stormStage] ?? 12) * tune.stormMul;
+          if (hurtAlly(ally, stormDps * dt, "the Storm")) continue;
+        }
+        if (currentMap === "mega" && isInMegaLava(ally.pos.x, ally.pos.y, ally.pos.z)) {
+          if (hurtAlly(ally, 22 * dt, "Molten Lava")) continue;
         }
 
         EYE.set(ally.pos.x, ally.pos.y + 1.5, ally.pos.z);
@@ -1231,10 +1224,10 @@ export function Bots() {
           }
         }
 
-        if (!targetBot && ally.health < 120 && ally.medkits > 0 && ally.healCooldown <= 0) {
-          ally.health = ally.maxHealth;
+        if (!targetBot && ally.health < 90 && ally.medkits > 0 && ally.healCooldown <= 0) {
+          ally.health = Math.min(ally.maxHealth, ally.health + 75);
           ally.medkits--;
-          ally.healCooldown = 6;
+          ally.healCooldown = 8;
         }
 
         if (ally.repath <= 0) {
@@ -1264,7 +1257,7 @@ export function Bots() {
 
         if (ally.moving) {
           DIR.normalize();
-          const sp = distToPlayer > 22 ? 9.2 : 6.0;
+          const sp = distToPlayer > 36 ? 11.5 : distToPlayer > 16 ? 8.2 : 6.0;
           const bx = ally.pos.x;
           const bz = ally.pos.z;
           moveWithCollision(ally.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.5, ally.pos.y);

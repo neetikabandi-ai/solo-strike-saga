@@ -137,6 +137,7 @@ const BUS_SPEED = 55;
 export const runtime = {
   bots: [] as Bot[],
   allies: [] as AllyBot[],
+  alliesDropped: false,
   player: new THREE.Vector3(),
   playerYaw: 0,
   altitude: 0,
@@ -210,6 +211,7 @@ export function initRun() {
   runtime.cracks = [];
   runtime.debrisFx = [];
   runtime.rockets = [];
+  runtime.alliesDropped = false;
   runtime.supplyDrops = [];
   runtime.supplyDropVersion++;
   runtime.grapplePull = null;
@@ -557,10 +559,10 @@ export function initRun() {
     name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
     pos: new THREE.Vector3((i - 1) * 4, 0, 4),
     yaw: 0,
-    health: 260,
-    maxHealth: 260,
-    shield: 100,
-    maxShield: 100,
+    health: 150,
+    maxHealth: 150,
+    shield: 50,
+    maxShield: 50,
     alive: true,
     dying: 0,
     fireCd: 0.5,
@@ -571,7 +573,7 @@ export function initRun() {
     moving: false,
     targetBotId: -1,
     revivesLeft: 1,
-    medkits: 2,
+    medkits: 1,
     healCooldown: 0,
   }));
 
@@ -701,6 +703,7 @@ export function detonateRocket(
       break;
     }
   }
+  damageAlliesInRadius(x, y, z, ROCKET_RADIUS, 120, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : shooterAllyId === null ? "you" : undefined);
   if (playing && shooterAllyId === null) {
     const dp = Math.hypot(playerPos.x - x, playerHeight + 1 - y, playerPos.z - z);
     if (dp <= ROCKET_RADIUS) {
@@ -722,6 +725,51 @@ export function hurtBot(bot: Bot, n: number): boolean {
     return true;
   }
   return false;
+}
+
+export function hurtAlly(ally: AllyBot, n: number, killerLabel?: string): boolean {
+  if (!ally.alive || n <= 0) return false;
+  const abs = Math.min(ally.shield, n);
+  ally.shield -= abs;
+  ally.health -= n - abs;
+  if (ally.health <= 0) {
+    ally.health = 0;
+    ally.alive = false;
+    ally.dying = 0;
+    const store = useGameStore.getState();
+    store.pushFeed(`✖ Squadmate ${ally.name} was eliminated${killerLabel ? ` by ${killerLabel}` : ""}`);
+    useGameStore.setState({
+      allyStatus: runtime.allies.map((a) => ({
+        id: a.id,
+        name: a.name,
+        health: a.health,
+        maxHealth: a.maxHealth,
+        alive: a.alive,
+        revivesLeft: a.revivesLeft,
+      })),
+    });
+    return true;
+  }
+  return false;
+}
+
+export function damageAlliesInRadius(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  maxDmg: number,
+  killerLabel?: string,
+  falloff = true,
+) {
+  for (const ally of runtime.allies) {
+    if (!ally.alive) continue;
+    const dist = Math.hypot(ally.pos.x - x, ally.pos.y + 1 - y, ally.pos.z - z);
+    if (dist <= radius) {
+      const dmg = falloff ? Math.round(maxDmg * (1 - (dist / (radius + 4)) * 0.55)) : maxDmg;
+      hurtAlly(ally, dmg, killerLabel);
+    }
+  }
 }
 
 export function damageVehicle(
@@ -1001,6 +1049,7 @@ export function detonateDynamite(
     for (const ac of runtime.aircraft) {
       if (!ac.destroyed && Math.hypot(ac.x - d.x, ac.y - d.y, ac.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("aircraft", ac.id, 350, byPlayer);
     }
+    damageAlliesInRadius(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, 165, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : "dynamite");
 
     if (playing) {
       const dp = Math.hypot(playerPos.x - d.x, playerHeight + 1 - d.y, playerPos.z - d.z);
