@@ -375,6 +375,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, boss: true };
     onClose();
   };
+  const recallTribe = () => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, alliesToMe: true };
+    onClose();
+  };
   const goFuel = (fuelStation: number) => {
     sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, fuelStation };
@@ -387,6 +392,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   };
 
   const aliveBosses = runtime.bots.filter((b) => b.alive && b.isBoss);
+  const aliveAllies = runtime.allies.filter((a) => a.alive);
   let nearestBoss: (typeof aliveBosses)[number] | null = null;
   let nearestBossDist = Infinity;
   for (const b of aliveBosses) {
@@ -433,8 +439,8 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt · {aliveBosses.length} / {getBossCount(mapId)} Alive</h3>
-        <div className="mb-5 grid grid-cols-1 gap-2">
+        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt &amp; Tribe · {aliveBosses.length} / {getBossCount(mapId)} Bosses Alive</h3>
+        <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             disabled={!nearestBoss}
             onClick={goBoss}
@@ -454,6 +460,29 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               {nearestBoss
                 ? `(${Math.round(nearestBoss.pos.x)}, ${Math.round(nearestBoss.pos.z)}) · Drops Mythic Upgrade & Supplies`
                 : `All ${getBossCount(mapId)} bosses have been eliminated`}
+            </div>
+          </button>
+          <button
+            disabled={aliveAllies.length === 0}
+            onClick={recallTribe}
+            className={`rounded border-2 px-3 py-2 text-left text-sm transition-colors ${
+              aliveAllies.length > 0
+                ? "border-sky-400 bg-sky-950/60 hover:bg-sky-500 hover:text-black"
+                : "border-border bg-muted opacity-40 cursor-not-allowed"
+            }`}
+          >
+            <div className="flex items-center justify-between font-bold text-sky-300">
+              <span>🛡️ TP All of Tribe to You</span>
+              <span className="rounded bg-sky-400 px-1.5 py-0.5 text-[10px] font-black text-black">
+                {runtime.allies.length === 0 ? "SOLO" : `${aliveAllies.length}/${runtime.allies.length} ALIVE`}
+              </span>
+            </div>
+            <div className="text-[10px] opacity-80">
+              {runtime.allies.length === 0
+                ? "Switch to Duo or Squad mode in main menu"
+                : aliveAllies.length > 0
+                  ? `Summons ${aliveAllies.map((a) => a.name).join(", ")} to your position`
+                  : "All tribe squadmates have been eliminated"}
             </div>
           </button>
         </div>

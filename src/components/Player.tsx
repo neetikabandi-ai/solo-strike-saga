@@ -429,6 +429,15 @@ export function Player() {
     if (runtime.teleport && (phase === "playing" || phase === "dive" || phase === "bus")) {
       const t = runtime.teleport;
       runtime.teleport = null;
+      if (t.alliesToMe) {
+        syncAlliesToPlayer(pos.x, height.current, pos.z);
+        sound.consumableDone("med");
+        store.pushFeed("🛡️ Teleported all of your tribe to you!");
+        set({ tpRequest: null });
+        pressed.clear();
+        mouse.clicked = false;
+        return;
+      }
       runtime.driving = -1;
       runtime.piloting = -1;
       runtime.riding = -1;

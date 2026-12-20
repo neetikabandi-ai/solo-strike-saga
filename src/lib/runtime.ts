@@ -158,7 +158,7 @@ export const runtime = {
   vehicles: [] as Vehicle[],
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean; alliesToMe?: boolean },
   fuelStations: [] as FuelStation[],
   jetpackFuel: JETPACK_MAX_FUEL,
   jetpackActive: false,
@@ -642,9 +642,10 @@ export function syncAlliesToPlayer(px: number, py: number, pz: number) {
     const ax = clampMap(px + Math.cos(ang) * 4.5);
     const az = clampMap(pz + Math.sin(ang) * 4.5);
     const free = findFree(ax, az, 0.8, py);
-    const gy = Math.max(0, groundAt(free.x, free.z, py + 3));
+    const gy = groundAt(free.x, free.z, py + 3);
     ally.pos.set(free.x, gy, free.z);
     ally.dest.set(free.x, gy, free.z);
+    ally.targetBotId = -1;
   }
 }
 
