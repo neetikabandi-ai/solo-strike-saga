@@ -5,7 +5,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { DOMINATION_TARGET, getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
@@ -958,43 +958,10 @@ export function tickCaptureZones(dt: number, matchActive: boolean) {
     }
   }
 
-  runtime.scoreTickAccum += dt;
-  if (runtime.scoreTickAccum >= 0.5) {
-    const step = runtime.scoreTickAccum;
-    runtime.scoreTickAccum = 0;
-    for (const cz of runtime.captureZones) {
-      if (cz.owner) runtime.teamScores[cz.owner] += step * 2.2;
-    }
-    if (matchActive) {
-      for (const t of TEAMS) {
-        if (runtime.teamScores[t] >= DOMINATION_TARGET) {
-          const won = t === store.playerTeam;
-          sound.matchResult(won);
-          useGameStore.setState({
-            phase: won ? "won" : "dead",
-            teamScores: {
-              red: Math.round(runtime.teamScores.red),
-              blue: Math.round(runtime.teamScores.blue),
-              green: Math.round(runtime.teamScores.green),
-              yellow: Math.round(runtime.teamScores.yellow),
-            },
-          });
-          return;
-        }
-      }
-    }
-  }
-
   runtime.captureHudAccum += dt;
   if (runtime.captureHudAccum >= 0.25) {
     runtime.captureHudAccum = 0;
     useGameStore.setState({
-      teamScores: {
-        red: Math.round(runtime.teamScores.red),
-        blue: Math.round(runtime.teamScores.blue),
-        green: Math.round(runtime.teamScores.green),
-        yellow: Math.round(runtime.teamScores.yellow),
-      },
       captureZones: runtime.captureZones.map((cz) => ({
         id: cz.id,
         name: cz.name,

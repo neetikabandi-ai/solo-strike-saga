@@ -8,7 +8,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { DOMINATION_TARGET, getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -585,7 +585,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
 
         {battleMode === "team" && runtime.captureZones.length > 0 && (
           <>
-            <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">⚑ Domination Capture Zones (Race to {DOMINATION_TARGET} Pts)</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">⚑ Control Zones (HP Regen &amp; Credits · Eliminate All Enemy Teams to Win)</h3>
             <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {runtime.captureZones.map((cz) => {
                 const ownerCol = cz.owner ? TEAM_COLORS[cz.owner].hex : "#64748b";
@@ -1499,7 +1499,6 @@ export function HUD() {
               {TEAMS.map((t) => {
                 const count = s.teamCounts[t] + (s.playerTeam === t && s.phase !== "dead" ? 1 : 0);
                 const mine = s.playerTeam === t;
-                const sc = s.teamScores[t];
                 return (
                   <div
                     key={t}
@@ -1510,7 +1509,6 @@ export function HUD() {
                       <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: TEAM_COLORS[t].hex }} />
                       <span>{count}</span>
                     </div>
-                    <div className="text-[9px] opacity-90">{sc}/{DOMINATION_TARGET}</div>
                   </div>
                 );
               })}
