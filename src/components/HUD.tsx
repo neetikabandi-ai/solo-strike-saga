@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { setPauseHandlers } from "../lib/input";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
+import { MEGA_HALF } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { runtime, initRun } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, useGameStore, type SquadSize, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -141,11 +142,34 @@ function Minimap() {
         const st = useGameStore.getState();
         const naval = st.mapId === "naval";
         const backrooms = st.mapId === "backrooms";
-        const half = naval ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
+        const mega = st.mapId === "mega";
+        const half = naval ? ARCHIPELAGO_WORLD.size / 2 : mega ? MEGA_HALF : MAP_HALF;
         const m = (v: number) => ((v + half) / (half * 2)) * S;
         const sc = S / (half * 2);
-        ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : "#141827";
+        ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : mega ? "#272c38" : "#141827";
         ctx.fillRect(0, 0, S, S);
+        if (mega) {
+          // 5 Biomes on 5x5 km Minimap
+          ctx.fillStyle = "#6b7280";
+          ctx.fillRect(m(-2500), m(-2500), 1850 * sc, 1850 * sc); // NW Moon
+          ctx.fillStyle = "#dbeafe";
+          ctx.fillRect(m(650), m(-2500), 1850 * sc, 1850 * sc); // NE Alpine
+          ctx.fillStyle = "#b45309";
+          ctx.fillRect(m(-2500), m(650), 1850 * sc, 1850 * sc); // SW Desert
+          ctx.fillStyle = "#0369a1";
+          ctx.fillRect(m(650), m(650), 1850 * sc, 1850 * sc); // SE Cyber-Venice
+          ctx.fillStyle = "#475569";
+          ctx.fillRect(0, m(0) - 1, S, 2);
+          ctx.fillRect(m(0) - 1, 0, 2, S);
+          ctx.fillStyle = "#1c1917";
+          ctx.beginPath();
+          ctx.arc(m(0), m(0), 520 * sc, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ff4d00";
+          ctx.beginPath();
+          ctx.arc(m(0), m(0), 345 * sc, 0, Math.PI * 2);
+          ctx.fill();
+        }
         if (backrooms && backroomsMapCanvas) {
           ctx.drawImage(backroomsMapCanvas, 0, 0);
         }
@@ -289,6 +313,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const mapId = useGameStore((s) => s.mapId);
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
+  const mega = mapId === "mega";
   const city = mapId === "city";
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const opVehiclesEnabled = useGameStore((s) => s.opVehiclesEnabled);
@@ -372,7 +397,9 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-background/70">
       <div className="max-h-[90vh] w-[min(720px,94vw)] overflow-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-black tracking-widest">TELEPORT · {naval ? "ARCHIPELAGO" : backrooms ? "THE BACKROOMS" : "NEON CITY"}</h2>
+          <h2 className="text-2xl font-black tracking-widest">
+            TELEPORT · {naval ? "ARCHIPELAGO" : backrooms ? "THE BACKROOMS" : mega ? "5×5 KM MEGA (5 BIOMES)" : "NEON CITY"}
+          </h2>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-xs font-bold">
               <span>🔊 {Math.round(volume * 100)}%</span>
@@ -389,7 +416,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt · {aliveBosses.length} / 4 Alive</h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt · {aliveBosses.length} / {getBossCount(mapId)} Alive</h3>
         <div className="mb-5 grid grid-cols-1 gap-2">
           <button
             disabled={!nearestBoss}
@@ -409,7 +436,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
             <div className="text-[10px] opacity-80">
               {nearestBoss
                 ? `(${Math.round(nearestBoss.pos.x)}, ${Math.round(nearestBoss.pos.z)}) · Drops Mythic Upgrade & Supplies`
-                : "All 4 bosses have been eliminated"}
+                : `All ${getBossCount(mapId)} bosses have been eliminated`}
             </div>
           </button>
         </div>
@@ -609,7 +636,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : backrooms ? "Maze Sectors" : "Districts"}</h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-muted-foreground">{naval ? "Carrier & Islands" : backrooms ? "Maze Sectors" : mega ? "5 Biomes & Landmarks" : "Districts"}</h3>
         <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{POIS.map((d) => <Btn key={d.name} d={d} />)}</div>
         {city && (
           <>
@@ -708,26 +735,28 @@ export function HUD() {
   if (s.phase === "menu") {
     const naval = s.mapId === "naval";
     const backrooms = s.mapId === "backrooms";
-    const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : "Neon City";
+    const mega = s.mapId === "mega";
+    const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : mega ? "5×5 km Mega" : "Neon City";
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="max-w-lg rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
           <p className="mt-2 text-muted-foreground">Solo vs {getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
 
-          <div className="mt-5 grid grid-cols-3 gap-2">
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
                 ["city", "Neon City"],
                 ["naval", "Archipelago"],
                 ["backrooms", "The Backrooms"],
+                ["mega", "5×5 km Mega"],
               ] as const
             ).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => selectMap(id)}
-                className={`rounded border px-3 py-2.5 text-sm font-bold transition-colors ${
+                className={`rounded border px-2 py-2.5 text-xs font-bold transition-colors ${
                   s.mapId === id
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
@@ -799,18 +828,22 @@ export function HUD() {
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {s.vehicleMode === "off"
-              ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. 4 Gold Bosses!).`
+              ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. ${getBossCount(s.mapId)} Gold Bosses!).`
               : s.vehicleMode === "normal"
                 ? naval
                   ? "Archipelago · Normal Mode: Cars & Boats/Ships only (No Iron Man, Jets, Helis, Tanks, Subs or Hydrofoils)."
                   : backrooms
                     ? "The Backrooms · 500 bots · Normal Mode: Cars, Buses & Taxis only (No OP Suits, Jets, Helis, Tanks or Hydrofoils)."
-                    : "Neon City · Normal Mode: Cars, Buses, Taxis & Maglev Train only (No OP Suits, Jets, Helis, Tanks or Hydrofoils)."
+                    : mega
+                      ? "5×5 km Mega · All 5 Biomes (Volcano, 0.5g Moon Base, Alpine, Desert Dam & Cyber-Venice) · Normal Mode: Cars, Buses & Taxis!"
+                      : "Neon City · Normal Mode: Cars, Buses, Taxis & Maglev Train only (No OP Suits, Jets, Helis, Tanks or Hydrofoils)."
                 : naval
                   ? "Archipelago · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, bot subs, ships & nuking aircraft!"
                   : backrooms
                     ? "The Backrooms · 500 bots, 7-layer maze with stairs & open trapdoors, buses/taxis below, and Jets, Helis, Hydrofoils & Iron Man on Top Layer!"
-                    : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
+                    : mega
+                      ? "5×5 km Mega (5 Biomes) · Volcanic Caldera (lava!), 0.5g Moon Base, Alpine Glacier, Desert Dam & Cyber-Venice · 5 Biome Bosses, 240 bots & all vehicles!"
+                      : "Neon City · 4 Iron Man suits, 4 Gold Bosses, destructible vehicles, tanks, 2 hydrofoils & nuking jets!"}
           </p>
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
@@ -895,7 +928,7 @@ export function HUD() {
             {s.phase === "won" ? "WINNER WINNER CHICKEN DINNER!" : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
-            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} ·{" "}
+            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -906,7 +939,7 @@ export function HUD() {
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Bosses Slain</div>
-              <div className="text-xl font-black text-amber-400">{s.bossKills} / 4</div>
+              <div className="text-xl font-black text-amber-400">{s.bossKills} / {getBossCount(s.mapId)}</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
               <div className="text-[11px] text-muted-foreground">Accuracy</div>
@@ -953,14 +986,14 @@ export function HUD() {
           <div className="w-[min(420px,92vw)] rounded-lg border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
             <h2 className="text-3xl font-black tracking-widest">PAUSED</h2>
             <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
-              {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : "Neon City"} ·{" "}
+              {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
               {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
               {DIFFICULTY_TUNING[s.difficulty].label} · {s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
             </p>
             <div className="mt-4 flex justify-center gap-4 text-sm font-bold">
               <span>Alive: {s.alive}</span>
               <span>Kills: {s.kills}</span>
-              <span>Bosses: {s.bossKills}/4</span>
+              <span>Bosses: {s.bossKills}/{getBossCount(s.mapId)}</span>
             </div>
             <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
               <span>🔊 {Math.round(s.volume * 100)}%</span>
@@ -1079,6 +1112,11 @@ export function HUD() {
             📦 {s.supplyDropsActive} Supply Drop{s.supplyDropsActive > 1 ? "s" : ""} Active
           </div>
         )}
+        {s.biomeLabel && (
+          <div className="rounded border border-amber-400/50 bg-card/85 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+            {s.biomeLabel}
+          </div>
+        )}
       </div>
       <div className="absolute left-4 top-4 space-y-1 text-sm">
         {s.feed.map((f) => (
@@ -1109,6 +1147,11 @@ export function HUD() {
       {streakVisible && s.streakText && (
         <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 animate-pulse rounded border-2 border-amber-400 bg-red-950/90 px-5 py-1.5 text-lg font-black tracking-widest text-amber-300 shadow-lg">
           ⚡ {s.streakText}
+        </div>
+      )}
+      {s.inLava && (
+        <div className="absolute left-1/2 top-28 -translate-x-1/2 animate-pulse rounded border-2 border-orange-400 bg-red-950/90 px-4 py-1 text-sm font-black text-orange-200">
+          🔥 MOLTEN LAVA — BRIDGE, CLIMB OR JETPACK UP!
         </div>
       )}
       {!s.inZone && (

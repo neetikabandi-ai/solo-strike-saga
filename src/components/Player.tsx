@@ -9,6 +9,7 @@ import { sound, type ContinuousAudioState } from "../lib/sound";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { IRON_MAN_MACH40_SPEED, IRON_MAN_NORMAL_SPEED, MEGA_NUKE_RADIUS, NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
 import { ARCHIPELAGO_WORLD, HYDROFOIL_MACH30_SPEED, makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, SPEED_OF_SOUND_NAVAL, updateHydrofoilSpeed, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
+import { isInMegaLava, megaBiomeAt } from "../lib/mega";
 import { currentMap } from "../lib/world";
 import { STORM_DPS, useGameStore } from "../store/useGameStore";
 
@@ -40,6 +41,7 @@ export function Player() {
   const useT = useRef(0);
   const useKind = useRef<"shield" | "med">("shield");
   const zoneTick = useRef(0);
+  const lavaTick = useRef(0);
   const recoil = useRef(0);
   const bobT = useRef(0);
   const burstLeft = useRef(0);
@@ -163,6 +165,7 @@ export function Player() {
     if (keys.size > 0 || mouse.clicked || mouse.firing) sound.unlock();
 
     const naval = currentMap === "naval";
+    const mega = currentMap === "mega";
     const audioActive = phase === "bus" || phase === "dive" || phase === "playing";
     let audioMode: ContinuousAudioState["mode"] = "foot";
     let audioSpeed = 0;
@@ -705,7 +708,7 @@ export function Player() {
       runtime.gliding = glide;
       const diving = !glide && look.pitch < -0.6 && fwd > 0;
       const fall = glide ? 10 : diving ? 42 : 26;
-      const hs = glide ? 17 : diving ? 14 : 22;
+      const hs = (glide ? 17 : diving ? 14 : 22) * (mega ? 2.3 : 1);
       MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
       if (MOVE.lengthSq() > 0) {
         MOVE.normalize().multiplyScalar(hs * dt);
@@ -998,7 +1001,7 @@ export function Player() {
         let ny = hf.y + lift * dt;
 
         // Wrap across the airspace when flying at Mach 30 so edge clamping doesn't stall the craft
-        const edge = 1080;
+        const edge = mega ? 2700 : 1080;
         if (ny > 14) {
           if (nx > edge) nx -= edge * 2;
           else if (nx < -edge) nx += edge * 2;
@@ -1125,7 +1128,7 @@ export function Player() {
       let nz = im.z + MOVE.z;
 
       // Wrap high-altitude airspace at Mach 40 so edge clamping never stalls flight
-      const edge = 1080;
+      const edge = mega ? 2700 : 1080;
       if (ny > 14 && im.mach40) {
         if (nx > edge) nx -= edge * 2;
         else if (nx < -edge) nx += edge * 2;
@@ -1733,6 +1736,26 @@ export function Player() {
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
       if (jetFlying) store.updateMaxSpeed(180);
     }
+    const inMoonLowG = mega && pos.x < -650 && pos.z < -650;
+    const effGravity = inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
+    if (mega) {
+      const bInfo = megaBiomeAt(pos.x, pos.z);
+      const lavaNow = isInMegaLava(pos.x, height.current, pos.z);
+      if (store.biomeLabel !== bInfo.label || store.lowGravity !== inMoonLowG || store.inLava !== lavaNow) {
+        set({ biomeLabel: bInfo.label, lowGravity: inMoonLowG, inLava: lavaNow });
+      }
+      if (lavaNow) {
+        lavaTick.current += dt;
+        if (lavaTick.current >= 0.65) {
+          lavaTick.current = 0;
+          store.damage(14);
+        }
+      } else {
+        lavaTick.current = 0;
+      }
+    } else if (store.biomeLabel !== "" || store.inLava || store.lowGravity) {
+      set({ biomeLabel: "", inLava: false, lowGravity: false });
+    }
     const onGround = height.current <= floor + 0.001;
     if (runtime.grapplePull) {
       lastVy.current = 0;
@@ -1755,11 +1778,11 @@ export function Player() {
           }
         }
       } else if (k.has("Space") && onGround && vy.current <= 0) {
-        vy.current = 7.2;
+        vy.current = inMoonLowG ? 9.8 : 7.2;
         sound.jump();
       }
       lastVy.current = vy.current;
-      if (!jetFlying) vy.current -= GRAVITY * dt;
+      if (!jetFlying) vy.current -= effGravity * dt;
       height.current = Math.min(240, height.current + vy.current * dt);
     }
 

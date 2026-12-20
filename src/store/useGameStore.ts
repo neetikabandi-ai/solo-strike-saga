@@ -13,10 +13,17 @@ export type AllyHudStatus = { id: number; name: string; health: number; maxHealt
 export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
 export const BACKROOMS_BOTS = 500;
+export const MEGA_BOTS = 240;
 export function getTotalBots(mapId: MapId): number {
-  return mapId === "backrooms" ? BACKROOMS_BOTS : TOTAL_BOTS;
+  return mapId === "backrooms" ? BACKROOMS_BOTS : mapId === "mega" ? MEGA_BOTS : TOTAL_BOTS;
+}
+export function getBossCount(mapId: MapId): number {
+  return mapId === "mega" ? 5 : 4;
 }
 export const START_ZONE = 820;
+export function getStartZone(mapId: MapId): number {
+  return mapId === "mega" ? 2600 : START_ZONE;
+}
 /** Storm damage per second, by storm stage. */
 export const STORM_DPS = [1, 2, 4, 6, 8, 10, 12];
 
@@ -74,6 +81,9 @@ type Data = {
   prompt: string | null;
   allyStatus: AllyHudStatus[];
   supplyDropsActive: number;
+  biomeLabel: string;
+  inLava: boolean;
+  lowGravity: boolean;
 };
 
 type GameState = Data & {
@@ -162,8 +172,8 @@ function initial(mapId: MapId = "city"): Data {
     vehicleMaxHp: 0,
     vehicleName: null,
     alive: getTotalBots(mapId) + 1,
-    zoneRadius: START_ZONE,
-    zoneNext: START_ZONE,
+    zoneRadius: getStartZone(mapId),
+    zoneNext: getStartZone(mapId),
     zoneX: 0,
     zoneZ: 0,
     nextX: 0,
@@ -176,6 +186,9 @@ function initial(mapId: MapId = "city"): Data {
     prompt: null,
     allyStatus: [],
     supplyDropsActive: 0,
+    biomeLabel: "",
+    inLava: false,
+    lowGravity: false,
   };
 }
 
@@ -220,7 +233,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   setDifficulty: (difficulty) => set({ difficulty }),
   setMap: (mapId) =>
-    set((st) => (st.phase === "menu" ? { mapId, alive: getTotalBots(mapId) + 1 } : { mapId })),
+    set((st) =>
+      st.phase === "menu"
+        ? { mapId, alive: getTotalBots(mapId) + 1, zoneRadius: getStartZone(mapId), zoneNext: getStartZone(mapId) }
+        : { mapId },
+    ),
   setVehicleMode: (vehicleMode) =>
     set({
       vehicleMode,

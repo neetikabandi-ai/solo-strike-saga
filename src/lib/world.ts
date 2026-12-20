@@ -1,5 +1,6 @@
-﻿import * as THREE from "three";
+import * as THREE from "three";
 import { BACKROOMS_WORLD, breakBackroomsNavAt, resetBackroomsNav } from "./backrooms";
+import { MEGA_HALF, MEGA_WORLD } from "./mega";
 import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
 
 export type Box = {
@@ -579,7 +580,7 @@ export let currentMap: MapId = "city";
 let activeGroups: Group[] = [];
 const GCELL = 48;
 const GGRID = new Map<number, number[]>();
-let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length, BACKROOMS_WORLD.groups.length, 4096));
+let STAMP = new Uint32Array(Math.max(GROUPS.length, NAVAL_GROUPS.length, BACKROOMS_WORLD.groups.length, MEGA_WORLD.groups.length, 4096));
 let stampId = 0;
 
 function addBoxToGrid(b: Box) {
@@ -760,7 +761,7 @@ export function findFree(x: number, z: number, r = 0.8, y = 0): { x: number; z: 
 }
 
 export function mapHalf() {
-  return currentMap === "naval" ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
+  return currentMap === "mega" ? MEGA_HALF : currentMap === "naval" ? ARCHIPELAGO_WORLD.size / 2 : MAP_HALF;
 }
 
 export function clampMap(v: number) {
@@ -892,12 +893,17 @@ const BACKROOMS_DATA = {
   chests: BACKROOMS_WORLD.chests, pads: BACKROOMS_WORLD.pads, vehicles: BACKROOMS_WORLD.vehicleSpots,
   tops: BACKROOMS_WORLD.tops, pois: BACKROOMS_WORLD.pois, neon: BACKROOMS_WORLD.neon, lamps: BACKROOMS_WORLD.lamps,
 };
+const MEGA_DATA = {
+  obstacles: MEGA_WORLD.boxes,
+  chests: MEGA_WORLD.chests, pads: MEGA_WORLD.pads, vehicles: MEGA_WORLD.vehicleSpots,
+  tops: MEGA_WORLD.tops, pois: MEGA_WORLD.pois, neon: MEGA_WORLD.neon, lamps: MEGA_WORLD.lamps,
+};
 const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
 /** Swap every shared world table in place so all importers see the chosen map. */
 export function setWorldMap(id: MapId, force = false) {
   if (id === currentMap && !force) return;
   currentMap = id;
-  const d = id === "naval" ? NAVAL_DATA : id === "backrooms" ? BACKROOMS_DATA : CITY_DATA;
+  const d = id === "naval" ? NAVAL_DATA : id === "backrooms" ? BACKROOMS_DATA : id === "mega" ? MEGA_DATA : CITY_DATA;
   swap(OBSTACLES, d.obstacles.map((b) => ({ ...b })));
   swap(CHEST_SPOTS, d.chests);
   swap(PADS, d.pads);
@@ -958,9 +964,10 @@ export function breakWorldAt(bx: number, by: number, bz: number, radius: number)
   const remnants: Box[] = [];
   const broken: BrokenSample[] = [];
 
+  const half = mapHalf();
   for (const b of candidates) {
     // Keep outer perimeter boundary walls intact so players never fall off the world edge
-    if ((b.w > 900 || b.d > 900) && (Math.abs(b.x) > 640 || Math.abs(b.z) > 640)) continue;
+    if ((b.w > 900 || b.d > 900) && (Math.abs(b.x) > half - 120 || Math.abs(b.z) > half - 120)) continue;
 
     const hx = b.w / 2;
     const hz = b.d / 2;

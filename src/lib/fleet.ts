@@ -1,4 +1,5 @@
 import { BACKROOMS_TOP_Y, BACKROOMS_TRANSIT_LANES } from "./backrooms";
+import { MEGA_TRANSIT_LANES } from "./mega";
 import { CELL_W, mulberry32, TOWER_TOPS } from "./world";
 import type { MapId } from "./naval";
 
@@ -167,11 +168,28 @@ const BACKROOMS_JET_SPOTS = [
   [625, -585],
 ] as const;
 
+const MEGA_JET_SPOTS = [
+  [-1840, -1150],
+  [-1780, -1150],
+  [-1720, -1150],
+  [-1660, -1150],
+  [-1420, 1740],
+  [-1360, 1740],
+  [-1300, 1740],
+  [-1240, 1740],
+] as const;
+
 export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
   const list: Aircraft[] = [];
   const jets =
-    mapId === "naval" ? NAVAL_JET_SPOTS : mapId === "backrooms" ? BACKROOMS_JET_SPOTS : JET_SPOTS;
-  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : 0.4;
+    mapId === "naval"
+      ? NAVAL_JET_SPOTS
+      : mapId === "backrooms"
+        ? BACKROOMS_JET_SPOTS
+        : mapId === "mega"
+          ? MEGA_JET_SPOTS
+          : JET_SPOTS;
+  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : mapId === "mega" ? 0.6 : 0.4;
   const jetYaw = mapId === "city" ? Math.PI / 2 : -Math.PI / 2;
   jets.forEach(([x, z], i) => {
     const home = { x, y: jetY, z, yaw: jetYaw };
@@ -225,9 +243,21 @@ const BACKROOMS_TANK_SPOTS: [number, number, number][] = [
   [-336, 144, -Math.PI / 2],
 ];
 
+const MEGA_TANK_SPOTS: [number, number, number][] = [
+  [-1450, 1420, 0],
+  [-480, 0, Math.PI / 2],
+  [1450, -980, -Math.PI / 2],
+];
+
 export function makeTanks(mapId: MapId = "city"): Tank[] {
   const spots =
-    mapId === "naval" ? NAVAL_TANK_SPOTS : mapId === "backrooms" ? BACKROOMS_TANK_SPOTS : CITY_TANK_SPOTS;
+    mapId === "naval"
+      ? NAVAL_TANK_SPOTS
+      : mapId === "backrooms"
+        ? BACKROOMS_TANK_SPOTS
+        : mapId === "mega"
+          ? MEGA_TANK_SPOTS
+          : CITY_TANK_SPOTS;
   return spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
     id,
     name: `Tank ${id + 1}`,
@@ -267,15 +297,16 @@ export function makeTransit(mapId: MapId = "city"): Transit[] {
     let cz: number;
     let hx: number;
     let hz: number;
-    if (mapId === "backrooms") {
-      const ix0 = Math.floor(rnd() * (lanes.length - 1));
-      const ix1 = ix0 + 1 + Math.floor(rnd() * (lanes.length - 1 - ix0));
-      const iz0 = Math.floor(rnd() * (lanes.length - 1));
-      const iz1 = iz0 + 1 + Math.floor(rnd() * (lanes.length - 1 - iz0));
-      const x0 = lanes[ix0]!;
-      const x1 = lanes[ix1]!;
-      const z0 = lanes[iz0]!;
-      const z1 = lanes[iz1]!;
+    if (mapId === "backrooms" || mapId === "mega") {
+      const mLanes = mapId === "mega" ? MEGA_TRANSIT_LANES : lanes;
+      const ix0 = Math.floor(rnd() * (mLanes.length - 1));
+      const ix1 = ix0 + 1 + Math.floor(rnd() * (mLanes.length - 1 - ix0));
+      const iz0 = Math.floor(rnd() * (mLanes.length - 1));
+      const iz1 = iz0 + 1 + Math.floor(rnd() * (mLanes.length - 1 - iz0));
+      const x0 = mLanes[ix0]!;
+      const x1 = mLanes[ix1]!;
+      const z0 = mLanes[iz0]!;
+      const z1 = mLanes[iz1]!;
       cx = (x0 + x1) / 2;
       cz = (z0 + z1) / 2;
       hx = (x1 - x0) / 2;
@@ -348,9 +379,22 @@ const BACKROOMS_IRONMAN_SPOTS: [number, number, number][] = [
   [0, BACKROOMS_TOP_Y, 396],
 ];
 
+const MEGA_IRONMAN_SPOTS: [number, number, number][] = [
+  [0, 8, -38],
+  [-1450, 18, -1450],
+  [-1450, 20, 1180],
+  [1450, 2.8, 1450],
+];
+
 export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
   const spots =
-    mapId === "naval" ? NAVAL_IRONMAN_SPOTS : mapId === "backrooms" ? BACKROOMS_IRONMAN_SPOTS : CITY_IRONMAN_SPOTS;
+    mapId === "naval"
+      ? NAVAL_IRONMAN_SPOTS
+      : mapId === "backrooms"
+        ? BACKROOMS_IRONMAN_SPOTS
+        : mapId === "mega"
+          ? MEGA_IRONMAN_SPOTS
+          : CITY_IRONMAN_SPOTS;
   return spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
     id,
     name: id === 0 ? "Iron Man 1 (Solo)" : id === 3 ? "Iron Man 4 (Locked Bot)" : `Iron Man ${id + 1}`,

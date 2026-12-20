@@ -2,13 +2,13 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { runtime, spawnSupplyDrop } from "../lib/runtime";
 import { sound } from "../lib/sound";
-import { START_ZONE, useGameStore } from "../store/useGameStore";
+import { getStartZone, useGameStore } from "../store/useGameStore";
 
 export const MIN_FINAL_ZONE_RADIUS = 38;
 
 // Each stage: wait (seconds) then shrink over `shrink` seconds to `radius`.
 // Final circle stops at MIN_FINAL_ZONE_RADIUS so the storm never closes off the whole map.
-const STAGES = [
+const CLASSIC_STAGES = [
   { wait: 70, shrink: 45, radius: 420 },
   { wait: 40, shrink: 35, radius: 240 },
   { wait: 30, shrink: 30, radius: 135 },
@@ -17,18 +17,30 @@ const STAGES = [
   { wait: 15, shrink: 15, radius: MIN_FINAL_ZONE_RADIUS },
 ];
 
+const MEGA_STAGES = [
+  { wait: 65, shrink: 50, radius: 1450 },
+  { wait: 40, shrink: 40, radius: 800 },
+  { wait: 35, shrink: 35, radius: 420 },
+  { wait: 25, shrink: 25, radius: 200 },
+  { wait: 20, shrink: 20, radius: 95 },
+  { wait: 15, shrink: 15, radius: MIN_FINAL_ZONE_RADIUS },
+];
+
 export function ZoneController() {
   const runSeed = useGameStore((s) => s.runSeed);
+  const mapId = useGameStore((s) => s.mapId);
   const t = useRef(0);
   const stage = useRef(0);
-  const from = useRef({ r: START_ZONE, x: 0, z: 0 });
-  const to = useRef({ r: START_ZONE, x: 0, z: 0 });
+  const from = useRef({ r: getStartZone(mapId), x: 0, z: 0 });
+  const to = useRef({ r: getStartZone(mapId), x: 0, z: 0 });
   const lastLabel = useRef("");
   const warnedShrink = useRef(false);
   const dropCd = useRef(8);
 
+  const stagesFor = () => (useGameStore.getState().mapId === "mega" ? MEGA_STAGES : CLASSIC_STAGES);
+
   const pickNext = () => {
-    const s = STAGES[stage.current];
+    const s = stagesFor()[stage.current];
     if (!s) {
       const label = `Final Zone (${MIN_FINAL_ZONE_RADIUS}m safe)`;
       if (lastLabel.current !== label) {
@@ -60,13 +72,14 @@ export function ZoneController() {
   };
 
   useEffect(() => {
+    const startR = getStartZone(useGameStore.getState().mapId);
     t.current = 0;
     stage.current = 0;
     dropCd.current = 8;
     warnedShrink.current = false;
-    from.current = { r: START_ZONE, x: 0, z: 0 };
+    from.current = { r: startR, x: 0, z: 0 };
     pickNext();
-  }, [runSeed]);
+  }, [runSeed, mapId]);
 
   useFrame((_, raw) => {
     const store = useGameStore.getState();
@@ -85,7 +98,7 @@ export function ZoneController() {
       }
     }
 
-    const s = STAGES[stage.current];
+    const s = stagesFor()[stage.current];
     if (!s) return;
     t.current += dt;
     const waiting = t.current <= s.wait;

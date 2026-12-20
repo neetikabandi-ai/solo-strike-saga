@@ -1,4 +1,4 @@
-export type MapId = "city" | "naval" | "backrooms";
+export type MapId = "city" | "naval" | "backrooms" | "mega";
 
 export type NavalMat = "sand" | "grass" | "wood" | "metal" | "concrete" | "rock";
 
@@ -779,6 +779,15 @@ const BACKROOMS_HYDROFOIL_SPOTS: [number, number, number][] = [
   [0, 144, Math.PI],
 ];
 
+const MEGA_HYDROFOIL_SPOTS: [number, number, number][] = [
+  [1320, 1320, -Math.PI / 4],
+  [1580, 1580, (Math.PI * 3) / 4],
+  [1320, 1620, 0.5],
+  [1620, 1300, -1.8],
+  [-460, 0, Math.PI / 2],
+  [460, 0, -Math.PI / 2],
+];
+
 export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "all" | "normal" | "off" = "all") {
   const mode = vehicleMode === true ? "all" : vehicleMode === false ? "off" : vehicleMode;
   const includeOp = mode === "all";
@@ -794,7 +803,9 @@ export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "
       ? CITY_HYDROFOIL_SPOTS
       : mapId === "backrooms"
         ? BACKROOMS_HYDROFOIL_SPOTS
-        : HYDROFOIL_SPOTS;
+        : mapId === "mega"
+          ? MEGA_HYDROFOIL_SPOTS
+          : HYDROFOIL_SPOTS;
   if (includeOp) {
     navalFleet.hydrofoils.splice(
       0,

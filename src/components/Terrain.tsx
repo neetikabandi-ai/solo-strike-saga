@@ -1,6 +1,7 @@
-﻿import { useFrame, useLoader } from "@react-three/fiber";
+import { useFrame, useLoader } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
+import { MEGA_SIZE } from "../lib/mega";
 import { BACKROOMS_WORLD } from "../lib/backrooms";
 import { runtime } from "../lib/runtime";
 import type { MapId } from "../lib/naval";
@@ -148,6 +149,46 @@ export function Ground() {
         <mesh rotation-x={-Math.PI / 2} position-y={-0.6}>
           <planeGeometry args={[6000, 6000]} />
           <meshStandardMaterial color="#1f1c12" roughness={0.9} metalness={0.05} />
+        </mesh>
+      </group>
+    );
+  }
+
+  if (mapId === "mega") {
+    return (
+      <group>
+        {/* Lightweight 5x5 km expressway & base ground for IdeaPad iGPU performance */}
+        <mesh rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[MEGA_SIZE + 80, MEGA_SIZE + 80]} />
+          <meshStandardMaterial color="#272c38" roughness={0.88} metalness={0.08} />
+        </mesh>
+        {/* NW Orbital Moon Base plateau */}
+        <mesh rotation-x={-Math.PI / 2} position={[-1575, 0.04, -1575]}>
+          <planeGeometry args={[1850, 1850]} />
+          <meshStandardMaterial color="#6b7280" roughness={0.94} metalness={0.04} />
+        </mesh>
+        {/* NE Alpine Glacier snowfield */}
+        <mesh rotation-x={-Math.PI / 2} position={[1575, 0.04, -1575]}>
+          <planeGeometry args={[1850, 1850]} />
+          <meshStandardMaterial color="#dbeafe" roughness={0.9} metalness={0.04} />
+        </mesh>
+        {/* SW Desert Canyon sandstone plateau */}
+        <mesh rotation-x={-Math.PI / 2} position={[-1575, 0.04, 1575]}>
+          <planeGeometry args={[1850, 1850]} />
+          <meshStandardMaterial color="#b45309" roughness={0.92} metalness={0.04} />
+        </mesh>
+        {/* Central Volcanic Obsidian Rim + Glowing Molten Lava Basin */}
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.05, 0]}>
+          <circleGeometry args={[520, 48]} />
+          <meshStandardMaterial color="#1c1917" roughness={0.95} />
+        </mesh>
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.09, 0]}>
+          <circleGeometry args={[345, 48]} />
+          <meshBasicMaterial color="#ff4d00" toneMapped={false} />
+        </mesh>
+        <mesh rotation-x={-Math.PI / 2} position-y={-0.7}>
+          <planeGeometry args={[7000, 7000]} />
+          <meshStandardMaterial color="#090d16" roughness={0.6} />
         </mesh>
       </group>
     );
@@ -396,8 +437,10 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
     backroomsWallBump.dispose();
   }, [concrete, concreteBump, windows, backroomsWall, backroomsWallBump]);
   const backrooms = mapId === "backrooms";
-  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower" && (!backrooms || (b.kind !== "floor" && b.kind !== "step"))), [mapId, backrooms]);
-  const decks = useMemo(() => (backrooms ? OBSTACLES.filter((b) => b.visual !== false && (b.kind === "floor" || b.kind === "step")) : []), [mapId, backrooms]);
+  const mega = mapId === "mega";
+  const useDecks = backrooms || mega;
+  const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower" && (!useDecks || (b.kind !== "floor" && b.kind !== "step"))), [mapId, useDecks]);
+  const decks = useMemo(() => (useDecks ? OBSTACLES.filter((b) => b.visual !== false && (b.kind === "floor" || b.kind === "step")) : []), [mapId, useDecks]);
   const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
   const rocks = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "rock"), [mapId]);
   const solidRef = useRef<THREE.InstancedMesh>(null);
@@ -412,7 +455,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
   const syncWorldMeshes = (sList: Box[], dList: Box[], tList: Box[], rList: Box[]) => {
     populateBoxInstances(solidRef, sList);
-    if (backrooms) populateBoxInstances(deckRef, dList);
+    if (useDecks) populateBoxInstances(deckRef, dList);
     populateBoxInstances(towerRef, tList, !backrooms);
     if (rockRef.current) {
       const rCount = Math.min(rList.length, rockRef.current.instanceMatrix.count);
@@ -445,7 +488,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       if (b.visual === false) continue;
       if (b.kind === "tower") tList.push(b);
       else if (b.kind === "rock") rList.push(b);
-      else if (backrooms && (b.kind === "floor" || b.kind === "step")) dList.push(b);
+      else if (useDecks && (b.kind === "floor" || b.kind === "step")) dList.push(b);
       else sList.push(b);
     }
     syncWorldMeshes(sList, dList, tList, rList);
@@ -487,24 +530,24 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [solids, decks, towers, rocks, mapId, backrooms]);
+  }, [solids, decks, towers, rocks, mapId, backrooms, useDecks]);
 
   return (
     <group>
       <instancedMesh ref={solidRef} args={[undefined, undefined, Math.max(1, solids.length + 640)]} castShadow={mapId === "city"} receiveShadow={mapId === "city" || backrooms} frustumCulled={false}>
         <boxGeometry />
         <meshStandardMaterial
-          map={backrooms ? backroomsWall : concrete}
-          bumpMap={backrooms ? backroomsWallBump : concreteBump}
+          map={backrooms ? backroomsWall : mega ? undefined : concrete}
+          bumpMap={backrooms ? backroomsWallBump : mega ? undefined : concreteBump}
           bumpScale={backrooms ? 0.06 : 0.045}
-          roughness={backrooms ? 0.84 : 0.72}
-          metalness={backrooms ? 0.04 : 0.08}
+          roughness={backrooms ? 0.84 : 0.78}
+          metalness={backrooms ? 0.04 : 0.1}
         />
       </instancedMesh>
-      {backrooms && decks.length > 0 && (
-        <instancedMesh ref={deckRef} args={[undefined, undefined, Math.max(1, decks.length + 640)]} receiveShadow frustumCulled={false}>
+      {useDecks && decks.length > 0 && (
+        <instancedMesh ref={deckRef} args={[undefined, undefined, Math.max(1, decks.length + 640)]} receiveShadow={backrooms} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={concrete} bumpMap={concreteBump} bumpScale={0.04} roughness={0.82} />
+          <meshStandardMaterial map={mega ? undefined : concrete} bumpMap={mega ? undefined : concreteBump} bumpScale={0.04} roughness={0.82} />
         </instancedMesh>
       )}
       {backrooms && BACKROOMS_WORLD.hatches.length > 0 && (

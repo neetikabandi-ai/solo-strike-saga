@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
-import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, POIS, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
+import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, mapHalf, POIS, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
 import { assignStartingHelicopters, assignStartingIronManBots, assignStartingJets, assignStartingTanks, makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
-import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_COUNT, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
+import { assignStartingCarDrivers, assignStartingHydrofoilPilots, assignStartingShips, assignStartingSubmarines, BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, useGameStore } from "../store/useGameStore";
 import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
 
 export { JETPACK_MAX_FUEL, TRAIN_Y };
@@ -240,7 +240,20 @@ export function initRun() {
             { name: "West Roof Fuel", x: -384, z: -144, baseY: BACKROOMS_TOP_Y },
             { name: "South Roof Fuel", x: 144, z: 384, baseY: BACKROOMS_TOP_Y },
           ]
-        : [
+        : currentMap === "mega"
+          ? [
+              { name: "Volcano Citadel Fuel", x: 0, z: 36, baseY: 8 },
+              { name: "Volcano North Rim Fuel", x: 0, z: -495, baseY: 0 },
+              { name: "Moon Base Fuel", x: -1450, z: -1380, baseY: 0 },
+              { name: "Lunar Starport Fuel", x: -1780, z: -1150, baseY: 0 },
+              { name: "Alpine Lake Fuel", x: 1320, z: -1240, baseY: 0 },
+              { name: "Glacier Ridge Fuel", x: 1080, z: -1620, baseY: 0 },
+              { name: "Desert Airfield Fuel", x: -1350, z: 1740, baseY: 0 },
+              { name: "Mega Dam Top Fuel", x: -1450, z: 1180, baseY: 20 },
+              { name: "Cyber-Venice Fuel", x: 1450, z: 1450, baseY: 2.8 },
+              { name: "East Highway Fuel", x: 1450, z: 0, baseY: 0 },
+            ]
+          : [
             { name: "Central Plaza Fuel", x: 0, z: 32, baseY: 0 },
             { name: "Station Fuel Depot", x: -470, z: 35, baseY: 0 },
             { name: "Skyport Refuel Pad", x: 540, z: -470, baseY: 0 },
@@ -256,16 +269,17 @@ export function initRun() {
     return { id, name: fs.name, x: spot.x, y, z: spot.z };
   });
   const a = Math.random() * Math.PI * 2;
-  const off = (Math.random() - 0.5) * 500;
+  const off = (Math.random() - 0.5) * (currentMap === "mega" ? 1600 : 500);
   const px = -Math.sin(a) * off;
   const pz = Math.cos(a) * off;
-  const R = 760;
+  const R = currentMap === "mega" ? mapHalf() + 10 : 760;
+  const busSpd = currentMap === "mega" ? 135 : BUS_SPEED;
   const b = runtime.bus;
   b.sx = px - Math.cos(a) * R;
   b.sz = pz - Math.sin(a) * R;
   b.ex = px + Math.cos(a) * R;
   b.ez = pz + Math.sin(a) * R;
-  b.dur = (R * 2) / BUS_SPEED;
+  b.dur = (R * 2) / busSpd;
   b.yaw = Math.atan2(b.ex - b.sx, b.ez - b.sz);
 
   runtime.clock = 0;
@@ -330,7 +344,16 @@ export function initRun() {
             [-480, -480], [480, 480], [-480, 480], [-240, -240], [240, -240], [-240, 240],
             [336, 528], [-336, -528], [528, 144], [-528, -144],
           ]
-        : [
+        : currentMap === "mega"
+          ? [
+              [-140, 0], [140, 0], [0, -140], [0, 140], [0, -480], [0, 480],
+              [-1450, -1450], [-1680, -1450], [-1220, -1450], [-1780, -1150],
+              [1320, -1240], [1640, -1640], [1080, -1720], [1820, -1220],
+              [-1450, 1180], [-1350, 1740], [-1860, 1520], [-1060, 1560],
+              [1450, 1450], [1200, 1180], [1720, 1180], [1200, 1740],
+              [-950, 0], [950, 0], [0, -950], [0, 950], [-1450, 0], [1450, 0],
+            ]
+          : [
             [0, 18], [0, -18], [-32, 0], [32, 0], [-470, 25], [-470, -25],
             [600, -480], [545, -430], [645, -430], [600, 510], [-300, -300],
             [260, -200], [-220, 320], [220, 260], [-600, -560], [-600, 560],
@@ -404,6 +427,7 @@ export function initRun() {
   const diff = useGameStore.getState().difficulty;
   const tune = DIFFICULTY_TUNING[diff];
   const totalBots = getTotalBots(currentMap);
+  const bossCount = getBossCount(currentMap);
   runtime.bots = Array.from({ length: totalBots }, (_, i) => {
     const jump = b.dur * (0.08 + Math.random() * 0.85);
     busPos(jump / b.dur, TMP);
@@ -418,14 +442,21 @@ export function initRun() {
         best = p;
       }
     }
-    if (bd < 320 && Math.random() < 0.7) {
+    if (currentMap === "mega") {
+      // Spread bots evenly across all 5 biome POIs (and put 1 Boss inside each biome hub!)
+      const hub = i >= totalBots - bossCount
+        ? (POIS[[0, 3, 6, 9, 12][i - (totalBots - bossCount)] ?? 0] ?? POIS[0]!)
+        : (POIS[i % POIS.length] ?? best);
+      tx = hub.x + (Math.random() - 0.5) * 140;
+      tz = hub.z + (Math.random() - 0.5) * 140;
+    } else if (bd < 320 && Math.random() < 0.7) {
       tx = best.x + (Math.random() - 0.5) * 90;
       tz = best.z + (Math.random() - 0.5) * 90;
     }
     const cx = clampMap(tx);
     const cz = clampMap(tz);
     const brLayer = i % 3 === 0 ? BACKROOMS_TOP_Y : (i % 6) * BACKROOMS_LAYER_H;
-    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : 0;
+    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : currentMap === "mega" ? 12 : 0;
     const spot = findFree(cx, cz, 0.8, floorHint);
     const startingAircraftId =
       startingHelicopters.find((assignment) => assignment.botId === i)?.aircraftId ??
@@ -458,9 +489,9 @@ export function initRun() {
       ? undefined
       : navalFleet.vessels.find((vs) => vs.id === startingShipId);
     const spawnX = startingAircraft?.x ?? startingCar?.x ?? startingHydrofoil?.x ?? startingTank?.x ?? startingIronMan?.x ?? startingSub?.x ?? startingShip?.x ?? spot.x;
-    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, floorHint + 1.5) : 0);
+    const spawnY = startingAircraft?.y ?? startingCar?.y ?? startingHydrofoil?.y ?? startingTank?.y ?? startingIronMan?.y ?? startingSub?.y ?? (startingShip ? startingShip.y + startingShip.deckY : undefined) ?? (currentMap === "naval" ? groundAt(spot.x, spot.z, 40) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, floorHint + 1.5) : currentMap === "mega" ? groundAt(spot.x, spot.z, 25) : 0);
     const spawnZ = startingAircraft?.z ?? startingCar?.z ?? startingHydrofoil?.z ?? startingTank?.z ?? startingIronMan?.z ?? startingSub?.z ?? startingShip?.z ?? spot.z;
-    const isBoss = i >= totalBots - BOT_BOSS_COUNT;
+    const isBoss = i >= totalBots - bossCount;
     const isLockedIronMan = !!startingIronMan?.locked;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     const maxHealth = Math.round((isBoss || isLockedIronMan ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);

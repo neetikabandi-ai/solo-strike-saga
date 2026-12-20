@@ -324,7 +324,7 @@ export function Bots() {
             }
           }
           if (Number.isNaN(seekX) && bot.landed && Math.random() < 0.65) {
-            let bestDist = 150;
+            let bestDist = currentMap === "mega" ? 320 : 150;
             for (const v of runtime.vehicles) {
               if (v.destroyed || v.botDriver !== null || runtime.driving === v.id || Math.abs(v.y - bot.pos.y) > 5) continue;
               const d = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
@@ -898,7 +898,8 @@ export function Bots() {
         }
       } else if (bot.moving) {
         DIR.normalize();
-        const sp = outside ? BOT_SPEED * 1.7 : mustRotate || lowHp ? BOT_SPEED * 1.4 : BOT_SPEED;
+        const megaBoost = currentMap === "mega" ? 1.45 : 1;
+        const sp = (outside ? BOT_SPEED * 1.7 : mustRotate || lowHp ? BOT_SPEED * 1.4 : BOT_SPEED) * megaBoost;
         const bx = bot.pos.x, bz = bot.pos.z;
         moveWithCollision(bot.pos, DIR.x * sp * dt, DIR.z * sp * dt, 0.55, bot.pos.y);
         // stuck on a wall or interior pillar? steer diagonally then sideways
