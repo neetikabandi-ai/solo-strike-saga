@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, tickCaptureZones, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnSupplyDrop, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -25,6 +25,156 @@ function turnToward(current: number, target: number, maxTurn: number, dt: number
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   return current + THREE.MathUtils.clamp(diff, -maxTurn * dt, maxTurn * dt);
+}
+
+const LEADER_ORIGIN = new THREE.Vector3();
+const LEADER_DEST = new THREE.Vector3();
+
+function runEnemyLeaderAbilities(
+  bot: Bot,
+  dt: number,
+  matchActive: boolean,
+  engaged: boolean,
+  enemyX: number,
+  enemyZ: number,
+  enemyDist: number,
+  outside: boolean,
+  toPlayer: number,
+  player: THREE.Vector3,
+  store: ReturnType<typeof useGameStore.getState>,
+) {
+  if (!bot.isLeader || !bot.alive || !bot.landed) return;
+  bot.leaderCredits = (bot.leaderCredits ?? 0) + 3 * dt;
+  bot.leaderShopCd = Math.max(0, (bot.leaderShopCd ?? 0) - dt);
+  bot.leaderDynamiteCd = Math.max(0, (bot.leaderDynamiteCd ?? 0) - dt);
+  bot.leaderTpCd = Math.max(0, (bot.leaderTpCd ?? 0) - dt);
+  bot.leaderRecallCd = Math.max(0, (bot.leaderRecallCd ?? 0) - dt);
+
+  // 1. Access & open nearby chests just like players
+  if (!bot.vehicle) {
+    for (const ch of runtime.chests) {
+      if (ch.opened || Math.abs(ch.y - bot.pos.y) > 4.2) continue;
+      if (Math.hypot(ch.x - bot.pos.x, ch.z - bot.pos.z) <= 3.6) {
+        ch.opened = true;
+        runtime.chestVersion++;
+        bot.health = Math.min(bot.maxHealth, bot.health + 50);
+        bot.shield = Math.min(bot.maxShield, bot.shield + 60);
+        bot.medkits = Math.min(4, bot.medkits + 1);
+        bot.shieldPotions = Math.min(4, bot.shieldPotions + 1);
+        bot.leaderPowerMul = Math.min(1.65, (bot.leaderPowerMul ?? 1.15) + 0.12);
+        bot.leaderCredits = (bot.leaderCredits ?? 0) + 65;
+        if (toPlayer < 75) sound.chestOpen();
+        break;
+      }
+    }
+  }
+
+  if (!matchActive) return;
+
+  // 2. Unlimited Dynamite placement & detonation
+  if (!bot.vehicle && engaged && enemyDist < 34 && enemyDist > 7 && bot.leaderDynamiteCd <= 0) {
+    const dx = clampMap(bot.pos.x + (enemyX - bot.pos.x) * 0.45);
+    const dz = clampMap(bot.pos.z + (enemyZ - bot.pos.z) * 0.45);
+    const dy = groundAt(dx, dz, bot.pos.y + 3);
+    placeDynamite(dx, dy, dz, bot.yaw);
+    bot.leaderDynamiteCd = 6.5 + Math.random() * 3;
+  }
+  if (!bot.vehicle && engaged) {
+    for (const d of runtime.dynamites) {
+      if (d.exploded) continue;
+      if (Math.hypot(d.x - enemyX, d.z - enemyZ) <= 13 && Math.hypot(d.x - bot.pos.x, d.z - bot.pos.z) > 12) {
+        detonateDynamite(d, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
+        break;
+      }
+    }
+  }
+
+  // 3. Tactical Credit Shop (B Menu rewards)
+  if (bot.leaderShopCd <= 0) {
+    bot.leaderShopCd = 9 + Math.random() * 4;
+    const cr = bot.leaderCredits ?? 0;
+    if ((bot.health < bot.maxHealth * 0.52 || bot.shield < 55) && cr >= 75) {
+      bot.leaderCredits = cr - 75;
+      bot.health = bot.maxHealth;
+      bot.shield = bot.maxShield;
+      bot.medkits = Math.min(4, bot.medkits + 1);
+      bot.shieldPotions = Math.min(4, bot.shieldPotions + 1);
+      store.pushFeed(`🛡 ${bot.name} bought Armor & Med Resupply!`);
+    } else if (engaged && enemyDist < 135 && cr >= 250) {
+      bot.leaderCredits = cr - 250;
+      triggerLeaderAirstrike(bot, enemyX, enemyZ);
+      store.pushFeed(`☄️ ${bot.name} called a Tactical Airstrike!`);
+    } else if (cr >= 150) {
+      let hurtMates = 0;
+      for (const m of runtime.bots) {
+        if (m.alive && m.team === bot.team && m.health < m.maxHealth * 0.85 && Math.hypot(m.pos.x - bot.pos.x, m.pos.z - bot.pos.z) <= 95) {
+          hurtMates++;
+        }
+      }
+      if (hurtMates >= 2) {
+        bot.leaderCredits = cr - 150;
+        for (const m of runtime.bots) {
+          if (m.alive && m.team === bot.team && Math.hypot(m.pos.x - bot.pos.x, m.pos.z - bot.pos.z) <= 95) {
+            m.health = Math.min(m.maxHealth, m.health + 90);
+            m.shield = Math.min(m.maxShield, m.shield + 50);
+          }
+        }
+        store.pushFeed(`➕ ${bot.name} triggered a Tribe Medic Wave!`);
+      } else if (cr >= 120 && (bot.leaderOverdriveUntil ?? -1) < runtime.clock) {
+        bot.leaderCredits = cr - 120;
+        bot.leaderOverdriveUntil = runtime.clock + 20;
+        store.pushFeed(`⚡ ${bot.name} activated Overdrive!`);
+      }
+    } else if (cr >= 175 && !engaged && Math.random() < 0.4) {
+      bot.leaderCredits = cr - 175;
+      bot.leaderPowerMul = Math.min(1.65, (bot.leaderPowerMul ?? 1.15) + 0.14);
+      spawnSupplyDrop(bot.pos.x, bot.pos.z, 22);
+    }
+  }
+
+  // 4. Leader Teleport (M Menu self-TP) + TP other mobs of their team
+  const critEscape = outside || (bot.health < bot.maxHealth * 0.28 && engaged);
+  const targetZone = runtime.captureZones.find((cz) => cz.owner !== bot.team);
+  const wantFlagJump = !outside && !engaged && !!targetZone && Math.hypot(targetZone.x - bot.pos.x, targetZone.z - bot.pos.z) > 210;
+  if (bot.leaderTpCd <= 0 && (critEscape || wantFlagJump)) {
+    bot.leaderTpCd = 22;
+    LEADER_ORIGIN.set(bot.pos.x, bot.pos.y + 1.4, bot.pos.z);
+    const tx = wantFlagJump && targetZone ? targetZone.x + (Math.random() - 0.5) * 14 : store.zoneX + (Math.random() - 0.5) * Math.min(80, store.zoneRadius * 0.4);
+    const tz = wantFlagJump && targetZone ? targetZone.z + (Math.random() - 0.5) * 14 : store.zoneZ + (Math.random() - 0.5) * Math.min(80, store.zoneRadius * 0.4);
+    const spot = findFree(clampMap(tx), clampMap(tz), 0.9, Math.max(25, bot.pos.y + 6));
+    let gy = groundAt(spot.x, spot.z, Math.max(30, bot.pos.y + 8));
+    if (currentMap === "mega" && isInMegaLava(spot.x, gy, spot.z)) {
+      spot.x = store.zoneX;
+      spot.z = store.zoneZ;
+      gy = groundAt(spot.x, spot.z, 40);
+    }
+    releaseBotVehicle(bot);
+    bot.pos.set(spot.x, gy, spot.z);
+    bot.dest.set(spot.x, gy, spot.z);
+    bot.target = -1;
+    LEADER_DEST.set(spot.x, gy + 1.4, spot.z);
+    addTracer(LEADER_ORIGIN, LEADER_DEST, true, "rail");
+    store.pushFeed(`🌀 ${bot.name} teleported across the map!`);
+  }
+
+  const nearContestedFlag = runtime.captureZones.some((cz) => cz.owner !== bot.team && Math.hypot(cz.x - bot.pos.x, cz.z - bot.pos.z) < 42);
+  if (bot.leaderRecallCd <= 0 && !outside && !bot.vehicle && (engaged || nearContestedFlag)) {
+    const squadPull: Bot[] = [];
+    for (const mate of runtime.bots) {
+      if (!mate.alive || !mate.landed || mate.isLeader || mate.isBoss || mate.vehicle || mate.team !== bot.team) continue;
+      if (Math.hypot(mate.pos.x - bot.pos.x, mate.pos.z - bot.pos.z) > 65) {
+        squadPull.push(mate);
+        if (squadPull.length >= 8) break;
+      }
+    }
+    if (squadPull.length > 0) {
+      bot.leaderRecallCd = 24;
+      for (let i = 0; i < squadPull.length; i++) {
+        teleportTeamBotNear(squadPull[i]!, bot.pos.x, bot.pos.y, bot.pos.z, i, squadPull.length);
+      }
+      store.pushFeed(`🌀 ${bot.name} teleported ${squadPull.length} ${bot.team?.toUpperCase()} reinforcements!`);
+    }
+  }
 }
 
 const DIR = new THREE.Vector3();
@@ -268,6 +418,7 @@ export function Bots() {
       const mustRotate = zoneDist > store.zoneRadius * 0.75 - 15;
       const lowHp = bot.health < (teamMode ? 85 : 60) && (teamMode ? bot.medkits > 0 || bot.shield <= 0 : bot.shield <= 0);
       if (outside) bot.repath = Math.min(bot.repath, 0.3);
+      runEnemyLeaderAbilities(bot, dt, matchActive, engaged, enemyX, enemyZ, enemyDist, outside, toPlayer, player, store);
       bot.healCooldown = Math.max(0, bot.healCooldown - dt);
       if (bot.healCooldown <= 0) {
         const consumable = chooseBotConsumable({
@@ -356,6 +507,14 @@ export function Bots() {
                 if (im.soloOnly || im.mounted || im.pilotBotId !== null || Math.abs(im.y - bot.pos.y) > 25) continue;
                 const d = Math.hypot(im.x - bot.pos.x, im.z - bot.pos.z);
                 if (d < bestImSeek) { bestImSeek = d; seekX = im.x; seekZ = im.z; }
+              }
+            }
+            if (Number.isNaN(seekX) && bot.isLeader && Math.random() < 0.72) {
+              let bestChestDist = 175;
+              for (const ch of runtime.chests) {
+                if (ch.opened || Math.abs(ch.y - bot.pos.y) > 12) continue;
+                const d = Math.hypot(ch.x - bot.pos.x, ch.z - bot.pos.z);
+                if (d < bestChestDist) { bestChestDist = d; seekX = ch.x; seekZ = ch.z; }
               }
             }
           }
@@ -987,7 +1146,8 @@ export function Bots() {
       } else if (bot.moving) {
         DIR.normalize();
         const megaBoost = currentMap === "mega" ? 1.45 : 1;
-        const sp = (outside ? BOT_SPEED * (teamMode ? 1.85 : 1.7) : mustRotate || lowHp ? BOT_SPEED * (teamMode ? 1.55 : 1.4) : BOT_SPEED * (teamMode ? 1.28 : 1)) * megaBoost;
+        const leaderBoost = bot.isLeader && (bot.leaderOverdriveUntil ?? -1) > runtime.clock ? 1.62 : bot.isLeader ? 1.2 : 1;
+        const sp = (outside ? BOT_SPEED * (teamMode ? 1.85 : 1.7) : mustRotate || lowHp ? BOT_SPEED * (teamMode ? 1.55 : 1.4) : BOT_SPEED * (teamMode ? 1.28 : 1)) * megaBoost * leaderBoost;
         const bx = bot.pos.x, bz = bot.pos.z;
         const tryX = bot.pos.x + DIR.x * sp * dt;
         const tryZ = bot.pos.z + DIR.z * sp * dt;
@@ -1227,16 +1387,18 @@ export function Bots() {
           } else {
             addTracer(EYE, TARGET, true);
             sound.distantShot(toPlayer);
-            const accuracy = Math.max(teamMode ? 0.2 : 0.1, ((teamMode ? 0.68 : 0.5) - enemyDist * (teamMode ? 0.0065 : 0.008)) * tune.accMul * (bot.isBoss ? 1.25 : 1));
+            const accuracy = Math.max(teamMode ? 0.2 : 0.1, ((teamMode ? 0.68 : 0.5) - enemyDist * (teamMode ? 0.0065 : 0.008)) * tune.accMul * (bot.isBoss ? 1.25 : bot.isLeader ? 1.22 : 1));
+            const dmgScale = bot.isBoss ? 1.35 : bot.isLeader ? (bot.leaderPowerMul ?? 1.2) : 1;
             if (Math.random() < accuracy) {
               if (fightPlayer) {
-                store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * (bot.isBoss ? 1.35 : 1));
+                store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * dmgScale);
               } else if (targetingAlly && fightAlly) {
-                hurtAlly(fightAlly, (7 + Math.random() * 5) * (bot.isBoss ? 1.3 : 1), bot.name);
+                hurtAlly(fightAlly, (7 + Math.random() * 5) * dmgScale, bot.name);
               } else if (foe) {
                 foe.aware = true;
                 if (foe.target < 0) foe.target = bot.id;
-                if (hurtBot(foe, (9 + Math.random() * 8) * (bot.isBoss ? 1.35 : 1))) {
+                if (hurtBot(foe, (9 + Math.random() * 8) * dmgScale)) {
+                  if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
                   store.pushFeed(`${bot.name} eliminated ${foe.name}`);
                   if (bot.target === foe.id) bot.target = -1;
                 }
@@ -1782,7 +1944,7 @@ export function Bots() {
       const cy = camera.position.y;
       const cz = camera.position.z;
       for (const b of runtime.bots) {
-        if (b.isBoss || b.vehicle || b.inBus || (!b.alive && b.dying >= 6)) continue;
+        if (b.isBoss || b.isLeader || b.vehicle || b.inBus || (!b.alive && b.dying >= 6)) continue;
         const dx = b.pos.x - cx;
         const dy = b.pos.y - cy;
         const dz = b.pos.z - cz;
@@ -1807,7 +1969,7 @@ export function Bots() {
       ))}
       {usePooled ? (
         <>
-          {runtime.bots.filter((b) => b.isBoss).map((bot) => (
+          {runtime.bots.filter((b) => b.isBoss || b.isLeader).map((bot) => (
             <BotView key={`${runSeed}-boss-${bot.id}`} bot={bot} />
           ))}
           {Array.from({ length: BOT_POOL_SIZE }, (_, slotIdx) => (
@@ -1906,7 +2068,7 @@ function DistantBotProxies() {
     if (!bodyRef.current || !headRef.current) return;
     let count = 0;
     for (const bot of runtime.bots) {
-      if (bot.isBoss || bot.vehicle || bot.inBus || !bot.alive) continue;
+      if (bot.isBoss || bot.isLeader || bot.vehicle || bot.inBus || !bot.alive) continue;
       if (bot.id < MAX_PROXIES && isPooledMask[bot.id]) continue;
       if (count >= MAX_PROXIES) break;
       const bob = bot.landed && bot.moving ? Math.abs(Math.sin(runtime.clock * 9 + bot.id * 0.7)) * 0.14 : 0;
@@ -1991,7 +2153,7 @@ function BotView({ bot }: { bot: Bot }) {
     if (!group.current) return;
     group.current.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
     group.current.rotation.y = bot.yaw;
-    group.current.scale.setScalar(bot.isBoss ? 1.32 : 1);
+    group.current.scale.setScalar(bot.isBoss ? 1.32 : bot.isLeader ? 1.24 : 1);
     group.current.visible = !bot.inBus && !bot.vehicle && (bot.alive || bot.dying < 6);
     if (chuteRef.current) chuteRef.current.visible = !bot.inBus && !bot.landed && bot.alive;
     const next: SoldierClip = !bot.alive
@@ -2019,6 +2181,12 @@ function BotView({ bot }: { bot: Bot }) {
         <mesh position={[0, 2.58, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.2, 0.035, 6, 14]} />
           <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        </mesh>
+      )}
+      {bot.isLeader && (
+        <mesh position={[0, 2.62, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.25, 0.045, 6, 16]} />
+          <meshBasicMaterial color="#facc15" toneMapped={false} />
         </mesh>
       )}
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>

@@ -75,6 +75,7 @@ type Data = {
   using: string | null;
   kills: number;
   bossKills: number;
+  leaderKills: number;
   streak: number;
   streakText: string;
   streakAt: number;
@@ -148,7 +149,7 @@ type GameState = Data & {
   reset: () => void;
   damage: (n: number) => void;
   stormDamage: (n: number) => void;
-  addKill: (name: string, opts?: { isBoss?: boolean }) => void;
+  addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean }) => void;
   recordShot: (hit: boolean, dmg?: number) => void;
   recordDamageDealt: (dmg: number) => void;
   recordVehicleDestroyed: (name: string) => void;
@@ -195,6 +196,7 @@ function initial(mapId: MapId = "city"): Data {
     using: null,
     kills: 0,
     bossKills: 0,
+    leaderKills: 0,
     streak: 0,
     streakText: "",
     streakAt: 0,
@@ -377,6 +379,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   addKill: (name, opts) => {
     const s = get();
     const isBoss = !!opts?.isBoss;
+    const isLeader = !!opts?.isLeader;
     const now = Date.now();
     const streak = now - lastKillAt <= 8000 ? s.streak + 1 : 1;
     lastKillAt = now;
@@ -386,9 +389,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       streak === 4 ? "MEGA KILL!" :
       streak === 5 ? "RAMPAGE!" :
       streak >= 6 ? `UNSTOPPABLE! (${streak}x)` :
-      isBoss ? "BOSS ELIMINATED!" : "";
+      isBoss ? "BOSS ELIMINATED!" :
+      isLeader ? "ENEMY LEADER SLAIN!" : "";
 
-    if (isBoss) sound.bossAlert();
+    if (isBoss || isLeader) sound.bossAlert();
     else if (streak >= 2) sound.streakChime(streak);
     else sound.killChime();
 
@@ -418,12 +422,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
       nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
       nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
+    } else if (isLeader) {
+      nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
+      nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 90);
     }
 
-    const earnedCredits = isBoss ? 200 : 50 + Math.min(4, streak - 1) * 20;
+    const earnedCredits = isBoss ? 200 : isLeader ? 150 : 50 + Math.min(4, streak - 1) * 20;
     set({
       kills: s.kills + 1,
       bossKills: s.bossKills + (isBoss ? 1 : 0),
+      leaderKills: s.leaderKills + (isLeader ? 1 : 0),
       credits: s.credits + earnedCredits,
       streak,
       streakText: streakLabel,
@@ -433,9 +441,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       dynamiteSelected: isBoss ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
+      shield: isLeader ? Math.min(100, s.shield + 30) : s.shield,
       jetpackFuel: nextFuel,
     });
     if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, Mythic ${bossRewardLabel}!)`);
+    else if (isLeader) get().pushFeed(`👑 ENEMY LEADER SLAIN: ${name} (+${earnedCredits} Cr & Supplies!)`);
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
   },

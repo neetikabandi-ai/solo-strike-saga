@@ -45,6 +45,7 @@ export type Bot = {
   id: number;
   name: string;
   isBoss: boolean;
+  isLeader?: boolean;
   team: TeamColor | null;
   pos: THREE.Vector3;
   yaw: number;
@@ -77,6 +78,13 @@ export type Bot = {
   revivesLeft?: number;
   lastHurtAt?: number;
   tpRequestCd?: number;
+  leaderCredits?: number;
+  leaderShopCd?: number;
+  leaderDynamiteCd?: number;
+  leaderTpCd?: number;
+  leaderRecallCd?: number;
+  leaderOverdriveUntil?: number;
+  leaderPowerMul?: number;
 };
 
 export type Tracer = {
@@ -501,12 +509,15 @@ export function initRun() {
   const busDz = b.ez - b.sz;
   const busLen2 = Math.max(1, busDx * busDx + busDz * busDz);
   const initTeamCounts: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
+  const assignedLeaders = new Set<TeamColor>();
 
   runtime.bots = Array.from({ length: totalBots }, (_, i) => {
     const isBoss = i >= totalBots - bossCount;
     const teamIdx = i % 4;
     const team: TeamColor | null = isTeamBattle ? TEAMS[teamIdx]! : null;
     if (team) initTeamCounts[team]++;
+    const isLeader = isTeamBattle && !isBoss && !!team && team !== state.playerTeam && !assignedLeaders.has(team);
+    if (isLeader && team) assignedLeaders.add(team);
     let tx: number;
     let tz: number;
     if (isBoss) {
@@ -554,12 +565,13 @@ export function initRun() {
     const jumpT = THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
     const jumpAt = jumpT * b.dur;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
-    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH) * tune.hpMul);
-    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
+    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : isLeader ? 650 : BOT_MAX_HEALTH) * tune.hpMul);
+    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : isLeader ? 300 : BOT_MAX_SHIELD) * tune.hpMul);
     return {
       id: i,
-      name: isBoss ? `[BOSS] ${rawName}` : team ? `[${team.toUpperCase()}] ${rawName}` : rawName,
+      name: isBoss ? `[BOSS] ${rawName}` : isLeader ? `[${team!.toUpperCase()} LEADER] ${rawName}` : team ? `[${team.toUpperCase()}] ${rawName}` : rawName,
       isBoss,
+      isLeader,
       team,
       pos: new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
       yaw: Math.random() * Math.PI * 2,
@@ -587,11 +599,18 @@ export function initRun() {
       vehicle: null,
       vehicleTime: 0,
       healCooldown: Math.random() * 3,
-      medkits: isBoss ? 3 : 1,
-      shieldPotions: isBoss ? 3 : 2,
+      medkits: isBoss ? 3 : isLeader ? 2 : 1,
+      shieldPotions: isBoss || isLeader ? 3 : 2,
       revivesLeft: isTeamBattle && team === state.playerTeam ? 1 : 0,
       lastHurtAt: -99,
       tpRequestCd: 0,
+      leaderCredits: isLeader ? 150 : 0,
+      leaderShopCd: isLeader ? 6 + Math.random() * 4 : 99,
+      leaderDynamiteCd: isLeader ? 3 : 99,
+      leaderTpCd: isLeader ? 12 + Math.random() * 5 : 99,
+      leaderRecallCd: isLeader ? 18 + Math.random() * 6 : 99,
+      leaderOverdriveUntil: -1,
+      leaderPowerMul: isLeader ? 1.15 : 1,
     };
   });
 
@@ -754,6 +773,35 @@ export const SHOP_CATALOG = [
 
 export type ShopPerkId = (typeof SHOP_CATALOG)[number]["id"];
 
+function spawnAirstrikeBombs(
+  aimX: number,
+  aimZ: number,
+  baseY: number,
+  vx: number,
+  vz: number,
+  count: number,
+  blastRadius: number,
+  shooterBotId?: number,
+) {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2;
+    const rad = i === 0 ? 0 : 9 + (i % 3) * 7;
+    runtime.bombs.push({
+      id: Date.now() + Math.random() + i * 0.01,
+      x: clampMap(aimX + Math.cos(ang) * rad),
+      y: baseY + i * 11,
+      z: clampMap(aimZ + Math.sin(ang) * rad),
+      vx,
+      vy: -24,
+      vz,
+      mega: false,
+      blastRadius,
+      ...(shooterBotId !== undefined ? { shooterBotId } : {}),
+    });
+  }
+  sound.missileLaunch();
+}
+
 export function triggerPlayerAirstrike(px: number, py: number, pz: number, yaw: number) {
   const fwdX = -Math.sin(yaw);
   const fwdZ = -Math.cos(yaw);
@@ -774,22 +822,12 @@ export function triggerPlayerAirstrike(px: number, py: number, pz: number, yaw: 
     if (sc < bestScore) { bestScore = sc; aimX = b.pos.x; aimZ = b.pos.z; }
   }
   const baseY = Math.max(groundAt(aimX, aimZ, py + 25), py) + 95;
-  for (let i = 0; i < 7; i++) {
-    const ang = (i / 7) * Math.PI * 2;
-    const rad = i === 0 ? 0 : 9 + (i % 3) * 7;
-    runtime.bombs.push({
-      id: Date.now() + Math.random() + i * 0.01,
-      x: clampMap(aimX + Math.cos(ang) * rad),
-      y: baseY + i * 11,
-      z: clampMap(aimZ + Math.sin(ang) * rad),
-      vx: fwdX * 14,
-      vy: -24,
-      vz: fwdZ * 14,
-      mega: false,
-      blastRadius: 34,
-    });
-  }
-  sound.missileLaunch();
+  spawnAirstrikeBombs(aimX, aimZ, baseY, fwdX * 14, fwdZ * 14, 7, 34);
+}
+
+export function triggerLeaderAirstrike(leader: Bot, targetX: number, targetZ: number) {
+  const baseY = Math.max(groundAt(targetX, targetZ, leader.pos.y + 25), leader.pos.y) + 90;
+  spawnAirstrikeBombs(targetX, targetZ, baseY, 0, 0, 5, 28, leader.id);
 }
 
 export function buyShopReward(perkId: ShopPerkId): boolean {
@@ -909,6 +947,9 @@ export function tickCaptureZones(dt: number, matchActive: boolean) {
             const bonus = playerInside ? 120 : 45;
             store.addCredits(bonus);
             store.pushFeed(`💰 Zone ${cz.name} secured (+${bonus} Cr)!`);
+          } else {
+            const leader = runtime.bots.find((b) => b.alive && b.isLeader && b.team === topTeam);
+            if (leader) leader.leaderCredits = (leader.leaderCredits ?? 0) + 85;
           }
         }
       }
@@ -1135,13 +1176,15 @@ export function detonateRocket(
       }
       if (hurtBot(b, dmg)) {
         if (shooterBotId === null && shooterAllyId === null) {
-          store.addKill(b.name, { isBoss: b.isBoss });
+          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
         } else if (shooterAllyId !== null) {
           const ally = runtime.allies[shooterAllyId];
           store.pushFeed(`✚ ${ally?.name ?? "Ally"} rocketed ${b.name}`);
           useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
         } else {
-          store.pushFeed(`${runtime.bots[shooterBotId!]?.name ?? "Bot"} rocketed ${b.name}`);
+          const kBot = runtime.bots[shooterBotId!];
+          if (kBot?.isLeader) kBot.leaderCredits = (kBot.leaderCredits ?? 0) + 50;
+          store.pushFeed(`${kBot?.name ?? "Bot"} rocketed ${b.name}`);
         }
       }
     }
@@ -1508,9 +1551,10 @@ export function detonateDynamite(
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
         killedAny = true;
         if (shooterBotId === null) {
-          store.addKill(b.name, { isBoss: b.isBoss });
+          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
         } else {
           const killer = runtime.bots[shooterBotId];
+          if (killer?.isLeader) killer.leaderCredits = (killer.leaderCredits ?? 0) + 50;
           store.pushFeed(`${killer?.name ?? "Bot"} detonated ${b.name}`);
         }
       }
@@ -1574,8 +1618,12 @@ export function detonateAllDynamite(
       if (!b.alive || !isHostileToBot(b, dynAtkTeam)) continue;
       const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
-        if (shooterBotId === null) store.addKill(b.name, { isBoss: b.isBoss });
-        else store.pushFeed(`${runtime.bots[shooterBotId]?.name ?? "Bot"} detonated ${b.name}`);
+        if (shooterBotId === null) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+        else {
+          const killer = runtime.bots[shooterBotId];
+          if (killer?.isLeader) killer.leaderCredits = (killer.leaderCredits ?? 0) + 50;
+          store.pushFeed(`${killer?.name ?? "Bot"} detonated ${b.name}`);
+        }
       }
     }
     const byPlayer = shooterBotId === null;

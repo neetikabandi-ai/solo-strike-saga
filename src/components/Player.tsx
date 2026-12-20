@@ -259,7 +259,7 @@ export function Player() {
               store.recordDamageDealt(450);
             }
             if (hurtBot(b, isBotMissile ? 240 : isAllyMissile ? 340 : 9999)) {
-              if (!isBotMissile && !isAllyMissile) store.addKill(b.name, { isBoss: b.isBoss });
+              if (!isBotMissile && !isAllyMissile) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
               else if (isAllyMissile) {
                 const ally = runtime.allies[shooterAllyId!];
                 store.pushFeed(`✚ ${ally?.name ?? "Ally"} missile-struck ${b.name}`);
@@ -373,7 +373,7 @@ export function Player() {
             hitEnemy = true;
             if (isPlayerShell || isAllyShell) store.recordDamageDealt(160);
             if (hurtBot(b, 160)) {
-              if (isPlayerShell) store.addKill(b.name, { isBoss: b.isBoss });
+              if (isPlayerShell) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
               else if (isAllyShell) {
                 const ally = runtime.allies[shooterAllyId!];
                 store.pushFeed(`✚ ${ally?.name ?? "Ally"} blasted ${b.name}`);
@@ -812,7 +812,7 @@ export function Player() {
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed || bot.id === b.shooterBotId || !isHostileToBot(bot, bombTeam)) continue;
           if (Math.hypot(bot.pos.x - b.x, bot.pos.z - b.z) < dmgR && hurtBot(bot, isPlayerBomb ? 9999 : 220)) {
-            if (isPlayerBomb) store.addKill(bot.name, { isBoss: bot.isBoss });
+            if (isPlayerBomb) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
             else store.pushFeed(`${runtime.bots[b.shooterBotId!]?.name ?? "Bomber"} nuked ${bot.name}`);
           }
         }
@@ -1333,7 +1333,7 @@ export function Player() {
             if (!b.alive || !isHostileToBot(b, store.playerTeam)) continue;
             if (Math.hypot(b.pos.x - im.x, b.pos.y - im.y, b.pos.z - im.z) <= 22) {
               store.recordDamageDealt(tickDmg);
-              if (hurtBot(b, tickDmg)) store.addKill(b.name, { isBoss: b.isBoss });
+              if (hurtBot(b, tickDmg)) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
             }
           }
           for (const ally of runtime.allies) {
@@ -1490,7 +1490,7 @@ export function Player() {
           sound.hitmarker(false);
           store.markHit();
           store.recordShot(true, 42);
-          if (hurtBot(b, 42)) store.addKill(b.name, { isBoss: b.isBoss });
+          if (hurtBot(b, 42)) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
         } else {
           store.recordShot(false, 0);
         }
@@ -1713,7 +1713,7 @@ export function Player() {
           sound.hitmarker(false);
           store.markHit();
           store.recordShot(true, 24);
-          if (hurtBot(b, 24)) store.addKill(b.name, { isBoss: b.isBoss });
+          if (hurtBot(b, 24)) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
         } else {
           store.recordShot(false, 0);
         }
@@ -2447,7 +2447,7 @@ export function Player() {
             hitAny = true;
             totalDmg += dmg;
             if (head) hitHead = true;
-            if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss });
+            if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
           }
         }
         store.recordShot(hitAny, totalDmg);

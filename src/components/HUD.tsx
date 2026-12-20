@@ -292,13 +292,20 @@ function Minimap() {
         for (const b of runtime.bots) {
           if (!b.alive) continue;
           if (st.battleMode === "team" && b.team) {
-            if (!b.isBoss && b.team !== st.playerTeam && b.id % 2 !== 0 && !mega) continue;
+            if (!b.isBoss && !b.isLeader && b.team !== st.playerTeam && b.id % 2 !== 0 && !mega) continue;
             ctx.fillStyle = TEAM_COLORS[b.team].hex;
-            ctx.fillRect(m(b.pos.x) - 1.5, m(b.pos.z) - 1.5, 3, 3);
-            if (b.isBoss || b.team === st.playerTeam) {
-              ctx.strokeStyle = b.isBoss ? "#ffffff" : "#e0f2fe";
-              ctx.lineWidth = b.isBoss ? 1 : 0.7;
-              ctx.strokeRect(m(b.pos.x) - 2, m(b.pos.z) - 2, 4, 4);
+            if (b.isLeader) {
+              ctx.fillRect(m(b.pos.x) - 3, m(b.pos.z) - 3, 6, 6);
+              ctx.strokeStyle = "#facc15";
+              ctx.lineWidth = 1.4;
+              ctx.strokeRect(m(b.pos.x) - 3.5, m(b.pos.z) - 3.5, 7, 7);
+            } else {
+              ctx.fillRect(m(b.pos.x) - 1.5, m(b.pos.z) - 1.5, 3, 3);
+              if (b.isBoss || b.team === st.playerTeam) {
+                ctx.strokeStyle = b.isBoss ? "#ffffff" : "#e0f2fe";
+                ctx.lineWidth = b.isBoss ? 1 : 0.7;
+                ctx.strokeRect(m(b.pos.x) - 2, m(b.pos.z) - 2, 4, 4);
+              }
             }
           } else if (b.isBoss) {
             ctx.fillStyle = "#f59e0b";
@@ -440,6 +447,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const battleMode = useGameStore((s) => s.battleMode);
   const playerTeam = useGameStore((s) => s.playerTeam);
   const aliveBosses = runtime.bots.filter((b) => b.alive && b.isBoss);
+  const aliveLeaders = runtime.bots.filter((b) => b.alive && b.isLeader);
   const aliveAllies = runtime.allies.filter((a) => a.alive);
   const teamTribe = battleMode === "team" ? runtime.bots.filter((b) => b.team === playerTeam) : [];
   const aliveTeamTribe = teamTribe.filter((b) => b.alive);
@@ -452,6 +460,15 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     if (d < nearestBossDist) {
       nearestBossDist = d;
       nearestBoss = b;
+    }
+  }
+  let nearestLeader: (typeof aliveLeaders)[number] | null = null;
+  let nearestLeaderDist = Infinity;
+  for (const l of aliveLeaders) {
+    const d = Math.hypot(l.pos.x - runtime.player.x, l.pos.z - runtime.player.z);
+    if (d < nearestLeaderDist) {
+      nearestLeaderDist = d;
+      nearestLeader = l;
     }
   }
 
@@ -491,7 +508,9 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">Boss Hunt &amp; Tribe · {aliveBosses.length} / {getBossCount(mapId)} Bosses Alive</h3>
+        <h3 className="mb-2 text-xs font-bold uppercase text-amber-300">
+          Boss Hunt &amp; Tribe · {aliveBosses.length} / {getBossCount(mapId)} Bosses{battleMode === "team" ? ` · ${aliveLeaders.length} / 3 Enemy Leaders` : ""} Alive
+        </h3>
         <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             disabled={!nearestBoss}
@@ -539,6 +558,29 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                   : "All tribe members have been eliminated"}
             </div>
           </button>
+          {battleMode === "team" && (
+            <button
+              disabled={!nearestLeader}
+              onClick={() => nearestLeader && go(nearestLeader.pos.x, nearestLeader.pos.z)}
+              className={`rounded border-2 px-3 py-2 text-left text-sm transition-colors sm:col-span-2 ${
+                nearestLeader
+                  ? "border-rose-400 bg-rose-950/60 hover:bg-rose-600 hover:text-black"
+                  : "border-border bg-muted opacity-40 cursor-not-allowed"
+              }`}
+            >
+              <div className="flex items-center justify-between font-bold text-rose-300">
+                <span>🎯 TP to Nearest Enemy Leader{nearestLeader ? ` · ${nearestLeader.name}` : ""}</span>
+                <span className="rounded bg-rose-400 px-1.5 py-0.5 text-[10px] font-black text-black">
+                  {nearestLeader ? `${Math.round(nearestLeaderDist)}m` : "ALL SLAIN"}
+                </span>
+              </div>
+              <div className="text-[10px] opacity-80">
+                {nearestLeader
+                  ? `Credits: ${Math.round(nearestLeader.leaderCredits ?? 0)} Cr · Has Chest Loot, ∞ Dynamite, Shop & Troop TP`
+                  : "All 3 enemy Team Leaders have been eliminated"}
+              </div>
+            </button>
+          )}
         </div>
 
         {battleMode === "team" && runtime.captureZones.length > 0 && (
@@ -1214,7 +1256,10 @@ export function HUD() {
               <div className="text-xl font-black">{s.maxSpeedKmh.toLocaleString()} km/h</div>
             </div>
           </div>
-          <div className="mt-3 text-xs text-muted-foreground">Dynamites Detonated: {s.dynamiteDetonated}</div>
+          <div className="mt-3 text-xs text-muted-foreground">
+            Dynamites Detonated: {s.dynamiteDetonated}
+            {s.battleMode === "team" ? ` · Enemy Leaders Slain: ${s.leaderKills} / 3` : ""}
+          </div>
           <button
             onClick={returnToMenu}
             className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
