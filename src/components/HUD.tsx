@@ -990,7 +990,7 @@ export function HUD() {
     const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : mega ? "5×5 km Mega" : "Neon City";
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
-        <div className="max-w-lg rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-xl">
+        <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
           <p className="mt-2 text-muted-foreground">Solo vs {getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
 
