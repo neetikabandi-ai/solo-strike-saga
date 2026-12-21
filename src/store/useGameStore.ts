@@ -105,6 +105,7 @@ type Data = {
   tpRequest: AllyTpRequest | null;
   squadJumpFlash: { name: string; at: number } | null;
   supplyDropsActive: number;
+  vehicleSpawnVersion: number;
   teamCounts: Record<TeamColor, number>;
   teamScores: Record<TeamColor, number>;
   captureZones: CaptureHudZone[];
@@ -227,6 +228,7 @@ function initial(mapId: MapId = "city"): Data {
     tpRequest: null,
     squadJumpFlash: null,
     supplyDropsActive: 0,
+    vehicleSpawnVersion: 0,
     teamCounts: { red: 0, blue: 0, green: 0, yellow: 0 },
     teamScores: { red: 0, blue: 0, green: 0, yellow: 0 },
     captureZones: [],

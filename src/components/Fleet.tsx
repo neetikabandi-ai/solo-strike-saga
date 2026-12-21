@@ -77,14 +77,24 @@ function Helicopter({ rotor, damaged }: { rotor: (el: THREE.Mesh | null) => void
 }
 
 export function Aircraft() {
+  useGameStore((s) => s.runSeed);
+  useGameStore((s) => s.vehicleSpawnVersion);
   const groups = useRef<(THREE.Group | null)[]>([]);
   const rotors = useRef<(THREE.Mesh | null)[]>([]);
   useFrame((_, dt) => {
+    const cull = runtime.aircraft.length > 48;
+    const px = runtime.player.x;
+    const pz = runtime.player.z;
     runtime.aircraft.forEach((a, i) => {
       const g = groups.current[i];
       if (!g) return;
-      g.visible = !a.destroyed;
-      if (a.destroyed) return;
+      if (a.destroyed) { g.visible = false; return; }
+      if (cull && runtime.piloting !== i) {
+        const dx = a.x - px;
+        const dz = a.z - pz;
+        if (dx * dx + dz * dz > 850 * 850) { g.visible = false; return; }
+      }
+      g.visible = true;
       g.position.set(a.x, a.y, a.z);
       g.rotation.set(a.kind === "jet" ? a.pitch * 0.6 : -a.speed * 0.008, a.yaw, 0, "YXZ");
       const r = rotors.current[i];

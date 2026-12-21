@@ -42,8 +42,13 @@ function Car({ id }: { id: number }) {
   useFrame(() => {
     const v = runtime.vehicles[id];
     if (!g.current || !v) return;
-    g.current.visible = !v.destroyed;
-    if (v.destroyed) return;
+    if (v.destroyed) { g.current.visible = false; return; }
+    if (runtime.vehicles.length > 65 && runtime.driving !== id) {
+      const dx = v.x - runtime.player.x;
+      const dz = v.z - runtime.player.z;
+      if (dx * dx + dz * dz > 540 * 540) { g.current.visible = false; return; }
+    }
+    g.current.visible = true;
     g.current.position.set(v.x, v.y, v.z);
     g.current.rotation.y = v.yaw;
     if (bodyMat.current) bodyMat.current.color.set(v.hp < v.maxHp * 0.45 ? "#3f3f46" : "#e2572b");
@@ -85,6 +90,7 @@ function Car({ id }: { id: number }) {
 
 export function Vehicles() {
   const runSeed = useGameStore((s) => s.runSeed);
+  useGameStore((s) => s.vehicleSpawnVersion);
   return (
     <group key={runSeed}>
       {runtime.vehicles.map((_, i) => (
@@ -104,8 +110,13 @@ function TankMesh({ id }: { id: number }) {
   useFrame(() => {
     const tk = runtime.tanks[id];
     if (!hull.current || !tk) return;
-    hull.current.visible = !tk.destroyed;
-    if (tk.destroyed) return;
+    if (tk.destroyed) { hull.current.visible = false; return; }
+    if (runtime.tanks.length > 24 && runtime.tank !== id) {
+      const dx = tk.x - runtime.player.x;
+      const dz = tk.z - runtime.player.z;
+      if (dx * dx + dz * dz > 620 * 620) { hull.current.visible = false; return; }
+    }
+    hull.current.visible = true;
     hull.current.position.set(tk.x, tk.y, tk.z);
     hull.current.rotation.y = tk.yaw;
     if (turret.current) turret.current.rotation.y = tk.turretYaw - tk.yaw;
@@ -168,6 +179,7 @@ function TankMesh({ id }: { id: number }) {
 
 export function Tanks() {
   const runSeed = useGameStore((s) => s.runSeed);
+  useGameStore((s) => s.vehicleSpawnVersion);
   const shells = useRef<(THREE.Mesh | null)[]>([]);
   const blasts = useRef<(THREE.Mesh | null)[]>([]);
   useFrame(() => {
@@ -622,6 +634,7 @@ function IronManSuitInstance({ id }: { id: number }) {
 /** Renders all 4 Iron Man suits on the map. */
 export function IronManSuitMesh() {
   const runSeed = useGameStore((s) => s.runSeed);
+  useGameStore((s) => s.vehicleSpawnVersion);
   return (
     <group key={runSeed}>
       {runtime.ironMen.map((_, i) => (

@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnSupplyDrop, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -148,8 +148,7 @@ function runEnemyLeaderAbilities(
       spot.z = store.zoneZ;
       gy = groundAt(spot.x, spot.z, 40);
     }
-    releaseBotVehicle(bot);
-    bot.pos.set(spot.x, gy, spot.z);
+    moveVehicleWithBotTo(bot, spot.x, gy, spot.z);
     bot.dest.set(spot.x, gy, spot.z);
     bot.target = -1;
     LEADER_DEST.set(spot.x, gy + 1.4, spot.z);
@@ -238,33 +237,43 @@ export function Bots() {
       }
       aliveBots++;
       if (bot.team) teamAlive[bot.team]++;
-      if (bot.inBus) {
-        if (runtime.clock < bot.jumpAt) {
-          bot.pos.set(busNowX, BUS_ALT - 2, busNowZ);
-          continue;
-        }
-        bot.inBus = false;
-        busPos(bot.jumpAt / Math.max(1, runtime.bus.dur), TARGET);
-        bot.pos.set(TARGET.x, BUS_ALT - 2, TARGET.z);
-      }
-      if (!bot.landed) {
-        const dxDrop = bot.dropX - bot.pos.x;
-        const dzDrop = bot.dropZ - bot.pos.z;
-        const dDrop = Math.hypot(dxDrop, dzDrop);
-        if (dDrop > 1.5) {
-          const glideSpd = currentMap === "mega" ? 48 : 28;
-          const stepH = Math.min(dDrop, glideSpd * dt);
-          bot.pos.x += (dxDrop / dDrop) * stepH;
-          bot.pos.z += (dzDrop / dDrop) * stepH;
-          bot.yaw = Math.atan2(dxDrop, dzDrop);
-        }
-        bot.pos.y -= (dDrop < 12 ? 42 : 34) * dt;
-        const floorNow = Math.max(bot.dropY, groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 3));
-        if (bot.pos.y <= floorNow + 0.25) {
-          bot.pos.y = floorNow;
+      if (onlyVehicles) {
+        if (bot.inBus || !bot.landed) {
+          bot.inBus = false;
           bot.landed = true;
         }
-        continue;
+        if (!bot.vehicle) {
+          summonRandomVehicleForBot(bot);
+        }
+      } else {
+        if (bot.inBus) {
+          if (runtime.clock < bot.jumpAt) {
+            bot.pos.set(busNowX, BUS_ALT - 2, busNowZ);
+            continue;
+          }
+          bot.inBus = false;
+          busPos(bot.jumpAt / Math.max(1, runtime.bus.dur), TARGET);
+          bot.pos.set(TARGET.x, BUS_ALT - 2, TARGET.z);
+        }
+        if (!bot.landed) {
+          const dxDrop = bot.dropX - bot.pos.x;
+          const dzDrop = bot.dropZ - bot.pos.z;
+          const dDrop = Math.hypot(dxDrop, dzDrop);
+          if (dDrop > 1.5) {
+            const glideSpd = currentMap === "mega" ? 48 : 28;
+            const stepH = Math.min(dDrop, glideSpd * dt);
+            bot.pos.x += (dxDrop / dDrop) * stepH;
+            bot.pos.z += (dzDrop / dDrop) * stepH;
+            bot.yaw = Math.atan2(dxDrop, dzDrop);
+          }
+          bot.pos.y -= (dDrop < 12 ? 42 : 34) * dt;
+          const floorNow = Math.max(bot.dropY, groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 3));
+          if (bot.pos.y <= floorNow + 0.25) {
+            bot.pos.y = floorNow;
+            bot.landed = true;
+          }
+          continue;
+        }
       }
       if (!matchActive) continue;
 
@@ -1489,6 +1498,14 @@ export function Bots() {
         }
         if (!matchActive) continue;
 
+        if (onlyVehicles && !ally.vehicle) {
+          const car = spawnOrRecycleCar(ally.pos.x, ally.pos.y, ally.pos.z, ally.yaw, true);
+          car.botDriver = allyDriverTag(ally.id);
+          ally.vehicle = { kind: "car", id: car.id };
+          ally.vehicleTime = 9999;
+          ally.pos.set(car.x, car.y, car.z);
+        }
+
         ally.healCooldown = Math.max(0, ally.healCooldown - dt);
         ally.tpRequestCd = Math.max(0, (ally.tpRequestCd ?? 0) - dt);
         ally.fireCd -= dt;
@@ -1974,6 +1991,10 @@ export function Bots() {
         pooledBotIds[i] = id;
         if (id >= 0 && id < MAX_PROXIES) isPooledMask[id] = 1;
       }
+    }
+    if (runtime.vehiclesDirty) {
+      runtime.vehiclesDirty = false;
+      useGameStore.setState((st) => ({ vehicleSpawnVersion: st.vehicleSpawnVersion + 1 }));
     }
   });
 

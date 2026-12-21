@@ -230,6 +230,7 @@ export const runtime = {
   chestVersion: 0,
   view: { bob: 0, ads: false },
   vehicles: [] as Vehicle[],
+  vehiclesDirty: false,
   driving: -1,
   ridingTrain: -1,
   teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean; alliesToMe?: boolean },
@@ -291,6 +292,7 @@ export function initRun() {
   runtime.alliesDropped = false;
   runtime.supplyDrops = [];
   runtime.supplyDropVersion++;
+  runtime.vehiclesDirty = false;
   runtime.captureZones = [];
   runtime.teamScores = { red: 0, blue: 0, green: 0, yellow: 0 };
   runtime.scoreTickAccum = 0;
@@ -728,31 +730,37 @@ export function initRun() {
       for (const sb of navalFleet.submarines) pool.push({ kind: "submarine", id: sb.id });
       for (const vs of navalFleet.vessels) pool.push({ kind: "ship", id: vs.id });
     }
-    // Interleave pool deterministically so bots spawn in a mix of every vehicle type
+    // Shuffle deterministically so every bot receives a random mix of vehicle types
     for (let i = pool.length - 1; i > 0; i--) {
-      const j = (i * 1103515245 + 12345) % (i + 1);
+      const j = Math.floor(Math.random() * (i + 1));
       const tmp = pool[i]!; pool[i] = pool[j]!; pool[j] = tmp;
     }
-    let botCursor = 0;
     for (const ally of runtime.allies) {
       const h = pool.pop();
-      if (!h) break;
       const myTag = allyDriverTag(ally.id);
       ally.inBus = false;
       ally.landed = true;
       ally.vehicleTime = 9999;
-      if (h.kind === "tank") {
-        const tk = runtime.tanks[h.id]!; tk.driverBotId = myTag; ally.vehicle = { kind: "tank", id: h.id }; ally.pos.set(tk.x, tk.y, tk.z);
-      } else if (h.kind === "aircraft") {
-        const ac = runtime.aircraft[h.id]!; ac.pilotBotId = myTag; ac.y = Math.max(ac.y, ac.kind === "jet" ? 36 : 22); ac.speed = ac.kind === "jet" ? 42 : 0; ally.vehicle = { kind: "aircraft", id: h.id }; ally.pos.set(ac.x, ac.y, ac.z);
-      } else if (h.kind === "hydrofoil") {
-        const hf = navalFleet.hydrofoils[h.id]!; hf.pilotBotId = myTag; hf.speed = 28; ally.vehicle = { kind: "hydrofoil", id: h.id }; ally.pos.set(hf.x, hf.y, hf.z);
-      } else if (h.kind === "ironman") {
-        const im = runtime.ironMen[h.id]!; im.pilotBotId = myTag; im.y = Math.max(im.y, 16); im.speed = 24; ally.vehicle = { kind: "ironman", id: h.id }; ally.pos.set(im.x, im.y, im.z);
-      } else if (h.kind === "car") {
-        const car = runtime.vehicles[h.id]!; car.botDriver = myTag; ally.vehicle = { kind: "car", id: h.id }; ally.pos.set(car.x, car.y, car.z);
+      if (h) {
+        if (h.kind === "tank") {
+          const tk = runtime.tanks[h.id]!; tk.driverBotId = myTag; ally.vehicle = { kind: "tank", id: h.id }; ally.pos.set(tk.x, tk.y, tk.z);
+        } else if (h.kind === "aircraft") {
+          const ac = runtime.aircraft[h.id]!; ac.pilotBotId = myTag; ac.y = Math.max(ac.y, ac.kind === "jet" ? 36 : 22); ac.speed = ac.kind === "jet" ? 42 : 0; ally.vehicle = { kind: "aircraft", id: h.id }; ally.pos.set(ac.x, ac.y, ac.z);
+        } else if (h.kind === "hydrofoil") {
+          const hf = navalFleet.hydrofoils[h.id]!; hf.pilotBotId = myTag; hf.speed = 28; ally.vehicle = { kind: "hydrofoil", id: h.id }; ally.pos.set(hf.x, hf.y, hf.z);
+        } else if (h.kind === "ironman") {
+          const im = runtime.ironMen[h.id]!; im.pilotBotId = myTag; im.y = Math.max(im.y, 16); im.speed = 24; ally.vehicle = { kind: "ironman", id: h.id }; ally.pos.set(im.x, im.y, im.z);
+        } else if (h.kind === "car") {
+          const car = runtime.vehicles[h.id]!; car.botDriver = myTag; ally.vehicle = { kind: "car", id: h.id }; ally.pos.set(car.x, car.y, car.z);
+        }
+      } else {
+        const car = spawnOrRecycleCar(ally.dropX, groundAt(ally.dropX, ally.dropZ, 40), ally.dropZ, ally.yaw, false);
+        car.botDriver = myTag;
+        ally.vehicle = { kind: "car", id: car.id };
+        ally.pos.set(car.x, car.y, car.z);
       }
     }
+    let botCursor = 0;
     for (const h of pool) {
       if (botCursor >= runtime.bots.length) break;
       const bot = runtime.bots[botCursor++]!;
@@ -775,6 +783,10 @@ export function initRun() {
       } else {
         const car = runtime.vehicles[h.id]!; car.botDriver = bot.id; bot.pos.set(car.x, car.y, car.z);
       }
+    }
+    for (let i = botCursor; i < runtime.bots.length; i++) {
+      const bot = runtime.bots[i]!;
+      summonRandomVehicleForBot(bot, bot.dropX, bot.dropY, bot.dropZ, false);
     }
   }
 
@@ -1124,27 +1136,203 @@ export function releaseBotVehicle(bot: Bot) {
   bot.vehicleTime = 0;
 }
 
+export function spawnOrRecycleCar(x: number, y: number, z: number, yaw = 0, markDirty = true): Vehicle {
+  const spot = findFree(clampMap(x), clampMap(z), 2.3, y);
+  let gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, y + 3);
+  if (currentMap === "naval" && gy < 0.7) gy = Math.max(0.85, y);
+  const reused = runtime.vehicles.find((v) => v.destroyed);
+  if (reused) {
+    reused.destroyed = false;
+    reused.hp = reused.maxHp;
+    reused.x = spot.x; reused.y = gy; reused.z = spot.z;
+    reused.yaw = yaw; reused.speed = 0; reused.botDriver = null;
+    return reused;
+  }
+  const car: Vehicle = {
+    id: runtime.vehicles.length,
+    x: spot.x, y: gy, z: spot.z, yaw, speed: 0,
+    hp: 240, maxHp: 240, destroyed: false, botDriver: null,
+  };
+  runtime.vehicles.push(car);
+  if (markDirty) runtime.vehiclesDirty = true;
+  return car;
+}
+
+export function summonRandomVehicleForBot(bot: Bot, atX = bot.pos.x, atY = bot.pos.y, atZ = bot.pos.z, markDirty = true) {
+  bot.inBus = false;
+  bot.landed = true;
+  bot.vehicleTime = 9999;
+
+  // Check if an intact unoccupied ride is right next to the bot first
+  for (const tk of runtime.tanks) {
+    if (!tk.destroyed && tk.driverBotId === null && runtime.tank !== tk.id && Math.hypot(tk.x - atX, tk.z - atZ) <= 14) {
+      tk.driverBotId = bot.id; bot.vehicle = { kind: "tank", id: tk.id }; bot.pos.set(tk.x, tk.y, tk.z); return;
+    }
+  }
+  for (const car of runtime.vehicles) {
+    if (!car.destroyed && car.botDriver === null && runtime.driving !== car.id && Math.hypot(car.x - atX, car.z - atZ) <= 14) {
+      car.botDriver = bot.id; bot.vehicle = { kind: "car", id: car.id }; bot.pos.set(car.x, car.y, car.z); return;
+    }
+  }
+
+  const spot = findFree(clampMap(atX), clampMap(atZ), 2.5, atY);
+  const gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, atY + 3);
+  const inWater = currentMap === "naval" && gy < 0.7;
+  const roll = Math.random();
+
+  if (roll < 0.17 || inWater) {
+    // Hydrofoil (works on water, land & air!)
+    const reused = navalFleet.hydrofoils.find((h) => h.destroyed);
+    if (reused) {
+      reused.destroyed = false; reused.hp = reused.maxHp; reused.pilotBotId = bot.id;
+      reused.x = spot.x; reused.z = spot.z; reused.y = gy + 0.85; reused.yaw = bot.yaw; reused.speed = 26;
+      bot.vehicle = { kind: "hydrofoil", id: reused.id }; bot.pos.set(reused.x, reused.y, reused.z);
+      return;
+    }
+    const id = navalFleet.hydrofoils.length;
+    navalFleet.hydrofoils.push({
+      id, name: `Hydrofoil ${id + 1}`, pilotBotId: bot.id, hp: 380, maxHp: 380, destroyed: false,
+      homeX: spot.x, homeZ: spot.z, homeYaw: bot.yaw, x: spot.x, y: gy + 0.85, z: spot.z,
+      yaw: bot.yaw, pitch: 0, roll: 0, speed: 26, airborne: false,
+    });
+    if (markDirty) runtime.vehiclesDirty = true;
+    bot.vehicle = { kind: "hydrofoil", id }; bot.pos.set(spot.x, gy + 0.85, spot.z);
+    return;
+  }
+
+  if (roll < 0.36) {
+    // Armored Tank
+    const reused = runtime.tanks.find((t) => t.destroyed);
+    if (reused) {
+      reused.destroyed = false; reused.hp = reused.maxHp; reused.driverBotId = bot.id;
+      reused.x = spot.x; reused.y = gy; reused.z = spot.z; reused.yaw = bot.yaw; reused.turretYaw = bot.yaw; reused.speed = 0;
+      bot.vehicle = { kind: "tank", id: reused.id }; bot.pos.set(reused.x, reused.y, reused.z);
+      return;
+    }
+    const id = runtime.tanks.length;
+    runtime.tanks.push({
+      id, name: `Tank ${id + 1}`, hp: 850, maxHp: 850, destroyed: false,
+      x: spot.x, y: gy, z: spot.z, yaw: bot.yaw, turretYaw: bot.yaw, speed: 0, fireCd: 0, driverBotId: bot.id,
+    });
+    if (markDirty) runtime.vehiclesDirty = true;
+    bot.vehicle = { kind: "tank", id }; bot.pos.set(spot.x, gy, spot.z);
+    return;
+  }
+
+  if (roll < 0.56) {
+    // Jet or Helicopter
+    const kind: "jet" | "heli" = Math.random() < 0.38 ? "jet" : "heli";
+    const airY = Math.max(gy + (kind === "jet" ? 36 : 22), 24);
+    const reused = runtime.aircraft.find((a) => a.destroyed && a.kind === kind);
+    if (reused) {
+      reused.destroyed = false; reused.hp = reused.maxHp; reused.pilotBotId = bot.id;
+      reused.x = spot.x; reused.y = airY; reused.z = spot.z; reused.yaw = bot.yaw; reused.speed = kind === "jet" ? 42 : 0;
+      bot.vehicle = { kind: "aircraft", id: reused.id }; bot.pos.set(reused.x, reused.y, reused.z);
+      return;
+    }
+    const id = runtime.aircraft.length;
+    runtime.aircraft.push({
+      id, kind, pilotBotId: bot.id, hp: kind === "jet" ? 500 : 420, maxHp: kind === "jet" ? 500 : 420,
+      destroyed: false, nukeCd: 5, gunCd: 0, x: spot.x, y: airY, z: spot.z, yaw: bot.yaw, pitch: 0,
+      speed: kind === "jet" ? 42 : 0, home: { x: spot.x, y: gy + 0.5, z: spot.z, yaw: bot.yaw },
+    });
+    if (markDirty) runtime.vehiclesDirty = true;
+    bot.vehicle = { kind: "aircraft", id }; bot.pos.set(spot.x, airY, spot.z);
+    return;
+  }
+
+  if (roll < 0.64 && runtime.ironMen.length < 36) {
+    const id = runtime.ironMen.length;
+    const imY = gy + 14;
+    runtime.ironMen.push({
+      id, name: `Iron Man ${id + 1}`, soloOnly: false, locked: false, pilotBotId: bot.id,
+      x: spot.x, y: imY, z: spot.z, yaw: bot.yaw, pitch: 0, speed: 24, mounted: false,
+      mach40: false, invisible: false, poisonAura: false, unlimitedShield: false,
+      megaNukeCd: 0, carpetDynCd: 0, headMissileCd: 0, omniMissileCd: 0, poisonTick: 0,
+    });
+    if (markDirty) runtime.vehiclesDirty = true;
+    bot.vehicle = { kind: "ironman", id }; bot.pos.set(spot.x, imY, spot.z);
+    return;
+  }
+
+  // Combat Car fallback
+  const car = spawnOrRecycleCar(spot.x, gy, spot.z, bot.yaw, markDirty);
+  car.botDriver = bot.id;
+  bot.vehicle = { kind: "car", id: car.id };
+  bot.pos.set(car.x, car.y, car.z);
+}
+
+export function moveVehicleWithBotTo(bot: Bot, destX: number, destY: number, destZ: number): number {
+  const onlyVehicles = useGameStore.getState().onlyVehiclesMode;
+  if (!bot.vehicle) {
+    if (onlyVehicles) summonRandomVehicleForBot(bot, destX, destY, destZ, true);
+    else bot.pos.set(destX, destY, destZ);
+    return bot.pos.y;
+  }
+  const kind = bot.vehicle.kind;
+  const id = bot.vehicle.id;
+  // Boats (ships & submarines) spawn a car and teleport the bot into that car
+  if (kind === "ship" || kind === "submarine") {
+    releaseBotVehicle(bot);
+    const car = spawnOrRecycleCar(destX, destY, destZ, bot.yaw, true);
+    car.botDriver = bot.id;
+    bot.vehicle = { kind: "car", id: car.id };
+    bot.vehicleTime = onlyVehicles ? 9999 : 28;
+    bot.pos.set(car.x, car.y, car.z);
+    return car.y;
+  }
+  if (kind === "car") {
+    const c = runtime.vehicles[id];
+    if (c && !c.destroyed) { c.x = destX; c.y = destY; c.z = destZ; c.speed = 0; bot.pos.set(c.x, c.y, c.z); return c.y; }
+  } else if (kind === "tank") {
+    const tk = runtime.tanks[id];
+    if (tk && !tk.destroyed) { tk.x = destX; tk.y = destY; tk.z = destZ; tk.speed = 0; bot.pos.set(tk.x, tk.y, tk.z); return tk.y; }
+  } else if (kind === "hydrofoil") {
+    const hf = navalFleet.hydrofoils[id];
+    if (hf && !hf.destroyed) { hf.x = destX; hf.y = destY + 0.85; hf.z = destZ; hf.speed = 0; hf.airborne = false; hf.pitch = 0; hf.roll = 0; bot.pos.set(hf.x, hf.y, hf.z); return hf.y; }
+  } else if (kind === "aircraft") {
+    const ac = runtime.aircraft[id];
+    if (ac && !ac.destroyed) {
+      const airY = Math.max(destY + (ac.kind === "jet" ? 36 : 20), 22);
+      ac.x = destX; ac.y = airY; ac.z = destZ; ac.speed = ac.kind === "jet" ? 42 : 0;
+      bot.pos.set(ac.x, airY, ac.z);
+      return airY;
+    }
+  } else if (kind === "ironman") {
+    const im = runtime.ironMen[id];
+    if (im) {
+      const imY = destY + 8;
+      im.x = destX; im.y = imY; im.z = destZ; im.speed = 0;
+      bot.pos.set(im.x, imY, im.z);
+      return imY;
+    }
+  }
+  releaseBotVehicle(bot);
+  if (onlyVehicles) summonRandomVehicleForBot(bot, destX, destY, destZ, true);
+  else bot.pos.set(destX, destY, destZ);
+  return bot.pos.y;
+}
+
 export function teleportTeamBotNear(bot: Bot, px: number, py: number, pz: number, indexOffset = 0, count = 1) {
   if (!bot.alive) return;
-  releaseBotVehicle(bot);
   bot.inBus = false;
   bot.landed = true;
   const ring = Math.floor(indexOffset / 10);
   const slot = indexOffset % 10;
   const ringCount = Math.min(10, Math.max(1, count - ring * 10));
-  const radius = 4.5 + ring * 2.8;
+  const radius = 5.5 + ring * 3.4;
   const ang = (slot / ringCount) * Math.PI * 2 + ring * 0.45 + 0.8;
   const bx = clampMap(px + Math.cos(ang) * radius);
   const bz = clampMap(pz + Math.sin(ang) * radius);
   const baseHint = Math.max(groundAt(px, pz, py + 3), py);
-  const free = findFree(bx, bz, 0.75, baseHint);
+  const free = findFree(bx, bz, 2.0, baseHint);
   let gy = groundAt(free.x, free.z, baseHint + 3);
   if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
     free.x = px;
     free.z = pz;
     gy = Math.max(groundAt(px, pz, py + 3), py);
   }
-  bot.pos.set(free.x, gy, free.z);
+  moveVehicleWithBotTo(bot, free.x, gy, free.z);
   bot.dest.set(free.x, gy, free.z);
   bot.target = -1;
 }
@@ -1178,21 +1366,50 @@ export function releaseAllyVehicle(ally: AllyBot) {
 
 export function teleportAllyNear(ally: AllyBot, px: number, py: number, pz: number, indexOffset = ally.id, count = Math.max(1, runtime.allies.length)) {
   if (!ally.alive) return;
-  releaseAllyVehicle(ally);
   ally.inBus = false;
   ally.landed = true;
   const ang = (indexOffset / Math.max(1, count)) * Math.PI * 2 + 0.8;
-  const ax = clampMap(px + Math.cos(ang) * 4.5);
-  const az = clampMap(pz + Math.sin(ang) * 4.5);
+  const ax = clampMap(px + Math.cos(ang) * 5.2);
+  const az = clampMap(pz + Math.sin(ang) * 5.2);
   const baseHint = Math.max(groundAt(px, pz, py + 3), py);
-  const free = findFree(ax, az, 0.75, baseHint);
+  const free = findFree(ax, az, 1.8, baseHint);
   let gy = groundAt(free.x, free.z, baseHint + 3);
   if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
     free.x = px;
     free.z = pz;
     gy = Math.max(groundAt(px, pz, py + 3), py);
   }
-  ally.pos.set(free.x, gy, free.z);
+  const onlyVehicles = useGameStore.getState().onlyVehiclesMode;
+  if (ally.vehicle) {
+    const k = ally.vehicle.kind;
+    const vid = ally.vehicle.id;
+    if (k === "car") {
+      const c = runtime.vehicles[vid];
+      if (c && !c.destroyed) { c.x = free.x; c.y = gy; c.z = free.z; c.speed = 0; ally.pos.set(c.x, c.y, c.z); ally.dest.set(c.x, c.y, c.z); ally.targetBotId = -1; return; }
+    } else if (k === "tank") {
+      const tk = runtime.tanks[vid];
+      if (tk && !tk.destroyed) { tk.x = free.x; tk.y = gy; tk.z = free.z; tk.speed = 0; ally.pos.set(tk.x, tk.y, tk.z); ally.dest.set(tk.x, tk.y, tk.z); ally.targetBotId = -1; return; }
+    } else if (k === "hydrofoil") {
+      const hf = navalFleet.hydrofoils[vid];
+      if (hf && !hf.destroyed) { hf.x = free.x; hf.y = gy + 0.85; hf.z = free.z; hf.speed = 0; hf.airborne = false; ally.pos.set(hf.x, hf.y, hf.z); ally.dest.set(hf.x, hf.y, hf.z); ally.targetBotId = -1; return; }
+    } else if (k === "aircraft") {
+      const ac = runtime.aircraft[vid];
+      if (ac && !ac.destroyed) { const airY = Math.max(gy + (ac.kind === "jet" ? 36 : 20), 22); ac.x = free.x; ac.y = airY; ac.z = free.z; ally.pos.set(ac.x, airY, ac.z); ally.dest.set(ac.x, gy, ac.z); ally.targetBotId = -1; return; }
+    } else if (k === "ironman") {
+      const im = runtime.ironMen[vid];
+      if (im) { im.x = free.x; im.y = gy + 8; im.z = free.z; ally.pos.set(im.x, im.y, im.z); ally.dest.set(im.x, gy, im.z); ally.targetBotId = -1; return; }
+    }
+    releaseAllyVehicle(ally);
+  }
+  if (onlyVehicles) {
+    const car = spawnOrRecycleCar(free.x, gy, free.z, ally.yaw, true);
+    car.botDriver = allyDriverTag(ally.id);
+    ally.vehicle = { kind: "car", id: car.id };
+    ally.vehicleTime = 9999;
+    ally.pos.set(car.x, car.y, car.z);
+  } else {
+    ally.pos.set(free.x, gy, free.z);
+  }
   ally.dest.set(free.x, gy, free.z);
   ally.targetBotId = -1;
 }

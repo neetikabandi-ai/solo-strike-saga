@@ -783,6 +783,8 @@ function CarrierBeacon() {
 
 /** Renders hydrofoils, Mach 30 afterburner cones, and hydrofoil/naval missiles across both maps. */
 export function HydrofoilFleet({ water = false }: { water?: boolean }) {
+  useGameStore((s) => s.runSeed);
+  useGameStore((s) => s.vehicleSpawnVersion);
   const hydrofoilRefs = useRef<(THREE.Group | null)[]>([]);
   const foilFlameRefs = useRef<(THREE.Mesh | null)[]>([]);
   const wakeRef = useRef<THREE.InstancedMesh>(null);
@@ -792,12 +794,16 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     let wakeIdx = 0;
+    const cull = navalFleet.hydrofoils.length > 26;
+    const px = runtime.player.x;
+    const pz = runtime.player.z;
 
     navalFleet.hydrofoils.forEach((h, i) => {
       const g = hydrofoilRefs.current[i];
+      const far = cull && runtime.hydrofoil !== i && ((h.x - px) ** 2 + (h.z - pz) ** 2 > 760 * 760);
       if (g) {
-        g.visible = !h.destroyed;
-        if (!h.destroyed) {
+        g.visible = !h.destroyed && !far;
+        if (g.visible) {
           const bob = h.airborne ? 0 : Math.sin(t * 2.2 + i) * (water ? 0.12 : 0.04);
           g.position.set(h.x, h.y + bob, h.z);
           g.rotation.set(h.pitch * 0.75, h.yaw, h.roll, "YXZ");
