@@ -161,7 +161,7 @@ export function GameCanvas() {
   const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : 300;
 
   return (
-    <div ref={wrap} id="game-wrap" className="fixed inset-0">
+    <div ref={wrap} id="game-wrap" className="fixed inset-0 touch-none select-none">
       <Canvas
         shadows="soft"
         dpr={naval || mega ? [1, 1.25] : [1, 1.75]}

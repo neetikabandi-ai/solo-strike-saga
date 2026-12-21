@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { setPauseHandlers } from "../lib/input";
+import { holdKey, isTouchDevice, mouse, setMenuKeyHandler, setPauseHandlers, setVirtualAim, setVirtualFire, setVirtualMove, tapKey, wheelZoom } from "../lib/input";
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
 import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
@@ -68,7 +68,7 @@ export function startMatch() {
 export function returnToMenu() {
   sound.unlock();
   sound.uiClick();
-  document.exitPointerLock?.();
+  if (!isTouchDevice()) document.exitPointerLock?.();
   useGameStore.getState().reset();
   initRun();
 }
@@ -372,7 +372,7 @@ function Minimap() {
     draw();
     return () => cancelAnimationFrame(id);
   }, [terrainMapCanvas, backroomsMapCanvas]);
-  return <canvas ref={ref} width={160} height={160} className="rounded border-2 border-foreground/40" />;
+  return <canvas ref={ref} width={160} height={160} className="h-24 w-24 sm:h-40 sm:w-40 rounded border-2 border-foreground/40" />;
 }
 
 const STRUCTURES = [
@@ -836,11 +836,342 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   );
 }
 
+function MobileTouchControls({
+  phase,
+  inIronMan,
+  jetpackActive,
+  vehicleName,
+}: {
+  phase: string;
+  inIronMan: boolean;
+  jetpackActive: boolean;
+  vehicleName: string | null;
+}) {
+  const joyRef = useRef<HTMLDivElement>(null);
+  const joyPid = useRef<number | null>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [aimOn, setAimOn] = useState(() => mouse.aiming);
+  const [fireHeld, setFireHeld] = useState(false);
+  const [boostHeld, setBoostHeld] = useState(false);
+  const [upHeld, setUpHeld] = useState(false);
+  const [downHeld, setDownHeld] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      setVirtualMove(0, 0);
+      setVirtualFire(false);
+      setVirtualAim(false);
+      holdKey("Space", false);
+      holdKey("ShiftLeft", false);
+      holdKey("ControlLeft", false);
+    };
+  }, []);
+
+  const updateJoy = (clientX: number, clientY: number) => {
+    const el = joyRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = Math.max(28, rect.width * 0.38);
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    setKnob({ x: dx, y: dy });
+    setVirtualMove(dx / maxR, dy / maxR);
+  };
+
+  const resetJoy = () => {
+    joyPid.current = null;
+    setKnob({ x: 0, y: 0 });
+    setVirtualMove(0, 0);
+  };
+
+  return (
+    <>
+      <div
+        className="pointer-events-auto fixed bottom-24 left-3 z-20 flex touch-none select-none flex-col items-start gap-2 sm:bottom-5 sm:left-5"
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              sound.unlock();
+              setBoostHeld(true);
+              holdKey("ShiftLeft", true);
+            }}
+            onPointerUp={() => {
+              setBoostHeld(false);
+              holdKey("ShiftLeft", false);
+            }}
+            onPointerCancel={() => {
+              setBoostHeld(false);
+              holdKey("ShiftLeft", false);
+            }}
+            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black shadow ${
+              boostHeld ? "border-amber-300 bg-amber-500 text-black" : "border-white/25 bg-black/55 text-white"
+            }`}
+          >
+            ⚡ BOOST
+          </button>
+          {phase === "bus" && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                tapKey("Space");
+              }}
+              className="animate-pulse rounded-lg border-2 border-sky-300 bg-sky-500 px-3 py-1.5 text-xs font-black text-black shadow-lg"
+            >
+              🪂 DROP
+            </button>
+          )}
+        </div>
+
+        <div
+          ref={joyRef}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (joyPid.current !== null) return;
+            joyPid.current = e.pointerId;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            sound.unlock();
+            updateJoy(e.clientX, e.clientY);
+          }}
+          onPointerMove={(e) => {
+            if (joyPid.current !== e.pointerId) return;
+            updateJoy(e.clientX, e.clientY);
+          }}
+          onPointerUp={(e) => {
+            if (joyPid.current !== e.pointerId) return;
+            resetJoy();
+          }}
+          onPointerCancel={(e) => {
+            if (joyPid.current !== e.pointerId) return;
+            resetJoy();
+          }}
+          className="relative h-28 w-28 touch-none rounded-full border-2 border-white/30 bg-black/45 shadow-inner backdrop-blur-xs sm:h-32 sm:w-32"
+        >
+          <div className="pointer-events-none absolute inset-4 rounded-full border border-white/10" />
+          <div
+            className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-white/80 shadow-lg"
+            style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+          />
+        </div>
+      </div>
+
+      <div
+        className="pointer-events-auto fixed bottom-24 right-3 z-20 flex touch-none select-none flex-col items-end gap-2 sm:bottom-5 sm:right-5"
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {!inIronMan && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                tapKey("KeyR");
+              }}
+              className="rounded-lg border border-white/25 bg-black/60 px-2.5 py-1.5 text-[11px] font-black text-white active:bg-white/30"
+            >
+              ↻ RLD
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlock();
+              tapKey("KeyF");
+            }}
+            className="rounded-lg border border-amber-400/50 bg-black/60 px-2.5 py-1.5 text-[11px] font-black text-amber-200 active:bg-amber-400/40"
+          >
+            📦 LOOT
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlock();
+              tapKey("KeyE");
+            }}
+            className="rounded-lg border border-sky-400/60 bg-black/60 px-2.5 py-1.5 text-[11px] font-black text-sky-200 active:bg-sky-400/40"
+          >
+            {vehicleName || inIronMan ? "🚪 EXIT" : "🚘 RIDE"}
+          </button>
+          {!inIronMan && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                tapKey("KeyJ");
+              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black ${
+                jetpackActive
+                  ? "border-emerald-300 bg-emerald-500 text-black"
+                  : "border-emerald-400/50 bg-black/60 text-emerald-200"
+              }`}
+            >
+              🚀 JET
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-1.5">
+            {!inIronMan && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.unlock();
+                  const next = !aimOn;
+                  setAimOn(next);
+                  setVirtualAim(next);
+                }}
+                className={`rounded-lg border px-3 py-2 text-xs font-black shadow ${
+                  aimOn ? "border-cyan-300 bg-cyan-500 text-black" : "border-white/25 bg-black/60 text-white"
+                }`}
+              >
+                🎯 AIM
+              </button>
+            )}
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  sound.unlock();
+                  setUpHeld(true);
+                  holdKey("Space", true);
+                }}
+                onPointerUp={() => {
+                  setUpHeld(false);
+                  holdKey("Space", false);
+                }}
+                onPointerCancel={() => {
+                  setUpHeld(false);
+                  holdKey("Space", false);
+                }}
+                className={`rounded-lg border px-3 py-2 text-xs font-black shadow ${
+                  upHeld ? "border-white bg-white text-black" : "border-white/25 bg-black/60 text-white"
+                }`}
+              >
+                ⬆ {inIronMan || jetpackActive ? "UP" : vehicleName ? "MSL" : "JMP"}
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  sound.unlock();
+                  setDownHeld(true);
+                  holdKey("ControlLeft", true);
+                }}
+                onPointerUp={() => {
+                  setDownHeld(false);
+                  holdKey("ControlLeft", false);
+                }}
+                onPointerCancel={() => {
+                  setDownHeld(false);
+                  holdKey("ControlLeft", false);
+                }}
+                className={`rounded-lg border px-2.5 py-2 text-xs font-black shadow ${
+                  downHeld ? "border-white bg-white text-black" : "border-white/25 bg-black/60 text-white"
+                }`}
+              >
+                ⬇
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              sound.unlock();
+              setFireHeld(true);
+              setVirtualFire(true);
+            }}
+            onPointerUp={() => {
+              setFireHeld(false);
+              setVirtualFire(false);
+            }}
+            onPointerCancel={() => {
+              setFireHeld(false);
+              setVirtualFire(false);
+            }}
+            className={`flex h-16 w-16 items-center justify-center rounded-full border-2 text-sm font-black shadow-xl transition-transform sm:h-20 sm:w-20 ${
+              fireHeld
+                ? "scale-95 border-amber-300 bg-red-500 text-white ring-4 ring-red-400/50"
+                : "border-red-300/80 bg-red-600/85 text-white"
+            }`}
+          >
+            🔥 FIRE
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function HUD() {
   const s = useGameStore();
   const [tp, setTp] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [touchHud, setTouchHud] = useState(() => isTouchDevice());
+
+  const toggleTpMenu = () => {
+    const st = useGameStore.getState();
+    if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.paused) st.setPaused(false);
+    runtime.shopOpen = false;
+    setShopOpen(false);
+    runtime.cmdOpen = false;
+    setCmdOpen(false);
+    setTp((o) => {
+      const next = !o;
+      runtime.tpOpen = next;
+      return next;
+    });
+  };
+
+  const toggleShopMenu = () => {
+    const st = useGameStore.getState();
+    if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.paused) st.setPaused(false);
+    runtime.tpOpen = false;
+    setTp(false);
+    runtime.cmdOpen = false;
+    setCmdOpen(false);
+    setShopOpen((o) => {
+      const next = !o;
+      runtime.shopOpen = next;
+      return next;
+    });
+  };
+
+  const toggleCmdMenu = () => {
+    const st = useGameStore.getState();
+    if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.paused) st.setPaused(false);
+    runtime.tpOpen = false;
+    setTp(false);
+    runtime.shopOpen = false;
+    setShopOpen(false);
+    setCmdOpen((o) => {
+      const next = !o;
+      runtime.cmdOpen = next;
+      return next;
+    });
+  };
 
   const chooseOrder = (order: TribeOrder) => {
     if (order === "hold") {
@@ -879,11 +1210,13 @@ export function HUD() {
       () => {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+        if (isTouchDevice()) return;
         if (!runtime.tpOpen && !runtime.shopOpen && !runtime.cmdOpen && !st.paused) {
           st.setPaused(true);
         }
       },
     );
+    setMenuKeyHandler(toggleTpMenu);
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === "KeyN") {
@@ -914,40 +1247,20 @@ export function HUD() {
         return;
       }
       if (e.code === "KeyB") {
-        if (st.paused) st.setPaused(false);
-        runtime.tpOpen = false; setTp(false);
-        runtime.cmdOpen = false; setCmdOpen(false);
-        setShopOpen((o) => {
-          const next = !o;
-          runtime.shopOpen = next;
-          return next;
-        });
+        toggleShopMenu();
         return;
       }
       if (e.code === "KeyT") {
-        if (st.paused) st.setPaused(false);
-        runtime.tpOpen = false; setTp(false);
-        runtime.shopOpen = false; setShopOpen(false);
-        setCmdOpen((o) => {
-          const next = !o;
-          runtime.cmdOpen = next;
-          return next;
-        });
+        toggleCmdMenu();
         return;
       }
       if (e.code !== "KeyM") return;
-      if (st.paused) st.setPaused(false);
-      runtime.shopOpen = false; setShopOpen(false);
-      runtime.cmdOpen = false; setCmdOpen(false);
-      setTp((o) => {
-        const next = !o;
-        runtime.tpOpen = next;
-        return next;
-      });
+      toggleTpMenu();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       setPauseHandlers(null, null);
+      setMenuKeyHandler(null);
       window.removeEventListener("keydown", onKey);
     };
   }, []);
@@ -976,7 +1289,7 @@ export function HUD() {
       setShopOpen(false);
       setCmdOpen(false);
       if (s.paused) useGameStore.getState().setPaused(false);
-      document.exitPointerLock?.();
+      if (!isTouchDevice()) document.exitPointerLock?.();
     }
   }, [s.phase]);
 
@@ -984,6 +1297,15 @@ export function HUD() {
     runtime.tpOpen = tp;
     runtime.shopOpen = shopOpen;
     runtime.cmdOpen = cmdOpen;
+    if (tp || shopOpen || cmdOpen || s.paused) {
+      setVirtualMove(0, 0);
+      setVirtualFire(false);
+      setVirtualAim(false);
+      holdKey("Space", false);
+      holdKey("ShiftLeft", false);
+      holdKey("ControlLeft", false);
+    }
+    if (isTouchDevice()) return;
     try {
       if (tp || shopOpen || cmdOpen || s.paused) document.exitPointerLock?.();
       else if (s.phase === "playing" || s.phase === "dive") {
@@ -1299,8 +1621,8 @@ export function HUD() {
         />
       )}
       {shopOpen && (
-        <div className="pointer-events-auto fixed inset-0 z-25 flex items-center justify-center bg-background/70">
-          <div className="w-[min(560px,94vw)] rounded-lg border-2 border-amber-400/70 bg-card p-6 text-card-foreground shadow-2xl">
+        <div className="pointer-events-auto fixed inset-0 z-25 flex items-center justify-center bg-background/70 p-2">
+          <div className="max-h-[90vh] w-[min(560px,95vw)] overflow-y-auto rounded-lg border-2 border-amber-400/70 bg-card p-4 text-card-foreground shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-2xl font-black tracking-wider text-amber-300">⚔️ TACTICAL UPGRADE SHOP</h2>
@@ -1433,11 +1755,25 @@ export function HUD() {
                 onClick={() => {
                   sound.uiClick();
                   s.setPaused(false);
-                  void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
+                  if (!isTouchDevice()) {
+                    void Promise.resolve(document.getElementById("game-wrap")?.requestPointerLock?.()).catch(() => {});
+                  }
                 }}
                 className="rounded bg-primary px-6 py-2.5 font-bold text-primary-foreground hover:opacity-90"
               >
                 RESUME MATCH (P / Esc)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.uiClick();
+                  setTouchHud((v) => !v);
+                }}
+                className={`rounded border px-6 py-2 text-sm font-bold ${
+                  touchHud ? "border-cyan-400 bg-cyan-950/60 text-cyan-200" : "border-border bg-secondary text-secondary-foreground"
+                }`}
+              >
+                📱 TOUCH CONTROLS: {touchHud ? "ON" : "OFF"}
               </button>
               <button
                 type="button"
@@ -1487,8 +1823,22 @@ export function HUD() {
               />
             ))}
             <div className={`absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${hit ? "bg-red-500" : "bg-cyan-300"}`} />
-            <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded bg-black/70 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300">
-              OPTIC {zoomLabels[s.sniperZoomIdx]} · Scroll Zoom
+            <div className="pointer-events-auto absolute left-1/2 top-5 flex -translate-x-1/2 items-center gap-1.5 rounded bg-black/75 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300">
+              <button
+                type="button"
+                onClick={() => { wheelZoom.delta = 1; }}
+                className="rounded border border-cyan-400/50 px-1.5 text-xs hover:bg-cyan-500/30"
+              >
+                -
+              </button>
+              <span>OPTIC {zoomLabels[s.sniperZoomIdx]}</span>
+              <button
+                type="button"
+                onClick={() => { wheelZoom.delta = -1; }}
+                className="rounded border border-cyan-400/50 px-1.5 text-xs hover:bg-cyan-500/30"
+              >
+                +
+              </button>
             </div>
             <div className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded bg-black/70 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
               RANGE: {s.sniperRange !== null ? `${s.sniperRange}m` : ">450m"}
@@ -1500,14 +1850,48 @@ export function HUD() {
           <div className={`h-6 w-6 rounded-full border-2 ${hit ? "border-destructive" : "border-foreground/80"}`} />
         </div>
       )}
-      <div className="absolute right-4 top-4 flex flex-col items-end gap-2">
+      <div className="absolute right-2 top-2 flex flex-col items-end gap-1.5 sm:right-4 sm:top-4 sm:gap-2">
         <Minimap />
-        <div className="flex items-center gap-2">
-          <div className="rounded bg-card/80 px-2.5 py-1 text-xs">{s.muted ? "🔇 (N)" : "🔊 (N)"}</div>
-          <div className="rounded border border-amber-400/60 bg-amber-950/80 px-2.5 py-1 text-xs font-black text-amber-300">
-            💰 {s.credits} Cr (B)
-          </div>
-          <div className="rounded bg-card/80 px-3 py-1 text-sm">Alive {s.alive} · Kills {s.kills}</div>
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => useGameStore.getState().toggleMute()}
+            className="rounded bg-card/85 px-2 py-1 text-xs active:scale-95"
+          >
+            {s.muted ? "🔇" : "🔊"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTouchHud((v) => !v)}
+            className={`rounded border px-2 py-1 text-xs font-bold active:scale-95 ${
+              touchHud ? "border-cyan-400 bg-cyan-950/85 text-cyan-200" : "border-border bg-card/85 text-muted-foreground"
+            }`}
+            title="Toggle On-Screen Touch Controls"
+          >
+            📱
+          </button>
+          <button
+            type="button"
+            onClick={toggleTpMenu}
+            className="rounded border border-sky-400/60 bg-sky-950/85 px-2 py-1 text-xs font-black text-sky-200 active:scale-95"
+          >
+            📍 TP
+          </button>
+          <button
+            type="button"
+            onClick={toggleShopMenu}
+            className="rounded border border-amber-400/60 bg-amber-950/85 px-2 py-1 text-xs font-black text-amber-300 active:scale-95"
+          >
+            💰 {s.credits}
+          </button>
+          <button
+            type="button"
+            onClick={() => useGameStore.getState().togglePaused()}
+            className="rounded border border-border bg-card/85 px-2 py-1 text-xs font-bold active:scale-95"
+          >
+            ⏸
+          </button>
+          <div className="rounded bg-card/80 px-2 py-1 text-xs sm:px-3 sm:text-sm">Alive {s.alive} · {s.kills}K</div>
         </div>
         {s.battleMode === "team" && (
           <div className="space-y-1 rounded border border-border bg-card/85 p-1.5 text-[11px] font-bold">
@@ -1569,26 +1953,38 @@ export function HUD() {
           </div>
         )}
       </div>
-      <div className="absolute left-4 top-4 space-y-1 text-sm">
+      <div className="absolute left-2 top-2 max-w-[56vw] space-y-1 text-xs sm:left-4 sm:top-4 sm:max-w-none sm:text-sm">
         {s.feed.map((f) => (
-          <div key={f.id} className="rounded bg-card/70 px-2 py-0.5">{f.text}</div>
+          <div key={f.id} className="truncate rounded bg-card/70 px-2 py-0.5">{f.text}</div>
         ))}
         {s.battleMode === "team" && (
           <div
-            className="mt-2 w-56 rounded border bg-card/85 px-2 py-1 text-xs font-bold"
+            className="mt-1.5 w-48 rounded border bg-card/85 px-2 py-1 text-[11px] font-bold sm:mt-2 sm:w-56 sm:text-xs"
             style={{ borderColor: TEAM_COLORS[s.playerTeam].hex, color: TEAM_COLORS[s.playerTeam].light }}
           >
             <div>🛡️ {TEAM_COLORS[s.playerTeam].name} Tribe · {s.teamCounts[s.playerTeam]} Bots{s.allyStatus.length > 0 ? ` + ${s.allyStatus.filter((a) => a.alive).length} Squad` : ""}</div>
-            <div className="text-[10px] text-sky-300">🧭 Order: {s.tribeOrder.toUpperCase()} (T) · Shop (B)</div>
+            <div className="pointer-events-auto mt-0.5 flex flex-wrap gap-1.5 text-[10px]">
+              <button type="button" onClick={toggleCmdMenu} className="rounded bg-sky-900/70 px-1.5 py-0.5 text-sky-200 underline-offset-2 active:scale-95">
+                🧭 {s.tribeOrder.toUpperCase()} (T)
+              </button>
+              <button type="button" onClick={toggleShopMenu} className="rounded bg-amber-900/70 px-1.5 py-0.5 text-amber-200 active:scale-95">
+                💰 Shop (B)
+              </button>
+            </div>
           </div>
         )}
         {s.battleMode !== "team" && (
-          <div className="mt-1 rounded border border-border bg-card/75 px-2 py-0.5 text-[10px] font-bold text-sky-300">
-            🧭 Orders (T): {s.tribeOrder.toUpperCase()} · 💰 Shop (B)
+          <div className="pointer-events-auto mt-1 flex flex-wrap gap-1.5 text-[10px] font-bold">
+            <button type="button" onClick={toggleCmdMenu} className="rounded border border-border bg-card/80 px-2 py-0.5 text-sky-300 active:scale-95">
+              🧭 Orders: {s.tribeOrder.toUpperCase()}
+            </button>
+            <button type="button" onClick={toggleShopMenu} className="rounded border border-border bg-card/80 px-2 py-0.5 text-amber-300 active:scale-95">
+              💰 Shop
+            </button>
           </div>
         )}
         {s.allyStatus.length > 0 && (
-          <div className="mt-2 w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs">
+          <div className="mt-1.5 hidden w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs sm:mt-2 sm:block">
             <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Squadmates</div>
             {s.allyStatus.map((a) => (
               <div key={a.id} className="space-y-0.5">
@@ -1625,13 +2021,25 @@ export function HUD() {
         </div>
       )}
       {s.tpRequest && (
-        <div className="pointer-events-none fixed left-1/2 top-28 z-30 -translate-x-1/2 animate-pulse rounded-lg border-2 border-amber-400 bg-red-950/95 px-5 py-2.5 text-center shadow-2xl">
-          <div className="text-xs font-black uppercase tracking-widest text-amber-300">
+        <div className="pointer-events-auto fixed left-1/2 top-28 z-30 -translate-x-1/2 animate-pulse rounded-lg border-2 border-amber-400 bg-red-950/95 px-4 py-2 text-center shadow-2xl sm:px-5 sm:py-2.5">
+          <div className="text-[11px] font-black uppercase tracking-wider text-amber-300 sm:text-xs sm:tracking-widest">
             🆘 LOW HEALTH TP REQUEST · {s.tpRequest.allyName} ({s.tpRequest.health}/{s.tpRequest.maxHealth} HP)
           </div>
-          <div className="mt-1 flex items-center justify-center gap-3 text-xs font-bold">
-            <span className="rounded bg-emerald-600/90 px-2 py-0.5 text-white">[Y] Accept TP</span>
-            <span className="rounded bg-rose-700/90 px-2 py-0.5 text-white">[X] Decline</span>
+          <div className="mt-1.5 flex items-center justify-center gap-3 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => tapKey("KeyY")}
+              className="rounded bg-emerald-600 px-3 py-1 text-white active:scale-95"
+            >
+              [Y] Accept TP
+            </button>
+            <button
+              type="button"
+              onClick={() => tapKey("KeyX")}
+              className="rounded bg-rose-700 px-3 py-1 text-white active:scale-95"
+            >
+              [X] Decline
+            </button>
           </div>
         </div>
       )}
@@ -1660,9 +2068,9 @@ export function HUD() {
           </div>
         </div>
       )}
-      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+      <div className="absolute bottom-2 left-1/2 flex w-[min(96vw,540px)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-4 sm:w-auto sm:gap-2">
         {s.vehicleName && s.vehicleMaxHp > 0 && (
-          <div className="w-80 rounded bg-card/80 px-2.5 py-1 text-xs">
+          <div className="w-60 rounded bg-card/80 px-2.5 py-1 text-xs sm:w-80">
             <div className="mb-0.5 flex justify-between font-bold text-amber-300">
               <span>{s.vehicleName}</span>
               <span>{Math.round(s.vehicleHp)} / {s.vehicleMaxHp} HP</span>
@@ -1675,7 +2083,7 @@ export function HUD() {
             </div>
           </div>
         )}
-        <div className="w-80 space-y-1">
+        <div className="w-60 space-y-1 sm:w-80">
           <div className="h-2 overflow-hidden rounded bg-card/70">
             <div
               className={`h-full transition-all ${s.jetpackActive ? "bg-emerald-400" : s.jetpackFuel < 60 ? "bg-red-500" : "bg-amber-400"}`}
@@ -1699,7 +2107,7 @@ export function HUD() {
           </div>
         </div>
         {s.inIronMan ? (
-          <div className="flex gap-1.5">
+          <div className="pointer-events-auto flex max-w-[96vw] flex-wrap justify-center gap-1 sm:gap-1.5">
             {[
               { k: 1, icon: "☢", label: "Mega Nuke", on: false, col: "border-orange-500" },
               { k: 2, icon: "🧨", label: "300x300", on: false, col: "border-red-500" },
@@ -1711,55 +2119,69 @@ export function HUD() {
               { k: 8, icon: "🛡", label: "∞ Shield", on: s.ironManShield, col: "border-blue-400" },
               { k: 9, icon: "🔥", label: "Boom All", on: false, col: "border-rose-500" },
             ].map((slot) => (
-              <div
+              <button
                 key={slot.k}
-                className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 text-[10px] font-bold leading-tight transition-transform ${slot.col} ${
+                type="button"
+                onClick={() => tapKey(`Digit${slot.k}`)}
+                className={`relative flex h-11 w-10 flex-col items-center justify-center rounded border-2 text-[9px] font-bold leading-tight transition-transform active:scale-95 sm:h-16 sm:w-16 sm:text-[10px] ${slot.col} ${
                   slot.on ? "-translate-y-1 bg-amber-500/30 ring-2 ring-amber-300 text-amber-200" : "bg-red-950/80 text-amber-100"
                 }`}
               >
-                <span className="absolute left-1 top-0.5 text-[10px] opacity-80">{slot.k}</span>
-                <span className="text-lg">{slot.icon}</span>
-                <span className="mt-0.5">{slot.label}</span>
-              </div>
+                <span className="absolute left-0.5 top-0 text-[9px] opacity-80 sm:left-1 sm:top-0.5 sm:text-[10px]">{slot.k}</span>
+                <span className="text-sm sm:text-lg">{slot.icon}</span>
+                <span className="mt-0.5 hidden sm:inline">{slot.label}</span>
+              </button>
             ))}
           </div>
         ) : (
-          <div className="flex gap-1.5">
+          <div className="pointer-events-auto flex max-w-[96vw] justify-center gap-1 sm:gap-1.5">
             {s.slots.map((w, i) => (
-              <div
+              <button
                 key={i}
-                className={`relative flex h-16 w-20 flex-col justify-end rounded border-2 bg-card/80 p-1 text-[10px] leading-tight ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+                type="button"
+                onClick={() => tapKey(`Digit${i + 1}`)}
+                className={`relative flex h-12 w-14 flex-col justify-end rounded border-2 bg-card/80 p-1 text-left text-[9px] leading-tight active:scale-95 sm:h-16 sm:w-20 sm:text-[10px] ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
                 style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
               >
                 <span className="absolute left-1 top-0.5 text-muted-foreground">{i + 1}</span>
                 {w ? (
                   <>
-                    <span className="font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
+                    <span className="truncate font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
                     <span>{w.mag}/{s.ammo[w.kind]}</span>
                   </>
                 ) : (
                   <span className="text-muted-foreground">Empty</span>
                 )}
-              </div>
+              </button>
             ))}
-            <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-xs">
-              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">4</span>
-              <span className="text-xl">🧪</span>x{s.potions.shield}
-            </div>
-            <div className="relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-xs">
-              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">5</span>
-              <span className="text-xl">➕</span>x{s.potions.med}
-            </div>
-            <div
-              className={`relative flex h-16 w-16 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+            <button
+              type="button"
+              onClick={() => tapKey("Digit4")}
+              className="relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs"
             >
-              <span className="absolute left-1 top-0.5 text-[10px] text-muted-foreground">6</span>
-              <span className="text-xl">🧨</span>∞
-            </div>
+              <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">4</span>
+              <span className="text-base sm:text-xl">🧪</span>x{s.potions.shield}
+            </button>
+            <button
+              type="button"
+              onClick={() => tapKey("Digit5")}
+              className="relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs"
+            >
+              <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">5</span>
+              <span className="text-base sm:text-xl">➕</span>x{s.potions.med}
+            </button>
+            <button
+              type="button"
+              onClick={() => tapKey("Digit6")}
+              className={`relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+            >
+              <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">6</span>
+              <span className="text-base sm:text-xl">🧨</span>∞
+            </button>
           </div>
         )}
       </div>
-      <div className="absolute bottom-6 right-6 text-right">
+      <div className={`absolute bottom-6 right-6 text-right ${touchHud ? "hidden sm:block" : ""}`}>
         {s.inIronMan ? (
           <div className="text-xl font-black text-amber-400">IRON MAN MK-85</div>
         ) : s.dynamiteSelected ? (
@@ -1771,6 +2193,14 @@ export function HUD() {
         )}
         {!s.inIronMan && s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
+      {touchHud && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
+        <MobileTouchControls
+          phase={s.phase}
+          inIronMan={s.inIronMan}
+          jetpackActive={s.jetpackActive}
+          vehicleName={s.vehicleName}
+        />
+      )}
     </div>
   );
 }

@@ -19,6 +19,64 @@ export function setPauseHandlers(onKey: (() => void) | null, onDrop: (() => void
   onUnlockDrop = onDrop;
 }
 
+export function isTouchDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
+  const noHover = window.matchMedia?.("(hover: none)")?.matches ?? false;
+  const smallTouch = ("ontouchstart" in window || (navigator.maxTouchPoints ?? 0) > 0) && window.innerWidth <= 1024;
+  return coarse || noHover || smallTouch;
+}
+
+/** Triggers a one-shot key press from on-screen mobile buttons. */
+export function tapKey(code: string) {
+  if (code === "KeyM") {
+    onMenuKey?.();
+    return;
+  }
+  if (code === "KeyP" || code === "Escape") {
+    onPauseKey?.();
+    return;
+  }
+  pressed.add(code);
+}
+
+/** Holds or releases a key from on-screen mobile controls. */
+export function holdKey(code: string, down: boolean) {
+  if (down) {
+    if (!keys.has(code)) pressed.add(code);
+    keys.add(code);
+  } else {
+    keys.delete(code);
+  }
+}
+
+/** Maps normalized joystick axes (-1..1) onto WASD keys without dropping keyboard input. */
+const joyActive = new Set<string>();
+export function setVirtualMove(nx: number, ny: number) {
+  const want = new Set<string>();
+  if (ny < -0.22) want.add("KeyW");
+  if (ny > 0.22) want.add("KeyS");
+  if (nx < -0.22) want.add("KeyA");
+  if (nx > 0.22) want.add("KeyD");
+  for (const k of joyActive) {
+    if (!want.has(k)) keys.delete(k);
+  }
+  joyActive.clear();
+  for (const k of want) {
+    joyActive.add(k);
+    keys.add(k);
+  }
+}
+
+export function setVirtualFire(down: boolean) {
+  mouse.firing = down;
+  if (down) mouse.clicked = true;
+}
+
+export function setVirtualAim(down: boolean) {
+  mouse.aiming = down;
+}
+
 const PREVENT = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"]);
 
 export function installInput(el: HTMLElement) {
@@ -32,12 +90,13 @@ export function installInput(el: HTMLElement) {
   const onUp = (e: KeyboardEvent) => keys.delete(e.code);
   const onBlur = () => {
     keys.clear();
+    joyActive.clear();
     mouse.firing = false;
     mouse.aiming = false;
   };
   const onMouseDown = (e: MouseEvent) => {
     if (!pointer.locked) {
-      if ((e.target as HTMLElement | null)?.tagName === "CANVAS") {
+      if (!isTouchDevice() && (e.target as HTMLElement | null)?.tagName === "CANVAS") {
         void Promise.resolve(el.requestPointerLock()).catch(() => {});
       }
       return;
@@ -69,10 +128,57 @@ export function installInput(el: HTMLElement) {
       mouse.firing = false;
       mouse.aiming = false;
       keys.clear();
+      joyActive.clear();
       onUnlockDrop?.();
     }
   };
   const onContext = (e: Event) => e.preventDefault();
+
+  // Multi-touch canvas drag for mobile look / camera aim
+  let lookTouchId: number | null = null;
+  let lastTouchX = 0;
+  let lastTouchY = 0;
+
+  const onTouchStart = (e: TouchEvent) => {
+    if (lookTouchId !== null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i]!;
+      const target = t.target as HTMLElement | null;
+      if (target && target.tagName === "CANVAS") {
+        lookTouchId = t.identifier;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+        break;
+      }
+    }
+  };
+  const onTouchMove = (e: TouchEvent) => {
+    if (lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i]!;
+      if (t.identifier === lookTouchId) {
+        if (e.cancelable) e.preventDefault();
+        const dx = t.clientX - lastTouchX;
+        const dy = t.clientY - lastTouchY;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+        const sens = mouse.aiming ? 0.003 : 0.0055;
+        look.yaw -= dx * sens;
+        look.pitch -= dy * sens;
+        look.pitch = Math.max(-1.45, Math.min(1.35, look.pitch));
+        break;
+      }
+    }
+  };
+  const endLookTouch = (e: TouchEvent) => {
+    if (lookTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i]!.identifier === lookTouchId) {
+        lookTouchId = null;
+        break;
+      }
+    }
+  };
 
   window.addEventListener("keydown", onDown);
   window.addEventListener("keyup", onUp);
@@ -83,6 +189,10 @@ export function installInput(el: HTMLElement) {
   document.addEventListener("mousemove", onMove);
   document.addEventListener("pointerlockchange", onLockChange);
   el.addEventListener("contextmenu", onContext);
+  el.addEventListener("touchstart", onTouchStart, { passive: true });
+  el.addEventListener("touchmove", onTouchMove, { passive: false });
+  el.addEventListener("touchend", endLookTouch, { passive: true });
+  el.addEventListener("touchcancel", endLookTouch, { passive: true });
 
   return () => {
     window.removeEventListener("keydown", onDown);
@@ -94,5 +204,9 @@ export function installInput(el: HTMLElement) {
     document.removeEventListener("mousemove", onMove);
     document.removeEventListener("pointerlockchange", onLockChange);
     el.removeEventListener("contextmenu", onContext);
+    el.removeEventListener("touchstart", onTouchStart);
+    el.removeEventListener("touchmove", onTouchMove);
+    el.removeEventListener("touchend", endLookTouch);
+    el.removeEventListener("touchcancel", endLookTouch);
   };
 }
