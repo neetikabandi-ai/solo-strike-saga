@@ -5,7 +5,7 @@ import { sound } from "../lib/sound";
 import { rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
-export type VehicleMode = "all" | "normal" | "off";
+export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
 export type BattleMode = "royale" | "team";
 export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
@@ -124,6 +124,7 @@ type GameState = Data & {
   vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
   opVehiclesEnabled: boolean;
+  onlyVehiclesMode: boolean;
   difficulty: Difficulty;
   squadSize: SquadSize;
   battleMode: BattleMode;
@@ -268,6 +269,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   vehicleMode: "all",
   vehiclesEnabled: true,
   opVehiclesEnabled: true,
+  onlyVehiclesMode: false,
   difficulty: "normal",
   squadSize: 1,
   battleMode: "royale",
@@ -290,13 +292,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       vehicleMode,
       vehiclesEnabled: vehicleMode !== "off",
-      opVehiclesEnabled: vehicleMode === "all",
+      opVehiclesEnabled: vehicleMode === "all" || vehicleMode === "only",
+      onlyVehiclesMode: vehicleMode === "only",
     }),
   setVehiclesEnabled: (vehiclesEnabled) =>
     set({
       vehicleMode: vehiclesEnabled ? "all" : "off",
       vehiclesEnabled,
       opVehiclesEnabled: vehiclesEnabled,
+      onlyVehiclesMode: false,
     }),
   setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
   setBattleMode: (battleMode) => set({ battleMode, ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}) }),

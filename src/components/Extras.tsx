@@ -84,12 +84,13 @@ function Car({ id }: { id: number }) {
 }
 
 export function Vehicles() {
+  const runSeed = useGameStore((s) => s.runSeed);
   return (
-    <>
-      {VEHICLE_SPOTS.map((_, i) => (
+    <group key={runSeed}>
+      {runtime.vehicles.map((_, i) => (
         <Car key={i} id={i} />
       ))}
-    </>
+    </group>
   );
 }
 
@@ -166,6 +167,7 @@ function TankMesh({ id }: { id: number }) {
 }
 
 export function Tanks() {
+  const runSeed = useGameStore((s) => s.runSeed);
   const shells = useRef<(THREE.Mesh | null)[]>([]);
   const blasts = useRef<(THREE.Mesh | null)[]>([]);
   useFrame(() => {
@@ -189,8 +191,8 @@ export function Tanks() {
     }
   });
   return (
-    <group>
-      {Array.from({ length: TANK_COUNT }, (_, i) => (
+    <group key={runSeed}>
+      {runtime.tanks.map((_, i) => (
         <TankMesh key={i} id={i} />
       ))}
       {Array.from({ length: SHELL_POOL }, (_, i) => (
@@ -619,9 +621,10 @@ function IronManSuitInstance({ id }: { id: number }) {
 
 /** Renders all 4 Iron Man suits on the map. */
 export function IronManSuitMesh() {
+  const runSeed = useGameStore((s) => s.runSeed);
   return (
-    <group>
-      {Array.from({ length: IRON_MAN_COUNT }, (_, i) => (
+    <group key={runSeed}>
+      {runtime.ironMen.map((_, i) => (
         <IronManSuitInstance key={i} id={i} />
       ))}
     </group>

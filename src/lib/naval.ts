@@ -788,9 +788,10 @@ const MEGA_HYDROFOIL_SPOTS: [number, number, number][] = [
   [460, 0, -Math.PI / 2],
 ];
 
-export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "all" | "normal" | "off" = "all") {
+export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "all" | "only" | "normal" | "off" = "all") {
   const mode = vehicleMode === true ? "all" : vehicleMode === false ? "off" : vehicleMode;
-  const includeOp = mode === "all";
+  const includeOp = mode === "all" || mode === "only";
+  const isOnly = mode === "only";
   navalFleet.missiles.splice(0, navalFleet.missiles.length);
   if (mode === "off") {
     navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length);
@@ -807,29 +808,54 @@ export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "
           ? MEGA_HYDROFOIL_SPOTS
           : HYDROFOIL_SPOTS;
   if (includeOp) {
-    navalFleet.hydrofoils.splice(
-      0,
-      navalFleet.hydrofoils.length,
-      ...spots.map(([x, z, yaw], id) => ({
-        id,
-        name: `Hydrofoil ${id + 1}`,
-        pilotBotId: null,
-        hp: 380,
-        maxHp: 380,
-        destroyed: false,
-        homeX: x,
-        homeZ: z,
-        homeYaw: yaw,
-        x,
-        y: mapId === "backrooms" ? 36.85 : 0.85,
-        z,
-        yaw,
-        pitch: 0,
-        roll: 0,
-        speed: 0,
-        airborne: false,
-      })),
-    );
+    const baseHydro = spots.map(([x, z, yaw], id) => ({
+      id,
+      name: `Hydrofoil ${id + 1}`,
+      pilotBotId: null as number | null,
+      hp: 380,
+      maxHp: 380,
+      destroyed: false,
+      homeX: x,
+      homeZ: z,
+      homeYaw: yaw,
+      x,
+      y: mapId === "backrooms" ? 36.85 : 0.85,
+      z,
+      yaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      airborne: false,
+    }));
+    if (isOnly) {
+      const rMax = mapId === "mega" ? 1650 : 620;
+      for (let k = baseHydro.length; k < 24; k++) {
+        const ang = k * 2.3999632 + 0.3;
+        const rad = 120 + Math.sqrt((k + 0.5) / 24) * (rMax - 120);
+        const hx = Math.cos(ang) * rad;
+        const hz = Math.sin(ang) * rad;
+        baseHydro.push({
+          id: k,
+          name: `Hydrofoil ${k + 1}`,
+          pilotBotId: null,
+          hp: 380,
+          maxHp: 380,
+          destroyed: false,
+          homeX: hx,
+          homeZ: hz,
+          homeYaw: ang,
+          x: hx,
+          y: mapId === "backrooms" ? 36.85 : 0.85,
+          z: hz,
+          yaw: ang,
+          pitch: 0,
+          roll: 0,
+          speed: 0,
+          airborne: false,
+        });
+      }
+    }
+    navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length, ...baseHydro);
   } else {
     navalFleet.hydrofoils.splice(0, navalFleet.hydrofoils.length);
   }

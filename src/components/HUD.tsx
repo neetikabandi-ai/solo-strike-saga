@@ -1017,10 +1017,11 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-3 gap-2">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
                 ["all", "All Vehicles (OP)"],
+                ["only", "🔥 Only Vehicles!"],
                 ["normal", "Normal"],
                 ["off", "Without Vehicles"],
               ] as const
@@ -1031,7 +1032,9 @@ export function HUD() {
                 onClick={() => selectVehicleMode(mode)}
                 className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
                   s.vehicleMode === mode
-                    ? "border-primary bg-primary text-primary-foreground"
+                    ? mode === "only"
+                      ? "border-orange-400 bg-orange-500 text-black"
+                      : "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -1122,7 +1125,9 @@ export function HUD() {
           <p className="mt-2 text-xs text-muted-foreground">
             {s.vehicleMode === "off"
               ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. ${getBossCount(s.mapId)} Gold Bosses!).`
-              : s.vehicleMode === "normal"
+              : s.vehicleMode === "only"
+                ? `${mapLabel} · ONLY VEHICLES: Massive swarm of Cars, Tanks, Jets, Helis, Hydrofoils & Iron Man suits — bots spawn in rides & ZERO on-foot play!`
+                : s.vehicleMode === "normal"
                 ? naval
                   ? "Archipelago · Normal Mode: Cars & Boats/Ships only (No Iron Man, Jets, Helis, Tanks, Subs or Hydrofoils)."
                   : backrooms
@@ -1144,7 +1149,7 @@ export function HUD() {
             <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel & repair vehicles · 📦 <b>Supply Drops</b> & Bosses drop RPG, Railgun & Grapple!</li>
             <li>Mouse look · Left click fire · Right click aim (<b>Sniper = 4x/8x/14x Scope + Rangefinder</b>) · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
-            {s.vehicleMode === "all" && (
+            {(s.vehicleMode === "all" || s.vehicleMode === "only") && (
               <>
                 <li>E enter/exit 4 Iron Man suits (1-9 powers), buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
                 <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
@@ -1227,7 +1232,7 @@ export function HUD() {
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
             {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : ""}
-            {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
+            {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
           <div className="mt-5 grid grid-cols-2 gap-2.5 text-left text-sm">
@@ -1382,7 +1387,7 @@ export function HUD() {
             <h2 className="text-3xl font-black tracking-widest">PAUSED</h2>
             <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
               {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
-              {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
+              {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
               {DIFFICULTY_TUNING[s.difficulty].label} · {s.battleMode === "team" ? TEAM_COLORS[s.playerTeam].name : s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
             </p>
             <div className="mt-4 flex justify-center gap-4 text-sm font-bold">

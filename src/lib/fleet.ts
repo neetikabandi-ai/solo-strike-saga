@@ -179,7 +179,7 @@ const MEGA_JET_SPOTS = [
   [-1240, 1740],
 ] as const;
 
-export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
+export function makeAircraft(mapId: MapId = "city", onlyVehicles = false): Aircraft[] {
   const list: Aircraft[] = [];
   const jets =
     mapId === "naval"
@@ -195,10 +195,33 @@ export function makeAircraft(mapId: MapId = "city"): Aircraft[] {
     const home = { x, y: jetY, z, yaw: jetYaw };
     list.push({ id: i, kind: "jet", pilotBotId: null, hp: 500, maxHp: 500, destroyed: false, nukeCd: 4 + (i % 4), gunCd: 0, ...home, pitch: 0, speed: 0, home });
   });
-  TOWER_TOPS.slice(0, HELI_COUNT).forEach((t, i) => {
+  if (onlyVehicles) {
+    const rMax = mapId === "mega" ? 1700 : 620;
+    for (let j = 0; j < 10; j++) {
+      const ang = j * 2.3999632;
+      const rad = 180 + Math.sqrt((j + 0.5) / 10) * (rMax - 180);
+      const x = Math.cos(ang) * rad;
+      const z = Math.sin(ang) * rad;
+      const home = { x, y: jetY, z, yaw: ang + Math.PI / 2 };
+      list.push({ id: list.length, kind: "jet", pilotBotId: null, hp: 500, maxHp: 500, destroyed: false, nukeCd: 4 + (j % 4), gunCd: 0, ...home, pitch: 0, speed: 0, home });
+    }
+  }
+  TOWER_TOPS.slice(0, HELI_COUNT).forEach((t) => {
     const home = { x: t.x, y: t.y, z: t.z, yaw: 0 };
-    list.push({ id: JET_COUNT + i, kind: "heli", pilotBotId: null, hp: 420, maxHp: 420, destroyed: false, nukeCd: 5 + (i % 5), gunCd: 0, ...home, pitch: 0, speed: 0, home });
+    list.push({ id: list.length, kind: "heli", pilotBotId: null, hp: 420, maxHp: 420, destroyed: false, nukeCd: 5 + (list.length % 5), gunCd: 0, ...home, pitch: 0, speed: 0, home });
   });
+  if (onlyVehicles) {
+    const rMax = mapId === "mega" ? 1650 : 600;
+    const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : mapId === "naval" ? 26 : 0.4;
+    for (let h = 0; h < 14; h++) {
+      const ang = h * 2.3999632 + 1.1;
+      const rad = 140 + Math.sqrt((h + 0.5) / 14) * (rMax - 140);
+      const x = Math.cos(ang) * rad;
+      const z = Math.sin(ang) * rad;
+      const home = { x, y: baseY, z, yaw: ang };
+      list.push({ id: list.length, kind: "heli", pilotBotId: null, hp: 420, maxHp: 420, destroyed: false, nukeCd: 5 + (h % 5), gunCd: 0, ...home, pitch: 0, speed: 0, home });
+    }
+  }
   return list;
 }
 
@@ -249,7 +272,7 @@ const MEGA_TANK_SPOTS: [number, number, number][] = [
   [1450, -980, -Math.PI / 2],
 ];
 
-export function makeTanks(mapId: MapId = "city"): Tank[] {
+export function makeTanks(mapId: MapId = "city", onlyVehicles = false): Tank[] {
   const spots =
     mapId === "naval"
       ? NAVAL_TANK_SPOTS
@@ -258,7 +281,7 @@ export function makeTanks(mapId: MapId = "city"): Tank[] {
         : mapId === "mega"
           ? MEGA_TANK_SPOTS
           : CITY_TANK_SPOTS;
-  return spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
+  const base = spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
     id,
     name: `Tank ${id + 1}`,
     hp: 850,
@@ -273,6 +296,31 @@ export function makeTanks(mapId: MapId = "city"): Tank[] {
     fireCd: 0,
     driverBotId: null,
   }));
+  if (onlyVehicles) {
+    const rMax = mapId === "mega" ? 1650 : 620;
+    for (let k = 0; k < 15; k++) {
+      const ang = k * 2.3999632 + 0.5;
+      const rad = 110 + Math.sqrt((k + 0.5) / 15) * (rMax - 110);
+      const x = Math.cos(ang) * rad;
+      const z = Math.sin(ang) * rad;
+      base.push({
+        id: base.length,
+        name: `Tank ${base.length + 1}`,
+        hp: 850,
+        maxHp: 850,
+        destroyed: false,
+        x,
+        y: 0,
+        z,
+        yaw: ang,
+        turretYaw: ang,
+        speed: 0,
+        fireCd: 0,
+        driverBotId: null,
+      });
+    }
+  }
+  return base;
 }
 
 export function assignStartingTanks(tanks: Tank[], firstBotId: number, botCount = STARTING_TANK_BOTS) {
@@ -386,7 +434,7 @@ const MEGA_IRONMAN_SPOTS: [number, number, number][] = [
   [1450, 2.8, 1450],
 ];
 
-export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
+export function makeIronManSuits(mapId: MapId = "city", onlyVehicles = false): IronManSuit[] {
   const spots =
     mapId === "naval"
       ? NAVAL_IRONMAN_SPOTS
@@ -395,11 +443,11 @@ export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
         : mapId === "mega"
           ? MEGA_IRONMAN_SPOTS
           : CITY_IRONMAN_SPOTS;
-  return spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
+  const suits = spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
     id,
     name: id === 0 ? "Iron Man 1 (Solo)" : id === 3 ? "Iron Man 4 (Locked Bot)" : `Iron Man ${id + 1}`,
-    soloOnly: id === 0,
-    locked: id === 3,
+    soloOnly: id === 0 && !onlyVehicles,
+    locked: id === 3 && !onlyVehicles,
     pilotBotId: null,
     x,
     y,
@@ -418,6 +466,38 @@ export function makeIronManSuits(mapId: MapId = "city"): IronManSuit[] {
     omniMissileCd: 0,
     poisonTick: 0,
   }));
+  if (onlyVehicles) {
+    const rMax = mapId === "mega" ? 1600 : 610;
+    const defY = mapId === "backrooms" ? BACKROOMS_TOP_Y : 4;
+    for (let k = 0; k < 12; k++) {
+      const ang = k * 2.3999632 + 2.1;
+      const rad = 120 + Math.sqrt((k + 0.5) / 12) * (rMax - 120);
+      suits.push({
+        id: suits.length,
+        name: `Iron Man ${suits.length + 1}`,
+        soloOnly: false,
+        locked: false,
+        pilotBotId: null,
+        x: Math.cos(ang) * rad,
+        y: defY,
+        z: Math.sin(ang) * rad,
+        yaw: ang,
+        pitch: 0,
+        speed: 0,
+        mounted: false,
+        mach40: false,
+        invisible: false,
+        poisonAura: false,
+        unlimitedShield: false,
+        megaNukeCd: 0,
+        carpetDynCd: 0,
+        headMissileCd: 0,
+        omniMissileCd: 0,
+        poisonTick: 0,
+      });
+    }
+  }
+  return suits;
 }
 
 export function assignStartingIronManBots(suits: IronManSuit[], firstBotId: number, count = 2) {

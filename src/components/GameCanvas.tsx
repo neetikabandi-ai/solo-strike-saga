@@ -215,21 +215,21 @@ export function GameCanvas() {
           <BattleBus />
           <LaunchPads key={`pads-${mapId}`} />
           <FuelStations key={`fuel-${mapId}`} />
-          {vehiclesEnabled && <Vehicles key={`cars-${mapId}`} />}
-          {opVehiclesEnabled && <Tanks key={`tanks-${mapId}`} />}
+          {vehiclesEnabled && <Vehicles key={`cars-${mapId}-${vehicleMode}`} />}
+          {opVehiclesEnabled && <Tanks key={`tanks-${mapId}-${vehicleMode}`} />}
           <Dynamites key={`dyn-${mapId}`} />
           <SupplyDrops key={`drops-${mapId}`} />
           <CaptureZones key={`cap-${mapId}`} />
           <Rockets key={`rockets-${mapId}`} />
           <BreakableDebris key={`deb-${mapId}`} />
-          {opVehiclesEnabled && <IronManSuitMesh key={`im-${mapId}`} />}
+          {opVehiclesEnabled && <IronManSuitMesh key={`im-${mapId}-${vehicleMode}`} />}
           <GliderAvatar />
           {city && vehiclesEnabled && <MaglevTrain />}
           {city && <AirportAircraft />}
-          {opVehiclesEnabled && <Aircraft key={`air-${mapId}`} />}
+          {opVehiclesEnabled && <Aircraft key={`air-${mapId}-${vehicleMode}`} />}
           {!naval && vehiclesEnabled && <TransitFleet />}
           {naval && <NavalScene key={`naval-${vehicleMode}`} />}
-          {opVehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}`} water={naval || mega} />}
+          {opVehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}-${vehicleMode}`} water={naval || mega} />}
           <Nukes />
           {!naval && <Beacons />}
         </Suspense>
