@@ -299,11 +299,17 @@ function Minimap() {
               ctx.strokeStyle = "#facc15";
               ctx.lineWidth = 1.4;
               ctx.strokeRect(m(b.pos.x) - 3.5, m(b.pos.z) - 3.5, 7, 7);
+            } else if (b.team === st.playerTeam) {
+              const sz = st.onlyVehiclesMode ? 4.5 : 3.5;
+              ctx.fillRect(m(b.pos.x) - sz / 2, m(b.pos.z) - sz / 2, sz, sz);
+              ctx.strokeStyle = "#38bdf8";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(m(b.pos.x) - sz / 2 - 0.5, m(b.pos.z) - sz / 2 - 0.5, sz + 1, sz + 1);
             } else {
               ctx.fillRect(m(b.pos.x) - 1.5, m(b.pos.z) - 1.5, 3, 3);
-              if (b.isBoss || b.team === st.playerTeam) {
-                ctx.strokeStyle = b.isBoss ? "#ffffff" : "#e0f2fe";
-                ctx.lineWidth = b.isBoss ? 1 : 0.7;
+              if (b.isBoss) {
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 1;
                 ctx.strokeRect(m(b.pos.x) - 2, m(b.pos.z) - 2, 4, 4);
               }
             }
@@ -338,10 +344,15 @@ function Minimap() {
           if (!a.alive) continue;
           ctx.fillStyle = "#38bdf8";
           ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(m(a.pos.x), m(a.pos.z), 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.arc(m(a.pos.x), m(a.pos.z), 3.2, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.arc(m(a.pos.x), m(a.pos.z), 6, 0, Math.PI * 2);
           ctx.stroke();
         }
         const p = runtime.player;

@@ -184,6 +184,7 @@ const HIT = new THREE.Vector3();
 
 const BOT_POOL_SIZE = 68;
 const MAX_PROXIES = 520;
+const FRIENDLY_MARKERS_MAX = 160;
 const pooledBotIds = new Int32Array(BOT_POOL_SIZE).fill(-1);
 const isPooledMask = new Uint8Array(MAX_PROXIES);
 const poolCandidates: { id: number; d2: number }[] = [];
@@ -2004,6 +2005,7 @@ export function Bots() {
       {runtime.allies.map((ally) => (
         <AllyView key={`${runSeed}-ally-${ally.id}`} ally={ally} />
       ))}
+      <FriendlyVehicleHighlights key={`${runSeed}-friendly-hl`} />
       <LeaderBeacons key={`${runSeed}-leader-beacons`} />
       {usePooled ? (
         <>
@@ -2020,6 +2022,97 @@ export function Bots() {
           <BotView key={`${runSeed}-${bot.id}`} bot={bot} />
         ))
       )}
+    </group>
+  );
+}
+
+function FriendlyVehicleHighlights() {
+  const diamondRef = useRef<THREE.InstancedMesh>(null);
+  const ringRef = useRef<THREE.InstancedMesh>(null);
+  const beamRef = useRef<THREE.InstancedMesh>(null);
+  const matDiamond = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }), []);
+  const matRing = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.85, toneMapped: false }), []);
+  const matBeam = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), []);
+  useEffect(() => () => { matDiamond.dispose(); matRing.dispose(); matBeam.dispose(); }, [matDiamond, matRing, matBeam]);
+
+  useFrame(({ clock }) => {
+    if (!diamondRef.current || !ringRef.current || !beamRef.current) return;
+    const store = useGameStore.getState();
+    const isTeam = store.battleMode === "team";
+    const playerTeam = store.playerTeam;
+    const teamHex = TEAM_COLORS[playerTeam].hex;
+    const t = clock.elapsedTime;
+    const usePooled = runtime.bots.length > 150;
+    let count = 0;
+
+    const pushMarker = (x: number, y: number, z: number, kind: string | null, isSquad: boolean, idxSeed: number) => {
+      if (count >= FRIENDLY_MARKERS_MAX) return;
+      const lift = kind === "aircraft" || kind === "ship" ? 4.8 : kind === "tank" ? 4.0 : kind ? 3.3 : 2.9;
+      const bob = Math.sin(t * 4 + idxSeed) * 0.22;
+      const colHex = isSquad ? "#38bdf8" : teamHex;
+
+      // Floating diamond marker
+      PQ.setFromAxisAngle(TARGET.set(0, 1, 0), t * 2.2 + idxSeed);
+      PP.set(x, y + lift + bob, z);
+      PS.set(isSquad ? 0.7 : 0.56, isSquad ? 1.05 : 0.82, isSquad ? 0.7 : 0.56);
+      PM.compose(PP, PQ, PS);
+      diamondRef.current!.setMatrixAt(count, PM);
+      diamondRef.current!.setColorAt(count, PC.set(colHex));
+
+      // Glowing horizontal halo ring above the vehicle
+      PQ.setFromEuler(new THREE.Euler(Math.PI / 2, 0, t * 1.4 + idxSeed));
+      PP.set(x, y + lift - 0.55 + bob * 0.5, z);
+      PS.set(isSquad ? 1.4 : 1.25, isSquad ? 1.4 : 1.25, 1);
+      PM.compose(PP, PQ, PS);
+      ringRef.current!.setMatrixAt(count, PM);
+      ringRef.current!.setColorAt(count, PC.set(isSquad ? "#7dd3fc" : "#38bdf8"));
+
+      // Vertical sky-pin beam so teammates stand out across air, sea & buildings
+      const beamH = isSquad ? 34 : 18;
+      PQ.identity();
+      PP.set(x, y + lift + beamH * 0.5, z);
+      PS.set(isSquad ? 0.24 : 0.16, beamH, isSquad ? 0.24 : 0.16);
+      PM.compose(PP, PQ, PS);
+      beamRef.current!.setMatrixAt(count, PM);
+      beamRef.current!.setColorAt(count, PC.set(colHex));
+
+      count++;
+    };
+
+    for (const ally of runtime.allies) {
+      if (!ally.alive || ally.inBus) continue;
+      if (!ally.vehicle && !store.onlyVehiclesMode) continue;
+      pushMarker(ally.pos.x, ally.pos.y, ally.pos.z, ally.vehicle?.kind ?? null, true, ally.id * 1.7);
+    }
+
+    if (isTeam) {
+      for (const b of runtime.bots) {
+        if (!b.alive || b.inBus || b.team !== playerTeam) continue;
+        if (!b.vehicle && !usePooled && !store.onlyVehiclesMode) continue;
+        pushMarker(b.pos.x, b.pos.y, b.pos.z, b.vehicle?.kind ?? null, false, b.id * 0.67);
+      }
+    }
+
+    diamondRef.current.count = ringRef.current.count = beamRef.current.count = count;
+    diamondRef.current.instanceMatrix.needsUpdate = true;
+    ringRef.current.instanceMatrix.needsUpdate = true;
+    beamRef.current.instanceMatrix.needsUpdate = true;
+    if (diamondRef.current.instanceColor) diamondRef.current.instanceColor.needsUpdate = true;
+    if (ringRef.current.instanceColor) ringRef.current.instanceColor.needsUpdate = true;
+    if (beamRef.current.instanceColor) beamRef.current.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      <instancedMesh ref={diamondRef} args={[undefined, undefined, FRIENDLY_MARKERS_MAX]} material={matDiamond} frustumCulled={false}>
+        <octahedronGeometry args={[0.7, 0]} />
+      </instancedMesh>
+      <instancedMesh ref={ringRef} args={[undefined, undefined, FRIENDLY_MARKERS_MAX]} material={matRing} frustumCulled={false}>
+        <torusGeometry args={[1.35, 0.09, 6, 18]} />
+      </instancedMesh>
+      <instancedMesh ref={beamRef} args={[undefined, undefined, FRIENDLY_MARKERS_MAX]} material={matBeam} frustumCulled={false}>
+        <cylinderGeometry args={[1, 1, 1, 8, 1, true]} />
+      </instancedMesh>
     </group>
   );
 }
