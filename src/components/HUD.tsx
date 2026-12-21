@@ -1136,11 +1136,9 @@ export function HUD() {
     setShopOpen(false);
     runtime.cmdOpen = false;
     setCmdOpen(false);
-    setTp((o) => {
-      const next = !o;
-      runtime.tpOpen = next;
-      return next;
-    });
+    const next = !runtime.tpOpen;
+    runtime.tpOpen = next;
+    setTp(next);
   };
 
   const toggleShopMenu = () => {
@@ -1151,11 +1149,9 @@ export function HUD() {
     setTp(false);
     runtime.cmdOpen = false;
     setCmdOpen(false);
-    setShopOpen((o) => {
-      const next = !o;
-      runtime.shopOpen = next;
-      return next;
-    });
+    const next = !runtime.shopOpen;
+    runtime.shopOpen = next;
+    setShopOpen(next);
   };
 
   const toggleCmdMenu = () => {
@@ -1166,11 +1162,9 @@ export function HUD() {
     setTp(false);
     runtime.shopOpen = false;
     setShopOpen(false);
-    setCmdOpen((o) => {
-      const next = !o;
-      runtime.cmdOpen = next;
-      return next;
-    });
+    const next = !runtime.cmdOpen;
+    runtime.cmdOpen = next;
+    setCmdOpen(next);
   };
 
   const chooseOrder = (order: TribeOrder) => {

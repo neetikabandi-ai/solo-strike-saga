@@ -83,7 +83,6 @@ export function installInput(el: HTMLElement) {
   const onDown = (e: KeyboardEvent) => {
     if (PREVENT.has(e.code)) e.preventDefault();
     if (!e.repeat) pressed.add(e.code);
-    if (e.code === "KeyM" && !e.repeat) onMenuKey?.();
     if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) onPauseKey?.();
     keys.add(e.code);
   };
