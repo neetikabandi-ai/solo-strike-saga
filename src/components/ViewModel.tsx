@@ -130,6 +130,46 @@ export function ViewModel() {
               <meshBasicMaterial color="#fb923c" />
             </mesh>
           </group>
+        ) : kind === "blackhole" ? (
+          <group>
+            <mesh>
+              <boxGeometry args={[0.11, 0.13, 0.56]} />
+              <meshStandardMaterial color="#1e1b4b" roughness={0.3} metalness={0.78} />
+            </mesh>
+            <mesh position={[0, 0.02, -0.34]} rotation-x={Math.PI / 2}>
+              <torusGeometry args={[0.072, 0.014, 8, 18]} />
+              <meshBasicMaterial color="#a855f7" toneMapped={false} />
+            </mesh>
+            <mesh position={[0, 0.02, -0.34]}>
+              <sphereGeometry args={[0.042, 12, 10]} />
+              <meshBasicMaterial color="#090314" />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.02, -0.44]} visible={false}>
+              <sphereGeometry args={[0.11, 10, 8]} />
+              <meshBasicMaterial color="#c084fc" toneMapped={false} />
+            </mesh>
+          </group>
+        ) : kind === "omegaLaser" ? (
+          <group>
+            <mesh>
+              <boxGeometry args={[0.095, 0.125, 0.52]} />
+              <meshStandardMaterial color="#27122a" roughness={0.32} metalness={0.8} />
+            </mesh>
+            {[-0.036, 0.036].map((rx) => (
+              <mesh key={rx} position={[rx, 0.02, -0.55]}>
+                <boxGeometry args={[0.022, 0.048, 0.68]} />
+                <meshStandardMaterial color="#ec4899" emissive="#f472b6" emissiveIntensity={1} metalness={0.85} roughness={0.18} />
+              </mesh>
+            ))}
+            <mesh position={[0, 0.02, -0.52]}>
+              <boxGeometry args={[0.028, 0.028, 0.62]} />
+              <meshBasicMaterial color="#fbcfe8" toneMapped={false} />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.02, -0.9]} visible={false}>
+              <sphereGeometry args={[0.1, 8, 8]} />
+              <meshBasicMaterial color="#ec4899" toneMapped={false} />
+            </mesh>
+          </group>
         ) : kind === "railgun" ? (
           <group>
             <mesh>

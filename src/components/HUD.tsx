@@ -257,6 +257,23 @@ function Minimap() {
           ctx.fillRect(m(sd.x) - 3.5, m(sd.z) - 3.5, 7, 7);
           ctx.strokeRect(m(sd.x) - 3.5, m(sd.z) - 3.5, 7, 7);
         }
+        if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+          ctx.fillStyle = "#ec4899";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(m(runtime.titanMech.x), m(runtime.titanMech.z), 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        for (const oc of runtime.omegaChests) {
+          if (oc.opened) continue;
+          ctx.fillStyle = "#f472b6";
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.5;
+          ctx.fillRect(m(oc.x) - 4, m(oc.z) - 4, 8, 8);
+          ctx.strokeRect(m(oc.x) - 4, m(oc.z) - 4, 8, 8);
+        }
         ctx.fillStyle = "#f97316";
         for (const v of runtime.vehicles) if (!v.destroyed) ctx.fillRect(m(v.x) - 2, m(v.z) - 2, 4, 4);
         ctx.fillStyle = "#84cc16";
@@ -523,6 +540,31 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
           Boss Hunt &amp; Tribe · {aliveBosses.length} / {getBossCount(mapId)} Bosses{battleMode === "team" ? ` · ${aliveLeaders.length} / 3 Enemy Leaders` : ""} Alive
         </h3>
         <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {runtime.titanMech.active && !runtime.titanMech.defeated && (
+            <button
+              onClick={() => go(runtime.titanMech.x, runtime.titanMech.z)}
+              className="rounded border-2 border-fuchsia-400 bg-fuchsia-950/70 px-3 py-2 text-left text-sm transition-colors hover:bg-fuchsia-500 hover:text-black sm:col-span-2"
+            >
+              <div className="flex items-center justify-between font-bold text-fuchsia-300">
+                <span>👾 TP to Titan Mech World Boss ({Math.round(runtime.titanMech.hp)}/{runtime.titanMech.maxHp} HP)</span>
+                <span className="rounded bg-fuchsia-400 px-1.5 py-0.5 text-[10px] font-black text-black">WORLD EVENT</span>
+              </div>
+              <div className="text-[10px] opacity-85">Drops Omega Chest with Black-Hole Cannon &amp; Omega Piercer</div>
+            </button>
+          )}
+          {runtime.omegaChests.filter((oc) => !oc.opened).map((oc) => (
+            <button
+              key={oc.id}
+              onClick={() => go(oc.x, oc.z)}
+              className="rounded border-2 border-pink-400 bg-pink-950/70 px-3 py-2 text-left text-sm transition-colors hover:bg-pink-500 hover:text-black sm:col-span-2"
+            >
+              <div className="flex items-center justify-between font-bold text-pink-300">
+                <span>💎 TP to Omega Chest</span>
+                <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-black">OMEGA LOOT</span>
+              </div>
+              <div className="text-[10px] opacity-85">Contains Black-Hole Cannon + Omega Piercer + 200 Cr</div>
+            </button>
+          ))}
           <button
             disabled={!nearestBoss}
             onClick={goBoss}
@@ -2017,6 +2059,20 @@ export function HUD() {
           </div>
         )}
       </div>
+      {s.titanMechHud && (
+        <div className="pointer-events-none fixed left-1/2 top-2 z-20 w-[min(64vw,290px)] -translate-x-1/2 rounded-lg border border-fuchsia-400/80 bg-fuchsia-950/85 px-3 py-1.5 shadow-xl sm:top-3">
+          <div className="flex items-center justify-between text-[10px] font-black text-fuchsia-200 sm:text-xs">
+            <span>👾 TITAN MECH</span>
+            <span>{s.titanMechHud.hp}/{s.titanMechHud.maxHp} HP</span>
+          </div>
+          <div className="mt-1 h-2 overflow-hidden rounded bg-black/60">
+            <div
+              className="h-full bg-gradient-to-r from-fuchsia-500 to-rose-500 transition-all"
+              style={{ width: `${Math.max(0, Math.min(100, (s.titanMechHud.hp / s.titanMechHud.maxHp) * 100))}%` }}
+            />
+          </div>
+        </div>
+      )}
       {streakVisible && s.streakText && (
         <div className="pointer-events-none absolute left-1/2 top-24 -translate-x-1/2 animate-pulse rounded border-2 border-amber-400 bg-red-950/90 px-5 py-1.5 text-lg font-black tracking-widest text-amber-300 shadow-lg">
           ⚡ {s.streakText}

@@ -93,8 +93,23 @@ export type Tracer = {
   to: THREE.Vector3;
   life: number;
   hostile: boolean;
-  color?: "rail" | "ally" | "grapple";
+  color?: "rail" | "ally" | "grapple" | "omega";
 };
+export type GravityVortex = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  armed: boolean;
+  life: number;
+  travel: number;
+  pullTick: number;
+  ownerPlayer: boolean;
+};
+export type OmegaChest = { id: number; x: number; y: number; z: number; opened: boolean };
 export type Rocket = {
   id: number;
   x: number;
@@ -226,6 +241,22 @@ export const runtime = {
   grappleCd: 0,
   empStuns: new Map<string, number>(),
   empPulses: [] as { x: number; y: number; z: number; life: number; maxRadius: number }[],
+  vortexes: [] as GravityVortex[],
+  omegaChests: [] as OmegaChest[],
+  omegaChestVersion: 0,
+  titanMech: {
+    active: false,
+    defeated: false,
+    spawnedAt: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    hp: 3200,
+    maxHp: 3200,
+    fireCd: 2.5,
+    stompCd: 5,
+  },
   shopOpen: false,
   cmdOpen: false,
   grapplePull: null as null | {
@@ -317,6 +348,22 @@ export function initRun() {
   runtime.grappleCd = 0;
   runtime.empStuns.clear();
   runtime.empPulses = [];
+  runtime.vortexes = [];
+  runtime.omegaChests = [];
+  runtime.omegaChestVersion++;
+  runtime.titanMech = {
+    active: false,
+    defeated: false,
+    spawnedAt: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    hp: 3200,
+    maxHp: 3200,
+    fireCd: 2.5,
+    stompCd: 5,
+  };
   runtime.shopOpen = false;
   runtime.cmdOpen = false;
   runtime.grapplePull = null;
@@ -1113,6 +1160,11 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
         stunnedBots++;
         if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
       }
+    }
+    if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - px, runtime.titanMech.z - pz) <= EMP_R) {
+      runtime.titanMech.fireCd = Math.max(runtime.titanMech.fireCd, 7);
+      hurtTitanMech(260, true);
+      disabledCount++;
     }
     sound.explosion("dynamite", 0);
     st.pushFeed(`⚡ ORBITAL EMP! Stalled ${disabledCount} enemy vehicles & shocked ${stunnedBots} hostiles!`);
@@ -2206,13 +2258,81 @@ export function detonateAllDynamite(
   return total;
 }
 
+export function spawnTitanMech(zoneX: number, zoneZ: number) {
+  const tm = runtime.titanMech;
+  if (tm.active || tm.defeated) return;
+  let sx = clampMap(zoneX + (Math.random() - 0.5) * 90);
+  let sz = clampMap(zoneZ + (Math.random() - 0.5) * 90);
+  if (currentMap === "naval" && POIS.length > 0) {
+    let bestPoi = POIS[0]!;
+    let bestD = Infinity;
+    for (const p of POIS) {
+      const d = Math.hypot(p.x - zoneX, p.z - zoneZ);
+      if (d < bestD) { bestD = d; bestPoi = p; }
+    }
+    sx = bestPoi.x;
+    sz = bestPoi.z;
+  }
+  const baseH = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "naval" ? 28 : 40;
+  const free = findFree(sx, sz, 3.2, baseH);
+  let gy = groundAt(free.x, free.z, baseH + 5);
+  if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
+    free.x = 0; free.z = -36; gy = groundAt(0, -36, 40);
+  }
+  tm.x = free.x;
+  tm.y = gy;
+  tm.z = free.z;
+  tm.yaw = 0;
+  tm.hp = 3200;
+  tm.maxHp = 3200;
+  tm.fireCd = 2.5;
+  tm.stompCd = 5;
+  tm.spawnedAt = runtime.clock;
+  tm.active = true;
+  sound.bossAlert();
+  useGameStore.setState({ titanMechHud: { hp: tm.hp, maxHp: tm.maxHp, x: Math.round(tm.x), z: Math.round(tm.z) } });
+  useGameStore.getState().pushFeed("👾 WORLD EVENT: TITAN MECH DEPLOYED! Destroy it for OMEGA Weapons!");
+}
+
+export function hurtTitanMech(dmg: number, byPlayer = true): boolean {
+  const tm = runtime.titanMech;
+  if (!tm.active || tm.defeated) return false;
+  tm.hp = Math.max(0, tm.hp - dmg);
+  if (byPlayer) useGameStore.getState().recordDamageDealt(dmg);
+  if (tm.hp <= 0) {
+    tm.active = false;
+    tm.defeated = true;
+    applyMapExplosion(tm.x, tm.y + 2, tm.z, 26, "nuke");
+    sound.explosion("nuke", 0);
+    runtime.omegaChests.push({
+      id: Date.now() + Math.random(),
+      x: tm.x,
+      y: groundAt(tm.x, tm.z, tm.y + 4),
+      z: tm.z,
+      opened: false,
+    });
+    runtime.omegaChestVersion++;
+    const st = useGameStore.getState();
+    if (byPlayer) {
+      st.addCredits(350);
+      useGameStore.setState((prev) => ({ bossKills: prev.bossKills + 1 }));
+    }
+    useGameStore.setState({ titanMechHud: null });
+    sound.bossAlert();
+    st.pushFeed("🏆 TITAN MECH DESTROYED! OMEGA CHEST DROPPED (+350 Cr)!");
+    return true;
+  }
+  useGameStore.setState({ titanMechHud: { hp: Math.round(tm.hp), maxHp: tm.maxHp, x: Math.round(tm.x), z: Math.round(tm.z) } });
+  return false;
+}
+
 export function addTracer(
   from: THREE.Vector3,
   to: THREE.Vector3,
   hostile: boolean,
-  color?: "rail" | "ally" | "grapple",
+  color?: "rail" | "ally" | "grapple" | "omega",
 ) {
-  runtime.tracers.push({ id: ++tracerId, from: from.clone(), to: to.clone(), life: color === "rail" ? 0.24 : hostile ? 0.12 : 0.07, hostile, color });
+  runtime.tracers.push({ id: ++tracerId, from: from.clone(), to: to.clone(), life: color === "omega" ? 0.34 : color === "rail" ? 0.24 : hostile ? 0.12 : 0.07, hostile, color });
   if (runtime.tracers.length > 64) runtime.tracers.shift();
 }
 

@@ -8,10 +8,13 @@ export type WeaponKind =
   | "dmr"
   | "rpg"
   | "railgun"
-  | "grapple";
+  | "grapple"
+  | "blackhole"
+  | "omegaLaser";
 
-export type SpecialWeaponKind = "rpg" | "railgun" | "grapple";
+export type SpecialWeaponKind = "rpg" | "railgun" | "grapple" | "blackhole" | "omegaLaser";
 export const SPECIAL_WEAPON_KINDS: SpecialWeaponKind[] = ["rpg", "railgun", "grapple"];
+export const OMEGA_WEAPON_KINDS: SpecialWeaponKind[] = ["blackhole", "omegaLaser"];
 
 export type Weapon = { kind: WeaponKind; rarity: number; mag: number };
 
@@ -21,6 +24,7 @@ export const RARITY = [
   { name: "Rare", color: "#3b8cf0", mul: 1.16 },
   { name: "Epic", color: "#b35cf2", mul: 1.25 },
   { name: "Legendary", color: "#f5a524", mul: 1.35 },
+  { name: "Omega", color: "#ec4899", mul: 1.55 },
 ];
 
 export const WEAPONS: Record<
@@ -51,6 +55,8 @@ export const WEAPONS: Record<
   rpg: { name: "Rocket Launcher", dmg: 220, pellets: 1, interval: 1.45, mag: 1, spread: 0.015, adsSpread: 0.004, reload: 2.2, auto: false, range: 260, head: 1.2, adsFov: 52 },
   railgun: { name: "Railgun", dmg: 165, pellets: 1, interval: 1.35, mag: 3, spread: 0.02, adsSpread: 0.0005, reload: 2.4, auto: false, range: 450, head: 2.0, adsFov: 38 },
   grapple: { name: "Grapple Gun", dmg: 18, pellets: 1, interval: 0.45, mag: 10, spread: 0.004, adsSpread: 0.002, reload: 1.4, auto: false, range: 115, head: 1.0, adsFov: 68 },
+  blackhole: { name: "Black-Hole Cannon", dmg: 340, pellets: 1, interval: 1.75, mag: 2, spread: 0.01, adsSpread: 0.002, reload: 2.5, auto: false, range: 260, head: 1.2, adsFov: 56 },
+  omegaLaser: { name: "Omega Piercer", dmg: 260, pellets: 1, interval: 1.15, mag: 4, spread: 0.008, adsSpread: 0.0002, reload: 2.1, auto: false, range: 550, head: 2.2, adsFov: 28 },
 };
 
 export const KINDS: WeaponKind[] = [
@@ -64,6 +70,8 @@ export const KINDS: WeaponKind[] = [
   "rpg",
   "railgun",
   "grapple",
+  "blackhole",
+  "omegaLaser",
 ];
 const WEIGHTS: Record<WeaponKind, number> = {
   ar: 20,
@@ -76,6 +84,8 @@ const WEIGHTS: Record<WeaponKind, number> = {
   rpg: 2,
   railgun: 2,
   grapple: 5,
+  blackhole: 0,
+  omegaLaser: 0,
 };
 
 export function rollRarity() {
@@ -88,8 +98,8 @@ export function rollRarity() {
 }
 
 export function rollKind(exclude: WeaponKind[] = []): WeaponKind {
-  const pool = KINDS.filter((k) => !exclude.includes(k));
-  const list = pool.length ? pool : KINDS;
+  const pool = KINDS.filter((k) => WEIGHTS[k] > 0 && !exclude.includes(k));
+  const list = pool.length ? pool : KINDS.filter((k) => WEIGHTS[k] > 0);
   let r = Math.random() * list.reduce((a, k) => a + WEIGHTS[k], 0);
   for (const k of list) if ((r -= WEIGHTS[k]) <= 0) return k;
   return list[0]!;

@@ -1186,3 +1186,156 @@ export function EmpPulses() {
     </group>
   );
 }
+
+/** Towering 11m Titan Mech World Event Boss + magenta beacon beam. */
+export function TitanMechWorldEvent() {
+  const grp = useRef<THREE.Group>(null);
+  const core = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const tm = runtime.titanMech;
+    if (!grp.current) return;
+    grp.current.visible = tm.active && !tm.defeated;
+    if (!grp.current.visible) return;
+    const t = clock.elapsedTime;
+    grp.current.position.set(tm.x, tm.y, tm.z);
+    grp.current.rotation.y = tm.yaw;
+    if (core.current) core.current.scale.setScalar(1 + Math.sin(t * 7) * 0.14);
+  });
+  return (
+    <group ref={grp} visible={false}>
+      {[-1.55, 1.55].map((lx) => (
+        <group key={lx} position={[lx, 0, 0]}>
+          <mesh position={[0, 1.8, 0]} castShadow>
+            <boxGeometry args={[1.15, 3.6, 1.35]} />
+            <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.3} />
+          </mesh>
+          <mesh position={[0, 3.9, 0]}>
+            <boxGeometry args={[1.35, 1.2, 1.5]} />
+            <meshStandardMaterial color="#991b1b" metalness={0.7} roughness={0.28} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 6.2, 0]} castShadow>
+        <boxGeometry args={[4.2, 3.6, 3.0]} />
+        <meshStandardMaterial color="#7f1d1d" metalness={0.78} roughness={0.24} />
+      </mesh>
+      <mesh ref={core} position={[0, 6.3, -1.55]}>
+        <sphereGeometry args={[0.72, 14, 12]} />
+        <meshBasicMaterial color="#ec4899" toneMapped={false} />
+      </mesh>
+      {[-2.8, 2.8].map((ax) => (
+        <group key={ax} position={[ax, 6.8, 0]}>
+          <mesh>
+            <boxGeometry args={[1.25, 2.8, 2.2]} />
+            <meshStandardMaterial color="#374151" metalness={0.8} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 1.45, -0.8]}>
+            <boxGeometry args={[1.1, 0.7, 1.4]} />
+            <meshBasicMaterial color="#f97316" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 8.7, -0.2]}>
+        <boxGeometry args={[2.0, 1.4, 2.0]} />
+        <meshStandardMaterial color="#111827" metalness={0.85} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 8.75, -1.24]}>
+        <boxGeometry args={[1.5, 0.35, 0.1]} />
+        <meshBasicMaterial color="#f43f5e" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 260, 0]}>
+        <cylinderGeometry args={[1.6, 2.8, 520, 10, 1, true]} />
+        <meshBasicMaterial color="#ec4899" transparent opacity={0.26} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Glowing Magenta/Gold Omega Chests dropped by Titan Mech. */
+export function OmegaChests() {
+  useGameStore((s) => s.omegaChestVersion);
+  const runSeed = useGameStore((s) => s.runSeed);
+  const beacons = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    beacons.current.forEach((b, i) => {
+      if (b) b.rotation.y = t * 2 + i;
+    });
+  });
+  return (
+    <group key={runSeed}>
+      {runtime.omegaChests.map((oc, i) =>
+        oc.opened ? null : (
+          <group key={oc.id} position={[oc.x, oc.y, oc.z]}>
+            <mesh position={[0, 0.55, 0]} castShadow>
+              <boxGeometry args={[1.8, 1.1, 1.25]} />
+              <meshStandardMaterial color="#701a75" metalness={0.7} roughness={0.25} />
+            </mesh>
+            <mesh position={[0, 1.15, 0]}>
+              <boxGeometry args={[1.88, 0.22, 1.32]} />
+              <meshStandardMaterial color="#facc15" emissive="#ec4899" emissiveIntensity={0.8} metalness={0.85} roughness={0.2} />
+            </mesh>
+            <mesh ref={(el) => { beacons.current[i] = el; }} position={[0, 2.2, 0]}>
+              <octahedronGeometry args={[0.48, 0]} />
+              <meshBasicMaterial color="#f472b6" toneMapped={false} />
+            </mesh>
+            <mesh position={[0, 180, 0]}>
+              <cylinderGeometry args={[0.9, 1.6, 360, 10, 1, true]} />
+              <meshBasicMaterial color="#ec4899" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+            </mesh>
+          </group>
+        ),
+      )}
+    </group>
+  );
+}
+
+const VORTEX_POOL = 6;
+/** Active Black-Hole Singularity Cores & Gravitational Accretion Rings. */
+export function BlackHoleVortexes() {
+  const cores = useRef<(THREE.Mesh | null)[]>([]);
+  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  const halos = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    for (let i = 0; i < VORTEX_POOL; i++) {
+      const v = runtime.vortexes[i];
+      const c = cores.current[i];
+      const r = rings.current[i];
+      const h = halos.current[i];
+      if (!c || !r || !h) continue;
+      c.visible = !!v;
+      r.visible = !!v;
+      h.visible = !!v && v.armed;
+      if (!v) continue;
+      const sc = v.armed ? 2.4 + Math.sin(t * 9 + i) * 0.25 : 0.7;
+      c.position.set(v.x, v.y, v.z);
+      c.scale.setScalar(sc);
+      r.position.set(v.x, v.y, v.z);
+      r.rotation.set(Math.PI / 2 + Math.sin(t * 2.5 + i) * 0.35, t * 5, 0);
+      r.scale.setScalar(sc * 1.45);
+      h.position.set(v.x, v.y, v.z);
+      h.scale.setScalar(18 + Math.sin(t * 10) * 1.8);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: VORTEX_POOL }, (_, i) => (
+        <group key={i}>
+          <mesh ref={(el) => { cores.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 16, 12]} />
+            <meshBasicMaterial color="#05020a" />
+          </mesh>
+          <mesh ref={(el) => { rings.current[i] = el; }} visible={false}>
+            <torusGeometry args={[1.35, 0.2, 8, 24]} />
+            <meshBasicMaterial color="#a855f7" toneMapped={false} />
+          </mesh>
+          <mesh ref={(el) => { halos.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 16, 12]} />
+            <meshBasicMaterial color="#7e22ce" transparent opacity={0.14} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}

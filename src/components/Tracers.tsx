@@ -41,7 +41,11 @@ export function Tracers() {
       let r = 1;
       let g = 0.85;
       let b = 0.4;
-      if (t.color === "rail") {
+      if (t.color === "omega") {
+        r = 1;
+        g = 0.2;
+        b = 0.72;
+      } else if (t.color === "rail") {
         r = 0.2;
         g = 0.92;
         b = 1.0;

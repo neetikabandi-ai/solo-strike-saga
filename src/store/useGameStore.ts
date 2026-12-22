@@ -115,6 +115,7 @@ type Data = {
   wingmanLeft: number;
   overchargeLeft: number;
   grappleReadyIn: number;
+  titanMechHud: null | { hp: number; maxHp: number; x: number; z: number };
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -195,6 +196,8 @@ function initial(mapId: MapId = "city"): Data {
       rpg: 6,
       railgun: 9,
       grapple: 20,
+      blackhole: 4,
+      omegaLaser: 8,
     },
     potions: { shield: 2, med: 1 },
     reloading: false,
@@ -241,6 +244,7 @@ function initial(mapId: MapId = "city"): Data {
     wingmanLeft: 0,
     overchargeLeft: 0,
     grappleReadyIn: 0,
+    titanMechHud: null,
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
@@ -263,7 +267,7 @@ function equipSpecialIntoSlots(
     next[emptyIdx] = special;
     return { slots: next, nextSlot: emptyIdx };
   }
-  const nonSpecialIdx = next.findIndex((w) => w && w.kind !== "rpg" && w.kind !== "railgun" && w.kind !== "grapple");
+  const nonSpecialIdx = next.findIndex((w) => w && w.kind !== "rpg" && w.kind !== "railgun" && w.kind !== "grapple" && w.kind !== "blackhole" && w.kind !== "omegaLaser");
   const idx = nonSpecialIdx >= 0 ? nonSpecialIdx : activeSlot;
   next[idx] = special;
   return { slots: next, nextSlot: idx };
@@ -335,16 +339,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
   grantSpecialWeapon: (kind, sourceLabel) => {
     const s = get();
-    const specWeapon: Weapon = { kind, rarity: 4, mag: WEAPONS[kind].mag };
+    const isOmega = kind === "blackhole" || kind === "omegaLaser";
+    const specWeapon: Weapon = { kind, rarity: isOmega ? 5 : 4, mag: WEAPONS[kind].mag };
     const { slots, nextSlot } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
     const ammo = {
       ...s.ammo,
       rpg: s.ammo.rpg + (kind === "rpg" ? 5 : 2),
       railgun: s.ammo.railgun + (kind === "railgun" ? 6 : 3),
       grapple: s.ammo.grapple + (kind === "grapple" ? 10 : 4),
+      blackhole: s.ammo.blackhole + (kind === "blackhole" ? 6 : 0),
+      omegaLaser: s.ammo.omegaLaser + (kind === "omegaLaser" ? 12 : 0),
     };
     set({ slots, slot: nextSlot, dynamiteSelected: false, ammo });
-    get().pushFeed(`${sourceLabel}: Mythic ${WEAPONS[kind].name} equipped!`);
+    get().pushFeed(`${sourceLabel}: ${isOmega ? "OMEGA" : "Mythic"} ${WEAPONS[kind].name} equipped!`);
   },
   ...initial("city"),
   start: () => {
