@@ -841,11 +841,13 @@ function MobileTouchControls({
   inIronMan,
   jetpackActive,
   vehicleName,
+  grappleReadyIn,
 }: {
   phase: string;
   inIronMan: boolean;
   jetpackActive: boolean;
   vehicleName: string | null;
+  grappleReadyIn: number;
 }) {
   const joyRef = useRef<HTMLDivElement>(null);
   const joyPid = useRef<number | null>(null);
@@ -1004,6 +1006,22 @@ function MobileTouchControls({
           >
             {vehicleName || inIronMan ? "🚪 EXIT" : "🚘 RIDE"}
           </button>
+          {!inIronMan && !vehicleName && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                tapKey("KeyQ");
+              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black ${
+                grappleReadyIn <= 0
+                  ? "border-cyan-300 bg-cyan-500/85 text-black"
+                  : "border-white/20 bg-black/60 text-white/60"
+              }`}
+            >
+              🪝 {grappleReadyIn > 0 ? `${grappleReadyIn}s` : "HOOK"}
+            </button>
+          )}
           {!inIronMan && (
             <button
               type="button"
@@ -1231,7 +1249,7 @@ export function HUD() {
         }
         return;
       }
-      if (runtime.shopOpen && (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3" || e.code === "Digit4" || e.code === "Digit5")) {
+      if (runtime.shopOpen && /^Digit[1-8]$/.test(e.code)) {
         const idx = Number(e.code.replace("Digit", "")) - 1;
         const item = SHOP_CATALOG[idx];
         if (item && buyShopReward(item.id)) {
@@ -1616,11 +1634,11 @@ export function HUD() {
       )}
       {shopOpen && (
         <div className="pointer-events-auto fixed inset-0 z-25 flex items-center justify-center bg-background/70 p-2">
-          <div className="max-h-[90vh] w-[min(560px,95vw)] overflow-y-auto rounded-lg border-2 border-amber-400/70 bg-card p-4 text-card-foreground shadow-2xl sm:p-6">
+          <div className="max-h-[90vh] w-[min(780px,95vw)] overflow-y-auto rounded-lg border-2 border-amber-400/70 bg-card p-4 text-card-foreground shadow-2xl sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="text-2xl font-black tracking-wider text-amber-300">⚔️ TACTICAL UPGRADE SHOP</h2>
-                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-5 or click</p>
+                <h2 className="text-xl font-black tracking-wider text-amber-300 sm:text-2xl">⚔️ TACTICAL UPGRADE SHOP</h2>
+                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-8 or click</p>
               </div>
               <div className="flex items-center gap-3">
                 <span className="rounded bg-amber-500 px-3 py-1 text-sm font-black text-black">💰 {s.credits} Cr</span>
@@ -1633,7 +1651,7 @@ export function HUD() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {SHOP_CATALOG.map((item, idx) => {
                 const canAfford = s.credits >= item.cost;
                 return (
@@ -2063,6 +2081,25 @@ export function HUD() {
         </div>
       )}
       <div className="absolute bottom-2 left-1/2 flex w-[min(96vw,540px)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-4 sm:w-auto sm:gap-2">
+        {(s.wingmanLeft > 0 || s.overchargeLeft > 0 || (!s.inIronMan && !s.vehicleName)) && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-black">
+            {s.wingmanLeft > 0 && (
+              <span className="rounded border border-cyan-400/70 bg-cyan-950/85 px-2 py-0.5 text-cyan-200">
+                🤖 DRONE {s.wingmanLeft}s
+              </span>
+            )}
+            {s.overchargeLeft > 0 && (
+              <span className="rounded border border-orange-400/70 bg-orange-950/85 px-2 py-0.5 text-orange-200">
+                🔫 +35% OVERCHARGE {s.overchargeLeft}s
+              </span>
+            )}
+            {!s.inIronMan && !s.vehicleName && (
+              <span className={`rounded border px-2 py-0.5 ${s.grappleReadyIn <= 0 ? "border-sky-400/60 bg-sky-950/80 text-sky-200" : "border-border bg-card/80 text-muted-foreground"}`}>
+                🪝 [Q] Grapple {s.grappleReadyIn > 0 ? `${s.grappleReadyIn}s` : "Ready"}
+              </span>
+            )}
+          </div>
+        )}
         {s.vehicleName && s.vehicleMaxHp > 0 && (
           <div className="w-60 rounded bg-card/80 px-2.5 py-1 text-xs sm:w-80">
             <div className="mb-0.5 flex justify-between font-bold text-amber-300">
@@ -2193,6 +2230,7 @@ export function HUD() {
           inIronMan={s.inIronMan}
           jetpackActive={s.jetpackActive}
           vehicleName={s.vehicleName}
+          grappleReadyIn={s.grappleReadyIn}
         />
       )}
     </div>

@@ -6,11 +6,11 @@ import { runtime, trainCars } from "../lib/runtime";
 import { POIS, TOWER_TOPS } from "../lib/world";
 import { useGameStore } from "../store/useGameStore";
 
-function FighterJet({ damaged }: { damaged: boolean }) {
+function FighterJet({ damaged, shadow = true }: { damaged: boolean; shadow?: boolean }) {
   const hull = damaged ? "#3f3f46" : "#7d858c";
   return (
     <group>
-      <mesh position={[0, 1.6, 0]} rotation-x={Math.PI / 2} castShadow>
+      <mesh position={[0, 1.6, 0]} rotation-x={Math.PI / 2} castShadow={shadow}>
         <capsuleGeometry args={[0.8, 9, 4, 10]} />
         <meshStandardMaterial color={hull} metalness={0.5} roughness={0.4} />
       </mesh>
@@ -42,11 +42,11 @@ function FighterJet({ damaged }: { damaged: boolean }) {
   );
 }
 
-function Helicopter({ rotor, damaged }: { rotor: (el: THREE.Mesh | null) => void; damaged: boolean }) {
+function Helicopter({ rotor, damaged, shadow = true }: { rotor: (el: THREE.Mesh | null) => void; damaged: boolean; shadow?: boolean }) {
   const hull = damaged ? "#27272a" : "#3e4a3a";
   return (
     <group>
-      <mesh position={[0, 1.6, 0]} castShadow>
+      <mesh position={[0, 1.6, 0]} castShadow={shadow}>
         <sphereGeometry args={[1.5, 12, 10]} />
         <meshStandardMaterial color={hull} roughness={0.6} />
       </mesh>
@@ -82,7 +82,7 @@ export function Aircraft() {
   const groups = useRef<(THREE.Group | null)[]>([]);
   const rotors = useRef<(THREE.Mesh | null)[]>([]);
   useFrame((_, dt) => {
-    const cull = runtime.aircraft.length > 48;
+    const cull = runtime.aircraft.length > 24;
     const px = runtime.player.x;
     const pz = runtime.player.z;
     runtime.aircraft.forEach((a, i) => {
@@ -92,7 +92,7 @@ export function Aircraft() {
       if (cull && runtime.piloting !== i) {
         const dx = a.x - px;
         const dz = a.z - pz;
-        if (dx * dx + dz * dz > 850 * 850) { g.visible = false; return; }
+        if (dx * dx + dz * dz > 600 * 600) { g.visible = false; return; }
       }
       g.visible = true;
       g.position.set(a.x, a.y, a.z);
@@ -101,11 +101,14 @@ export function Aircraft() {
       if (r) r.rotation.y += dt * (runtime.piloting === i || a.pilotBotId !== null ? 28 : 0.4);
     });
   });
+  const lowShadow = runtime.aircraft.length <= 24;
   return (
     <>
       {runtime.aircraft.map((a, i) => (
         <group key={a.id} ref={(el) => { groups.current[i] = el; }}>
-          {a.kind === "jet" ? <FighterJet damaged={a.hp < a.maxHp * 0.45} /> : <Helicopter damaged={a.hp < a.maxHp * 0.45} rotor={(el) => { rotors.current[i] = el; }} />}
+          {a.kind === "jet"
+            ? <FighterJet damaged={a.hp < a.maxHp * 0.45} shadow={lowShadow} />
+            : <Helicopter damaged={a.hp < a.maxHp * 0.45} shadow={lowShadow} rotor={(el) => { rotors.current[i] = el; }} />}
         </group>
       ))}
     </>
@@ -115,11 +118,23 @@ export function Aircraft() {
 export function TransitFleet() {
   const groups = useRef<(THREE.Group | null)[]>([]);
   useFrame(() => {
+    const cull = runtime.transit.length > 14;
+    const px = runtime.player.x;
+    const pz = runtime.player.z;
     runtime.transit.forEach((t, i) => {
       const g = groups.current[i];
-      if (g) { g.position.set(t.x, 0, t.z); g.rotation.y = t.yaw; }
+      if (!g) return;
+      if (cull && runtime.riding !== i) {
+        const dx = t.x - px;
+        const dz = t.z - pz;
+        if (dx * dx + dz * dz > 520 * 520) { g.visible = false; return; }
+      }
+      g.visible = true;
+      g.position.set(t.x, 0, t.z);
+      g.rotation.y = t.yaw;
     });
   });
+  const shadow = runtime.transit.length <= 14;
   return (
     <>
       {runtime.transit.map((t, i) => {
@@ -127,7 +142,7 @@ export function TransitFleet() {
         const L = bus ? 11 : 4.4, W = bus ? 2.6 : 1.9, H = bus ? 3.1 : 1.1;
         return (
           <group key={t.id} ref={(el) => { groups.current[i] = el; }}>
-            <mesh position={[0, 0.5 + H / 2, 0]} castShadow>
+            <mesh position={[0, 0.5 + H / 2, 0]} castShadow={shadow}>
               <boxGeometry args={[W, H, L]} />
               <meshStandardMaterial color={t.color} roughness={0.5} />
             </mesh>

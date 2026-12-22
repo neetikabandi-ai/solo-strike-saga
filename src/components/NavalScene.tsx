@@ -787,6 +787,7 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
   useGameStore((s) => s.vehicleSpawnVersion);
   const hydrofoilRefs = useRef<(THREE.Group | null)[]>([]);
   const foilFlameRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const foilSuperState = useRef<boolean[]>([]);
   const wakeRef = useRef<THREE.InstancedMesh>(null);
   const missileRefs = useRef<(THREE.Group | null)[]>([]);
   const foilCount = navalFleet.hydrofoils.length;
@@ -794,13 +795,13 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     let wakeIdx = 0;
-    const cull = navalFleet.hydrofoils.length > 26;
+    const cull = navalFleet.hydrofoils.length > 12;
     const px = runtime.player.x;
     const pz = runtime.player.z;
 
     navalFleet.hydrofoils.forEach((h, i) => {
       const g = hydrofoilRefs.current[i];
-      const far = cull && runtime.hydrofoil !== i && ((h.x - px) ** 2 + (h.z - pz) ** 2 > 760 * 760);
+      const far = cull && runtime.hydrofoil !== i && ((h.x - px) ** 2 + (h.z - pz) ** 2 > 560 * 560);
       if (g) {
         g.visible = !h.destroyed && !far;
         if (g.visible) {
@@ -811,12 +812,16 @@ export function HydrofoilFleet({ water = false }: { water?: boolean }) {
       }
       const fl = foilFlameRefs.current[i];
       if (fl) {
-        fl.visible = !h.destroyed && Math.abs(h.speed) > 6;
+        fl.visible = !h.destroyed && !far && Math.abs(h.speed) > 6;
         if (fl.visible) {
           const mach = Math.abs(h.speed) / SPEED_OF_SOUND_NAVAL;
           const stretch = 0.6 + Math.min(mach, 30) * 0.16;
           fl.scale.set(1, stretch, 1);
-          (fl.material as THREE.MeshBasicMaterial).color.set(mach >= 1 ? "#fb923c" : "#38bdf8");
+          const isSuper = mach >= 1;
+          if (foilSuperState.current[i] !== isSuper) {
+            foilSuperState.current[i] = isSuper;
+            (fl.material as THREE.MeshBasicMaterial).color.set(isSuper ? "#fb923c" : "#38bdf8");
+          }
         }
       }
       if (water && wakeRef.current && !h.destroyed && !h.airborne && h.y < 1.35 && Math.abs(h.speed) > 2) {

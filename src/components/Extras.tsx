@@ -36,66 +36,120 @@ export function LaunchPads() {
   );
 }
 
-function Car({ id }: { id: number }) {
-  const g = useRef<THREE.Group>(null);
-  const bodyMat = useRef<THREE.MeshStandardMaterial>(null);
-  useFrame(() => {
-    const v = runtime.vehicles[id];
-    if (!g.current || !v) return;
-    if (v.destroyed) { g.current.visible = false; return; }
-    if (runtime.vehicles.length > 65 && runtime.driving !== id) {
-      const dx = v.x - runtime.player.x;
-      const dz = v.z - runtime.player.z;
-      if (dx * dx + dz * dz > 540 * 540) { g.current.visible = false; return; }
-    }
-    g.current.visible = true;
-    g.current.position.set(v.x, v.y, v.z);
-    g.current.rotation.y = v.yaw;
-    if (bodyMat.current) bodyMat.current.color.set(v.hp < v.maxHp * 0.45 ? "#3f3f46" : "#e2572b");
-  });
-  const wheels: [number, number][] = [[-1, -1.3], [1, -1.3], [-1, 1.3], [1, 1.3]];
-  return (
-    <group ref={g}>
-      <mesh position={[0, 0.8, 0]} castShadow receiveShadow>
-        <boxGeometry args={[2, 0.6, 3.6]} />
-        <meshStandardMaterial ref={bodyMat} color="#e2572b" metalness={0.55} roughness={0.22} />
-      </mesh>
-      <mesh position={[0, 1.4, 0.3]} castShadow>
-        <boxGeometry args={[1.7, 0.6, 1.6]} />
-        <meshStandardMaterial color="#111827" metalness={0.88} roughness={0.12} />
-      </mesh>
-      <mesh position={[0, 1.1, -1.6]}>
-        <boxGeometry args={[1.8, 0.2, 0.3]} />
-        <meshStandardMaterial color="#fef3c7" emissive="#fef3c7" emissiveIntensity={0.85} />
-      </mesh>
-      <mesh position={[0, 0.9, 1.81]}>
-        <boxGeometry args={[1.7, 0.16, 0.08]} />
-        <meshBasicMaterial color="#ef4444" toneMapped={false} />
-      </mesh>
-      {wheels.map(([x, z], i) => (
-        <group key={i} position={[x * 1.05, 0.45, z]} rotation={[0, 0, Math.PI / 2]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.45, 0.45, 0.35, 14]} />
-            <meshStandardMaterial color="#111" roughness={0.85} />
-          </mesh>
-          <mesh>
-            <cylinderGeometry args={[0.25, 0.25, 0.37, 10]} />
-            <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.25} />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
-}
+const MAX_CARS = 180;
+const CAR_OBJ = new THREE.Object3D();
+const CAR_CHILD = new THREE.Object3D();
+const CAR_OUT = new THREE.Matrix4();
+const CAR_COL = new THREE.Color();
+const CAR_WHEEL_OFFSETS: [number, number][] = [
+  [-1.05, -1.3],
+  [1.05, -1.3],
+  [-1.05, 1.3],
+  [1.05, 1.3],
+];
 
 export function Vehicles() {
   const runSeed = useGameStore((s) => s.runSeed);
   useGameStore((s) => s.vehicleSpawnVersion);
+  const bodyRef = useRef<THREE.InstancedMesh>(null);
+  const cabinRef = useRef<THREE.InstancedMesh>(null);
+  const headRef = useRef<THREE.InstancedMesh>(null);
+  const tailRef = useRef<THREE.InstancedMesh>(null);
+  const tireRef = useRef<THREE.InstancedMesh>(null);
+  const rimRef = useRef<THREE.InstancedMesh>(null);
+  const useShadows = runtime.vehicles.length <= 45;
+
+  useFrame(() => {
+    const px = runtime.player.x;
+    const pz = runtime.player.z;
+    const cull = runtime.vehicles.length > 60;
+    const cullSq = cull ? 360 * 360 : 540 * 540;
+    let carIdx = 0;
+    let wheelIdx = 0;
+
+    const list = runtime.vehicles;
+    const limit = Math.min(list.length, MAX_CARS);
+    for (let i = 0; i < limit; i++) {
+      const v = list[i]!;
+      if (v.destroyed) continue;
+      if (cull && runtime.driving !== i) {
+        const dx = v.x - px;
+        const dz = v.z - pz;
+        if (dx * dx + dz * dz > cullSq) continue;
+      }
+
+      CAR_OBJ.position.set(v.x, v.y, v.z);
+      CAR_OBJ.rotation.set(0, v.yaw, 0);
+      CAR_OBJ.scale.setScalar(1);
+      CAR_OBJ.updateMatrix();
+
+      const put = (mesh: THREE.InstancedMesh | null, idx: number, x: number, y: number, z: number, rz = 0) => {
+        if (!mesh) return;
+        CAR_CHILD.position.set(x, y, z);
+        CAR_CHILD.rotation.set(0, 0, rz);
+        CAR_CHILD.scale.setScalar(1);
+        CAR_CHILD.updateMatrix();
+        CAR_OUT.multiplyMatrices(CAR_OBJ.matrix, CAR_CHILD.matrix);
+        mesh.setMatrixAt(idx, CAR_OUT);
+      };
+
+      put(bodyRef.current, carIdx, 0, 0.8, 0);
+      if (bodyRef.current) {
+        CAR_COL.set(v.hp < v.maxHp * 0.45 ? "#3f3f46" : "#e2572b");
+        bodyRef.current.setColorAt(carIdx, CAR_COL);
+      }
+      put(cabinRef.current, carIdx, 0, 1.4, 0.3);
+      put(headRef.current, carIdx, 0, 1.1, -1.6);
+      put(tailRef.current, carIdx, 0, 0.9, 1.81);
+
+      for (let w = 0; w < 4; w++) {
+        const [wx, wz] = CAR_WHEEL_OFFSETS[w]!;
+        put(tireRef.current, wheelIdx, wx, 0.45, wz, Math.PI / 2);
+        put(rimRef.current, wheelIdx, wx, 0.45, wz, Math.PI / 2);
+        wheelIdx++;
+      }
+      carIdx++;
+    }
+
+    for (const r of [bodyRef.current, cabinRef.current, headRef.current, tailRef.current]) {
+      if (!r) continue;
+      r.count = carIdx;
+      r.instanceMatrix.needsUpdate = true;
+      if (r.instanceColor) r.instanceColor.needsUpdate = true;
+    }
+    for (const w of [tireRef.current, rimRef.current]) {
+      if (!w) continue;
+      w.count = wheelIdx;
+      w.instanceMatrix.needsUpdate = true;
+    }
+  });
+
   return (
     <group key={runSeed}>
-      {runtime.vehicles.map((_, i) => (
-        <Car key={i} id={i} />
-      ))}
+      <instancedMesh ref={bodyRef} args={[undefined, undefined, MAX_CARS]} castShadow={useShadows} receiveShadow frustumCulled={false}>
+        <boxGeometry args={[2, 0.6, 3.6]} />
+        <meshStandardMaterial metalness={0.55} roughness={0.22} />
+      </instancedMesh>
+      <instancedMesh ref={cabinRef} args={[undefined, undefined, MAX_CARS]} frustumCulled={false}>
+        <boxGeometry args={[1.7, 0.6, 1.6]} />
+        <meshStandardMaterial color="#111827" metalness={0.88} roughness={0.12} />
+      </instancedMesh>
+      <instancedMesh ref={headRef} args={[undefined, undefined, MAX_CARS]} frustumCulled={false}>
+        <boxGeometry args={[1.8, 0.2, 0.3]} />
+        <meshStandardMaterial color="#fef3c7" emissive="#fef3c7" emissiveIntensity={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={tailRef} args={[undefined, undefined, MAX_CARS]} frustumCulled={false}>
+        <boxGeometry args={[1.7, 0.16, 0.08]} />
+        <meshBasicMaterial color="#ef4444" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={tireRef} args={[undefined, undefined, MAX_CARS * 4]} frustumCulled={false}>
+        <cylinderGeometry args={[0.45, 0.45, 0.35, 10]} />
+        <meshStandardMaterial color="#111" roughness={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={rimRef} args={[undefined, undefined, MAX_CARS * 4]} frustumCulled={false}>
+        <cylinderGeometry args={[0.25, 0.25, 0.37, 8]} />
+        <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.25} />
+      </instancedMesh>
     </group>
   );
 }
@@ -107,44 +161,50 @@ function TankMesh({ id }: { id: number }) {
   const hull = useRef<THREE.Group>(null);
   const turret = useRef<THREE.Group>(null);
   const hullMat = useRef<THREE.MeshStandardMaterial>(null);
+  const wasDamaged = useRef(false);
+  const heavyShadow = runtime.tanks.length <= 8;
   useFrame(() => {
     const tk = runtime.tanks[id];
     if (!hull.current || !tk) return;
     if (tk.destroyed) { hull.current.visible = false; return; }
-    if (runtime.tanks.length > 24 && runtime.tank !== id) {
+    if (runtime.tanks.length > 10 && runtime.tank !== id) {
       const dx = tk.x - runtime.player.x;
       const dz = tk.z - runtime.player.z;
-      if (dx * dx + dz * dz > 620 * 620) { hull.current.visible = false; return; }
+      if (dx * dx + dz * dz > 460 * 460) { hull.current.visible = false; return; }
     }
     hull.current.visible = true;
     hull.current.position.set(tk.x, tk.y, tk.z);
     hull.current.rotation.y = tk.yaw;
     if (turret.current) turret.current.rotation.y = tk.turretYaw - tk.yaw;
-    if (hullMat.current) hullMat.current.color.set(tk.hp < tk.maxHp * 0.45 ? "#27272a" : "#4b5a3e");
+    const isDmg = tk.hp < tk.maxHp * 0.45;
+    if (hullMat.current && wasDamaged.current !== isDmg) {
+      wasDamaged.current = isDmg;
+      hullMat.current.color.set(isDmg ? "#27272a" : "#4b5a3e");
+    }
   });
 
   const trackZ = [-2.0, -1.0, 0, 1.0, 2.0];
   return (
     <group ref={hull}>
       {/* Armored lower & upper hull */}
-      <mesh position={[0, 0.85, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.85, 0]} castShadow={heavyShadow} receiveShadow>
         <boxGeometry args={[3.1, 0.95, 5.2]} />
         <meshStandardMaterial ref={hullMat} color="#4b5a3e" roughness={0.68} metalness={0.35} />
       </mesh>
-      <mesh position={[0, 1.38, -0.25]} castShadow>
+      <mesh position={[0, 1.38, -0.25]}>
         <boxGeometry args={[2.5, 0.32, 4.0]} />
         <meshStandardMaterial color="#586949" roughness={0.65} metalness={0.38} />
       </mesh>
       {/* Armored caterpillar treads & roadwheels */}
       {[-1.72, 1.72].map((tx) => (
         <group key={tx} position={[tx, 0.55, 0]}>
-          <mesh castShadow>
+          <mesh>
             <boxGeometry args={[0.7, 0.86, 5.6]} />
             <meshStandardMaterial color="#1f2428" roughness={0.85} metalness={0.4} />
           </mesh>
           {trackZ.map((wz, wi) => (
             <mesh key={wi} position={[tx > 0 ? 0.12 : -0.12, -0.1, wz]} rotation-z={Math.PI / 2}>
-              <cylinderGeometry args={[0.38, 0.38, 0.55, 10]} />
+              <cylinderGeometry args={[0.38, 0.38, 0.55, 8]} />
               <meshStandardMaterial color="#374151" roughness={0.7} metalness={0.5} />
             </mesh>
           ))}
@@ -152,20 +212,20 @@ function TankMesh({ id }: { id: number }) {
       ))}
       {/* Rotating armored turret & 120mm cannon barrel */}
       <group ref={turret} position={[0, 1.65, -0.15]}>
-        <mesh position={[0, 0.45, 0]} castShadow>
+        <mesh position={[0, 0.45, 0]} castShadow={heavyShadow}>
           <boxGeometry args={[2.3, 0.9, 2.85]} />
           <meshStandardMaterial color="#5f724e" roughness={0.62} metalness={0.42} />
         </mesh>
         <mesh position={[0.45, 1.0, 0.35]}>
-          <cylinderGeometry args={[0.42, 0.46, 0.26, 10]} />
+          <cylinderGeometry args={[0.42, 0.46, 0.26, 8]} />
           <meshStandardMaterial color="#3f4d36" roughness={0.6} metalness={0.45} />
         </mesh>
         <mesh position={[-0.5, 0.65, -1.45]}>
           <boxGeometry args={[0.42, 0.25, 0.2]} />
           <meshBasicMaterial color="#38bdf8" toneMapped={false} />
         </mesh>
-        <mesh position={[0, 0.46, -2.75]} rotation-x={Math.PI / 2} castShadow>
-          <cylinderGeometry args={[0.14, 0.17, 3.6, 12]} />
+        <mesh position={[0, 0.46, -2.75]} rotation-x={Math.PI / 2}>
+          <cylinderGeometry args={[0.14, 0.17, 3.6, 10]} />
           <meshStandardMaterial color="#333b2e" roughness={0.45} metalness={0.65} />
         </mesh>
         <mesh position={[0, 0.46, -4.55]} rotation-x={Math.PI / 2}>
@@ -505,13 +565,20 @@ function IronManSuitInstance({ id }: { id: number }) {
   const auraGroup = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const auraSphere = useRef<THREE.Mesh>(null);
+  const lastMach40 = useRef(false);
+  const heavyShadow = id === 0 || runtime.ironMen.length <= 8;
 
   useFrame(({ clock }) => {
     const im = runtime.ironMen[id];
     const t = clock.elapsedTime;
     const activePlayerHere = runtime.ironManMounted && runtime.ironManIdx === id;
+    const farAway =
+      !activePlayerHere &&
+      runtime.ironMen.length > 8 &&
+      !!im &&
+      ((im.x - runtime.player.x) ** 2 + (im.z - runtime.player.z) ** 2 > 440 * 440);
     if (suitGroup.current) {
-      if (!im || activePlayerHere || (im.pilotBotId !== null && im.invisible)) {
+      if (!im || activePlayerHere || farAway || (im.pilotBotId !== null && im.invisible)) {
         suitGroup.current.visible = false;
       } else {
         suitGroup.current.visible = true;
@@ -521,12 +588,15 @@ function IronManSuitInstance({ id }: { id: number }) {
         if (beaconRef.current) beaconRef.current.visible = im.pilotBotId === null;
         if (thrustRef.current) {
           thrustRef.current.visible = im.pilotBotId !== null && im.speed > 4;
-          (thrustRef.current.material as THREE.MeshBasicMaterial).color.set(im.mach40 ? "#fb923c" : "#38bdf8");
+          if (thrustRef.current.visible && lastMach40.current !== im.mach40) {
+            lastMach40.current = im.mach40;
+            (thrustRef.current.material as THREE.MeshBasicMaterial).color.set(im.mach40 ? "#fb923c" : "#38bdf8");
+          }
         }
       }
     }
     if (auraGroup.current) {
-      const showAura = !!im && (activePlayerHere || im.pilotBotId !== null) && im.poisonAura && (!im.invisible || activePlayerHere);
+      const showAura = !!im && !farAway && (activePlayerHere || im.pilotBotId !== null) && im.poisonAura && (!im.invisible || activePlayerHere);
       auraGroup.current.visible = showAura;
       if (showAura && im) {
         auraGroup.current.position.set(im.x, im.y + 1, im.z);
@@ -549,18 +619,18 @@ function IronManSuitInstance({ id }: { id: number }) {
         {/* Boots & Armored Legs */}
         {[-0.22, 0.22].map((lx) => (
           <group key={lx} position={[lx, 0, 0]}>
-            <mesh position={[0, 0.28, 0]} castShadow>
+            <mesh position={[0, 0.28, 0]}>
               <boxGeometry args={[0.26, 0.56, 0.3]} />
               <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
             </mesh>
-            <mesh position={[0, 0.78, 0]} castShadow>
+            <mesh position={[0, 0.78, 0]}>
               <boxGeometry args={[0.28, 0.48, 0.3]} />
               <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
             </mesh>
           </group>
         ))}
         {/* Armored Crimson & Gold Torso + Glowing Arc Reactor */}
-        <mesh position={[0, 1.32, 0]} castShadow>
+        <mesh position={[0, 1.32, 0]} castShadow={heavyShadow}>
           <boxGeometry args={[0.74, 0.66, 0.42]} />
           <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.22} />
         </mesh>
@@ -575,11 +645,11 @@ function IronManSuitInstance({ id }: { id: number }) {
         {/* Shoulder Pauldrons & Gauntlet Arms */}
         {[-0.5, 0.5].map((ax) => (
           <group key={ax} position={[ax, 1.32, 0]}>
-            <mesh position={[0, 0.28, 0]} castShadow>
-              <sphereGeometry args={[0.2, 10, 8]} />
+            <mesh position={[0, 0.28, 0]}>
+              <sphereGeometry args={[0.2, 8, 6]} />
               <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
             </mesh>
-            <mesh position={[0, -0.05, 0]} castShadow>
+            <mesh position={[0, -0.05, 0]}>
               <boxGeometry args={[0.22, 0.56, 0.24]} />
               <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
             </mesh>
@@ -590,8 +660,8 @@ function IronManSuitInstance({ id }: { id: number }) {
           </group>
         ))}
         {/* Helmet, Gold Faceplate & Glowing Eye Slits */}
-        <mesh position={[0, 1.88, 0]} castShadow>
-          <sphereGeometry args={[0.24, 14, 12]} />
+        <mesh position={[0, 1.88, 0]}>
+          <sphereGeometry args={[0.24, 10, 8]} />
           <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.2} />
         </mesh>
         <mesh position={[0, 1.87, -0.18]}>
@@ -1029,6 +1099,87 @@ export function CaptureZones() {
               depthWrite={false}
               toneMapped={false}
             />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Hovering autonomous Wingman Laser Drone orbiting the player when active. */
+export function WingmanDrone() {
+  const grp = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const active = runtime.wingmanUntil > runtime.clock;
+    if (!grp.current) return;
+    grp.current.visible = active;
+    if (!active) return;
+    const t = clock.elapsedTime;
+    const px = runtime.player.x + Math.cos(t * 2.4) * 1.45;
+    const py = runtime.altitude + 2.35 + Math.sin(t * 4.2) * 0.18;
+    const pz = runtime.player.z + Math.sin(t * 2.4) * 1.45;
+    grp.current.position.set(px, py, pz);
+    grp.current.rotation.y = runtime.playerYaw;
+    if (ring.current) ring.current.rotation.z = t * 8;
+  });
+  return (
+    <group ref={grp} visible={false}>
+      <mesh>
+        <octahedronGeometry args={[0.32, 1]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.8} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, 0, -0.28]}>
+        <sphereGeometry args={[0.14, 10, 8]} />
+        <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+      </mesh>
+      <mesh ref={ring} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.45, 0.04, 6, 18]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+const EMP_POOL = 6;
+/** Expanding cyan EMP shockwave spheres + rings when Orbital EMP triggers. */
+export function EmpPulses() {
+  const spheres = useRef<(THREE.Mesh | null)[]>([]);
+  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((_, dt) => {
+    for (let i = runtime.empPulses.length - 1; i >= 0; i--) {
+      runtime.empPulses[i]!.life -= dt;
+      if (runtime.empPulses[i]!.life <= 0) runtime.empPulses.splice(i, 1);
+    }
+    for (let i = 0; i < EMP_POOL; i++) {
+      const p = runtime.empPulses[i];
+      const sp = spheres.current[i];
+      const rg = rings.current[i];
+      if (!sp || !rg) continue;
+      sp.visible = !!p;
+      rg.visible = !!p;
+      if (!p) continue;
+      const k = 1 - Math.max(0, p.life / 1.1);
+      const r = 4 + k * p.maxRadius;
+      sp.position.set(p.x, p.y, p.z);
+      sp.scale.setScalar(r);
+      (sp.material as THREE.MeshBasicMaterial).opacity = 0.22 * (1 - k);
+      rg.position.set(p.x, p.y, p.z);
+      rg.scale.set(r, r, 1);
+      (rg.material as THREE.MeshBasicMaterial).opacity = 0.72 * (1 - k);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: EMP_POOL }, (_, i) => (
+        <group key={i}>
+          <mesh ref={(el) => { spheres.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 20, 14]} />
+            <meshBasicMaterial color="#22d3ee" transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+          </mesh>
+          <mesh ref={(el) => { rings.current[i] = el; }} visible={false} rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.92, 1, 36]} />
+            <meshBasicMaterial color="#67e8f9" transparent opacity={0.72} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
           </mesh>
         </group>
       ))}

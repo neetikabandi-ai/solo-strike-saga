@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, isEmpStunned, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -328,7 +328,8 @@ export function Bots() {
       if (foe && (!foe.alive || !foe.landed || (teamMode && foe.team === bot.team))) foe = undefined;
       bot.scan -= dt;
       if (!foe && bot.scan <= 0) {
-        bot.scan = teamMode ? 0.2 + Math.random() * 0.2 : 0.28 + Math.random() * 0.35;
+        const farPerf = toPlayer > 280 && !bot.isBoss && !bot.isLeader;
+        bot.scan = farPerf ? 0.55 + Math.random() * 0.45 : teamMode ? 0.2 + Math.random() * 0.2 : 0.28 + Math.random() * 0.35;
         bot.target = -1;
         let best1Id = -1;
         let best1Score = Infinity;
@@ -652,8 +653,9 @@ export function Bots() {
           const distance = Math.hypot(dx, dz);
           const targetYaw = Math.atan2(-dx, -dz);
           aircraft.yaw = turnToward(aircraft.yaw, targetYaw, aircraft.kind === "jet" ? 0.55 : 0.95, dt);
-          const cruiseSpeed = aircraft.kind === "jet" ? 78 : 26;
-          const speedTarget = returning ? Math.min(cruiseSpeed, Math.max(12, distance * 0.65)) : cruiseSpeed;
+          const empAir = isEmpStunned("aircraft", aircraft.id);
+          const cruiseSpeed = empAir ? 0 : aircraft.kind === "jet" ? 78 : 26;
+          const speedTarget = empAir ? 0 : returning ? Math.min(cruiseSpeed, Math.max(12, distance * 0.65)) : cruiseSpeed;
           aircraft.speed += (speedTarget - aircraft.speed) * (1 - Math.exp(-1.8 * dt));
           aircraft.x = clampMap(aircraft.x - Math.sin(aircraft.yaw) * aircraft.speed * dt);
           aircraft.z = clampMap(aircraft.z - Math.cos(aircraft.yaw) * aircraft.speed * dt);
@@ -727,11 +729,13 @@ export function Bots() {
           const probeGround = groundAt(probeX, probeZ, Math.max(curGround + 2.5, hf.y + 1.5), 1.2);
           const blockedAhead = collides(probeX, probeZ, 2.2, Math.max(0.45, probeGround + 0.55));
 
+          const empHf = isEmpStunned("hydrofoil", hf.id);
           const wantsShift =
+            !empHf &&
             !returning &&
             (blockedAhead || outside || distance > 28 || Math.floor(runtime.clock * 0.35 + bot.id) % 3 !== 0);
-          const throttle = returning ? (distance < 40 || hf.speed > 90 ? -1 : 1) : 1;
-          hf.speed = updateHydrofoilSpeed(hf.speed, throttle, wantsShift, dt);
+          const throttle = empHf ? -1 : returning ? (distance < 40 || hf.speed > 90 ? -1 : 1) : 1;
+          hf.speed = empHf ? hf.speed * Math.exp(-5 * dt) : updateHydrofoilSpeed(hf.speed, throttle, wantsShift, dt);
 
           const prevYaw = hf.yaw;
           hf.yaw = turnToward(hf.yaw, targetYaw, wantsShift || hf.airborne ? 1.05 : 1.45, dt);
@@ -846,11 +850,12 @@ export function Bots() {
           im.headMissileCd = Math.max(0, im.headMissileCd - dt);
           im.omniMissileCd = Math.max(0, im.omniMissileCd - dt);
 
+          const empIm = isEmpStunned("ironman", im.id);
           // Bot Iron Man uses ALL powers except Slot 1 Mega Nuke!
-          im.unlimitedShield = im.locked || engaged || bot.shield < bot.maxShield * 0.65;
+          im.unlimitedShield = !empIm && (im.locked || engaged || bot.shield < bot.maxShield * 0.65);
           if (im.unlimitedShield) bot.shield = Math.min(bot.maxShield, bot.shield + 45 * dt);
 
-          im.poisonAura = engaged && enemyDist < 42;
+          im.poisonAura = !empIm && engaged && enemyDist < 42;
           if (im.poisonAura) {
             im.poisonTick += dt;
             if (im.poisonTick >= 0.25) {
@@ -1073,8 +1078,9 @@ export function Bots() {
           const dx = bot.dest.x - tk.x;
           const dz = bot.dest.z - tk.z;
           const targetYaw = Math.atan2(-dx, -dz);
-          tk.yaw = turnToward(tk.yaw, targetYaw, 1.1, dt);
-          tk.speed += (16 - tk.speed) * (1 - Math.exp(-1.8 * dt));
+          const empTk = isEmpStunned("tank", tk.id);
+          tk.yaw = empTk ? tk.yaw : turnToward(tk.yaw, targetYaw, 1.1, dt);
+          tk.speed += ((empTk ? 0 : 16) - tk.speed) * (1 - Math.exp(-(empTk ? 5 : 1.8) * dt));
           const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
           const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
           const nextGround = currentMap === "naval" ? groundAt(nx, nz, tk.y + 4) : 0;
@@ -1130,8 +1136,9 @@ export function Bots() {
           const dx = bot.dest.x - vehicle.x;
           const dz = bot.dest.z - vehicle.z;
           const targetYaw = Math.atan2(-dx, -dz);
-          vehicle.yaw = turnToward(vehicle.yaw, targetYaw, 1.6, dt);
-          vehicle.speed += (22 - vehicle.speed) * (1 - Math.exp(-1.6 * dt));
+          const empCar = isEmpStunned("car", vehicle.id);
+          vehicle.yaw = empCar ? vehicle.yaw : turnToward(vehicle.yaw, targetYaw, 1.6, dt);
+          vehicle.speed += ((empCar ? 0 : 22) - vehicle.speed) * (1 - Math.exp(-(empCar ? 5 : 1.6) * dt));
           const nx = clampMap(vehicle.x - Math.sin(vehicle.yaw) * vehicle.speed * dt);
           const nz = clampMap(vehicle.z - Math.cos(vehicle.yaw) * vehicle.speed * dt);
           const nextGround = currentMap === "naval" ? groundAt(nx, nz, vehicle.y + 4) : 0;
@@ -1189,7 +1196,7 @@ export function Bots() {
         }
       }
 
-      if (!bot.vehicle && bot.landed && (onlyVehicles || (!engaged && !outside))) {
+      if (!bot.vehicle && bot.landed && (onlyVehicles || (!engaged && !outside)) && (toPlayer < 95 || (bot.id + Math.floor(runtime.clock * 8)) % 4 === 0)) {
         let boardedAircraft = -1;
         let boardedCar = -1;
         let boardedHydrofoil = -1;
@@ -1361,7 +1368,7 @@ export function Bots() {
 
       // --- shooting (enemies or nearby dynamite traps) --------------
       bot.fireCd -= dt;
-      if (bot.landed && !bot.vehicle && bot.fireCd <= 0) {
+      if (bot.landed && !bot.vehicle && bot.fireCd <= 0 && !isEmpStunned("bot", bot.id)) {
         let baitDyn: Dynamite | null = null;
         if (runtime.dynamites.length > 0 && Math.random() < (runtime.bots.length > 150 ? 0.12 : 0.45)) {
           for (const d of runtime.dynamites) {

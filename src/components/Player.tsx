@@ -1008,12 +1008,86 @@ export function Player() {
       }
     }
 
+    runtime.grappleCd = Math.max(0, runtime.grappleCd - dt);
     const odActiveNow = runtime.overdriveUntil > runtime.clock;
     const odLeftNow = odActiveNow ? Math.ceil(runtime.overdriveUntil - runtime.clock) : 0;
+    const wmActiveNow = runtime.wingmanUntil > runtime.clock;
+    const wmLeftNow = wmActiveNow ? Math.ceil(runtime.wingmanUntil - runtime.clock) : 0;
+    const ocActiveNow = runtime.weaponOverchargeUntil > runtime.clock;
+    const ocLeftNow = ocActiveNow ? Math.ceil(runtime.weaponOverchargeUntil - runtime.clock) : 0;
+    const grpWaitNow = Math.ceil(runtime.grappleCd);
     if (odActiveNow) runtime.jetpackFuel = JETPACK_MAX_FUEL;
-    if (odLeftNow !== store.overdriveLeft) {
-      set({ overdriveLeft: odLeftNow, ...(odActiveNow ? { jetpackFuel: JETPACK_MAX_FUEL } : {}) });
+    if (
+      odLeftNow !== store.overdriveLeft ||
+      wmLeftNow !== store.wingmanLeft ||
+      ocLeftNow !== store.overchargeLeft ||
+      grpWaitNow !== store.grappleReadyIn
+    ) {
+      set({
+        overdriveLeft: odLeftNow,
+        wingmanLeft: wmLeftNow,
+        overchargeLeft: ocLeftNow,
+        grappleReadyIn: grpWaitNow,
+        ...(odActiveNow ? { jetpackFuel: JETPACK_MAX_FUEL } : {}),
+      });
       if (odLeftNow === 0 && store.overdriveLeft > 0) store.pushFeed("Jetpack Overdrive finished.");
+      if (wmLeftNow === 0 && store.wingmanLeft > 0) store.pushFeed("🤖 Wingman Laser Drone expired.");
+      if (ocLeftNow === 0 && store.overchargeLeft > 0) store.pushFeed("🔫 Weapon Overcharge expired.");
+    }
+
+    // ---- Wingman Laser Drone autonomous combat -----------------
+    if (store.phase === "playing" && wmActiveNow) {
+      runtime.wingmanCd = Math.max(0, runtime.wingmanCd - dt);
+      if (runtime.wingmanCd <= 0) {
+        MUZ.set(pos.x, height.current + 2.35, pos.z);
+        let bestBot: (typeof runtime.bots)[number] | null = null;
+        let bestBotDist = 125;
+        for (const b of runtime.bots) {
+          if (!b.alive || !b.landed || !isHostileToBot(b, store.playerTeam)) continue;
+          const d = Math.hypot(b.pos.x - pos.x, b.pos.y + 1.1 - MUZ.y, b.pos.z - pos.z);
+          if (d >= bestBotDist) continue;
+          BODY.set(b.pos.x, b.pos.y + 1.1, b.pos.z);
+          DIR.copy(BODY).sub(MUZ).normalize();
+          if (!rayBlocked(MUZ, DIR, Math.max(0, d - 0.8))) {
+            bestBotDist = d;
+            bestBot = b;
+          }
+        }
+        if (bestBot) {
+          runtime.wingmanCd = 0.42;
+          BODY.set(bestBot.pos.x, bestBot.pos.y + 1.1, bestBot.pos.z);
+          addTracer(MUZ, BODY, false, "rail");
+          sound.gunshot("smg");
+          bestBot.aware = true;
+          if (hurtBot(bestBot, 38)) {
+            store.addKill(bestBot.name, { isBoss: bestBot.isBoss, isLeader: bestBot.isLeader });
+          }
+        } else {
+          let bestVeh: { kind: "car" | "tank" | "hydrofoil" | "aircraft"; id: number; x: number; y: number; z: number } | null = null;
+          let bestVDist = 125;
+          for (const tk of runtime.tanks) {
+            if (tk.destroyed || tk.driverBotId === null || runtime.tank === tk.id || allyIdFromTag(tk.driverBotId) !== null) continue;
+            if (tk.driverBotId >= 0 && runtime.bots[tk.driverBotId] && !isHostileToBot(runtime.bots[tk.driverBotId]!, store.playerTeam)) continue;
+            const d = Math.hypot(tk.x - pos.x, tk.y + 1.5 - MUZ.y, tk.z - pos.z);
+            if (d < bestVDist) { bestVDist = d; bestVeh = { kind: "tank", id: tk.id, x: tk.x, y: tk.y + 1.5, z: tk.z }; }
+          }
+          for (const ac of runtime.aircraft) {
+            if (ac.destroyed || ac.pilotBotId === null || runtime.piloting === ac.id || allyIdFromTag(ac.pilotBotId) !== null) continue;
+            if (ac.pilotBotId >= 0 && runtime.bots[ac.pilotBotId] && !isHostileToBot(runtime.bots[ac.pilotBotId]!, store.playerTeam)) continue;
+            const d = Math.hypot(ac.x - pos.x, ac.y + 1.5 - MUZ.y, ac.z - pos.z);
+            if (d < bestVDist) { bestVDist = d; bestVeh = { kind: "aircraft", id: ac.id, x: ac.x, y: ac.y + 1.5, z: ac.z }; }
+          }
+          if (bestVeh) {
+            runtime.wingmanCd = 0.48;
+            BODY.set(bestVeh.x, bestVeh.y, bestVeh.z);
+            addTracer(MUZ, BODY, false, "rail");
+            sound.gunshot("smg");
+            damageVehicle(bestVeh.kind, bestVeh.id, 60, true);
+          } else {
+            runtime.wingmanCd = 0.25;
+          }
+        }
+      }
     }
 
     // ---- nukes in flight -----------------------------------------
@@ -2009,6 +2083,88 @@ export function Player() {
       set({ jetpackActive: true });
     }
 
+    const launchGrappleHook = (rangeM: number, freeQuick: boolean): boolean => {
+      let bestVehT = rangeM;
+      let vehTarget: { kind: "car" | "tank" | "hydrofoil" | "aircraft"; id: number; x: number; y: number; z: number } | null = null;
+      for (const ac of runtime.aircraft) {
+        if (ac.destroyed) continue;
+        BODY.set(ac.x, ac.y + 1.5, ac.z);
+        const tv = raySphere(EYE, AIM, BODY, 5.5);
+        if (tv !== null && tv >= 3 && tv < bestVehT) { bestVehT = tv; vehTarget = { kind: "aircraft", id: ac.id, x: ac.x, y: ac.y + 1.5, z: ac.z }; }
+      }
+      for (const tk of runtime.tanks) {
+        if (tk.destroyed) continue;
+        BODY.set(tk.x, tk.y + 1.4, tk.z);
+        const tv = raySphere(EYE, AIM, BODY, 4.2);
+        if (tv !== null && tv >= 3 && tv < bestVehT) { bestVehT = tv; vehTarget = { kind: "tank", id: tk.id, x: tk.x, y: tk.y + 1.4, z: tk.z }; }
+      }
+      for (const hf of navalFleet.hydrofoils) {
+        if (hf.destroyed) continue;
+        BODY.set(hf.x, hf.y + 0.9, hf.z);
+        const tv = raySphere(EYE, AIM, BODY, 4.2);
+        if (tv !== null && tv >= 3 && tv < bestVehT) { bestVehT = tv; vehTarget = { kind: "hydrofoil", id: hf.id, x: hf.x, y: hf.y + 0.9, z: hf.z }; }
+      }
+      for (const c of runtime.vehicles) {
+        if (c.destroyed) continue;
+        BODY.set(c.x, c.y + 0.9, c.z);
+        const tv = raySphere(EYE, AIM, BODY, 3.2);
+        if (tv !== null && tv >= 3 && tv < bestVehT) { bestVehT = tv; vehTarget = { kind: "car", id: c.id, x: c.x, y: c.y + 0.9, z: c.z }; }
+      }
+
+      if (vehTarget && !rayBlocked(EYE, AIM, Math.max(0, bestVehT - 1))) {
+        HIT.set(vehTarget.x, vehTarget.y, vehTarget.z);
+        addTracer(MUZ, HIT, false, "grapple");
+        runtime.grapplePull = {
+          x: vehTarget.x,
+          y: vehTarget.y,
+          z: vehTarget.z,
+          t: 2.5,
+          vehicleTarget: { kind: vehTarget.kind, id: vehTarget.id },
+        };
+        runtime.jetpackActive = false;
+        set({ jetpackActive: false });
+        if (freeQuick) sound.gunshot("grapple");
+        return true;
+      }
+
+      let hookT: number | null = null;
+      let hx = 0;
+      let hy = 0;
+      let hz = 0;
+      for (let d = 3; d <= rangeM; d += 1.5) {
+        const px = EYE.x + AIM.x * d;
+        const py = EYE.y + AIM.y * d;
+        const pz = EYE.z + AIM.z * d;
+        const gy = groundAt(px, pz, py + 1.5, 0.35);
+        if (py <= gy || collides(px, pz, 0.35, py)) {
+          hookT = d;
+          hx = clampMap(px);
+          hy = Math.max(gy, py);
+          hz = clampMap(pz);
+          break;
+        }
+      }
+      HIT.copy(EYE).addScaledVector(AIM, hookT ?? rangeM);
+      addTracer(MUZ, HIT, false, "grapple");
+      if (hookT !== null) {
+        runtime.grapplePull = { x: hx, y: hy + 0.8, z: hz, t: 1.8 };
+        runtime.jetpackActive = false;
+        set({ jetpackActive: false });
+        if (freeQuick) sound.gunshot("grapple");
+        return true;
+      }
+      store.pushFeed(`Grapple missed — aim within ${rangeM}m of a surface or vehicle!`);
+      return false;
+    };
+
+    if (pressed.has("KeyQ") && !runtime.grapplePull && runtime.grappleCd <= 0 && useT.current <= 0) {
+      MUZ.copy(EYE).addScaledVector(RIGHT, 0.22).addScaledVector(AIM, 0.6);
+      MUZ.y -= 0.18;
+      if (launchGrappleHook(130, true)) {
+        runtime.grappleCd = 9;
+      }
+    }
+
     const overdriveActive = runtime.overdriveUntil > runtime.clock;
     const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
     const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
@@ -2018,15 +2174,95 @@ export function Player() {
     if (runtime.grapplePull) {
       const gp = runtime.grapplePull;
       gp.t -= dt;
+      if (gp.vehicleTarget) {
+        const vt = gp.vehicleTarget;
+        if (vt.kind === "aircraft") {
+          const ac = runtime.aircraft[vt.id];
+          if (ac && !ac.destroyed) { gp.x = ac.x; gp.y = ac.y + 1.4; gp.z = ac.z; }
+        } else if (vt.kind === "tank") {
+          const tk = runtime.tanks[vt.id];
+          if (tk && !tk.destroyed) { gp.x = tk.x; gp.y = tk.y + 1.4; gp.z = tk.z; }
+        } else if (vt.kind === "hydrofoil") {
+          const hf = navalFleet.hydrofoils[vt.id];
+          if (hf && !hf.destroyed) { gp.x = hf.x; gp.y = hf.y + 1; gp.z = hf.z; }
+        } else {
+          const c = runtime.vehicles[vt.id];
+          if (c && !c.destroyed) { gp.x = c.x; gp.y = c.y + 1; gp.z = c.z; }
+        }
+      }
       const dx = gp.x - pos.x;
       const dy = gp.y - height.current;
       const dz = gp.z - pos.z;
       const distGp = Math.hypot(dx, dy, dz);
-      if (distGp < 3.2 || gp.t <= 0 || pressed.has("Space")) {
-        if (pressed.has("Space")) vy.current = 11.5;
+      const arriveDist = gp.vehicleTarget ? 6.0 : 3.2;
+      if (distGp < arriveDist || gp.t <= 0 || pressed.has("Space")) {
+        if (gp.vehicleTarget && distGp < arriveDist && !pressed.has("Space")) {
+          const vt = gp.vehicleTarget;
+          const ejectEnemyDriver = (driverTag: number | null, label: string) => {
+            if (driverTag === null) return;
+            clearDriverOccupant(driverTag);
+            if (driverTag >= 0) {
+              const eb = runtime.bots[driverTag];
+              if (eb && eb.alive && isHostileToBot(eb, store.playerTeam)) {
+                eb.pos.set(gp.x + 3, gp.y + 2, gp.z + 3);
+                if (hurtBot(eb, 75)) store.addKill(eb.name, { isBoss: eb.isBoss, isLeader: eb.isLeader });
+                store.pushFeed(`🪝 SKYJACKED ${eb.name}'s ${label}!`);
+                return;
+              }
+            }
+            store.pushFeed(`🪝 Grappled into ${label}!`);
+          };
+          if (vt.kind === "aircraft") {
+            const ac = runtime.aircraft[vt.id];
+            if (ac && !ac.destroyed) {
+              ejectEnemyDriver(ac.pilotBotId, ac.kind === "jet" ? "Fighter Jet" : "Helicopter");
+              ac.pilotBotId = null;
+              cancelActions();
+              sound.vehicleMount(ac.kind === "jet" ? "jet" : "heli");
+              runtime.piloting = vt.id;
+              look.yaw = ac.yaw;
+              look.pitch = 0;
+              set({ prompt: null });
+            }
+          } else if (vt.kind === "tank") {
+            const tk = runtime.tanks[vt.id];
+            if (tk && !tk.destroyed) {
+              ejectEnemyDriver(tk.driverBotId, tk.name);
+              tk.driverBotId = null;
+              cancelActions();
+              sound.vehicleMount("tank");
+              runtime.tank = vt.id;
+              look.yaw = tk.turretYaw;
+              set({ prompt: null });
+            }
+          } else if (vt.kind === "hydrofoil") {
+            const hf = navalFleet.hydrofoils[vt.id];
+            if (hf && !hf.destroyed) {
+              ejectEnemyDriver(hf.pilotBotId, hf.name);
+              hf.pilotBotId = null;
+              cancelActions();
+              sound.vehicleMount("hydrofoil");
+              runtime.hydrofoil = vt.id;
+              set({ prompt: null });
+            }
+          } else {
+            const c = runtime.vehicles[vt.id];
+            if (c && !c.destroyed) {
+              ejectEnemyDriver(c.botDriver, "Combat Car");
+              c.botDriver = null;
+              cancelActions();
+              sound.vehicleMount("car");
+              runtime.driving = vt.id;
+              look.yaw = c.yaw;
+              set({ prompt: null });
+            }
+          }
+        } else if (pressed.has("Space")) {
+          vy.current = 13;
+        }
         runtime.grapplePull = null;
       } else {
-        const pullSpd = 54;
+        const pullSpd = 60;
         const step = Math.min(distGp, pullSpd * dt) / distGp;
         moveWithCollision(pos, dx * step, dz * step, 0.45, height.current);
         height.current = Math.min(240, height.current + dy * step);
@@ -2556,33 +2792,7 @@ export function Player() {
             shooterAllyId: null,
           });
         } else if (w.kind === "grapple") {
-          let hookT: number | null = null;
-          let hx = 0;
-          let hy = 0;
-          let hz = 0;
-          for (let d = 3; d <= spec.range; d += 1.5) {
-            const px = EYE.x + AIM.x * d;
-            const py = EYE.y + AIM.y * d;
-            const pz = EYE.z + AIM.z * d;
-            const gy = groundAt(px, pz, py + 1.5, 0.35);
-            if (py <= gy || collides(px, pz, 0.35, py)) {
-              hookT = d;
-              hx = clampMap(px);
-              hy = Math.max(gy, py);
-              hz = clampMap(pz);
-              break;
-            }
-          }
-          HIT.copy(EYE).addScaledVector(AIM, hookT ?? spec.range);
-          addTracer(MUZ, HIT, false, "grapple");
-          if (hookT !== null) {
-            runtime.grapplePull = { x: hx, y: hy + 0.8, z: hz, t: 1.7 };
-            runtime.jetpackActive = false;
-            set({ jetpackActive: false });
-            hitAny = true;
-          } else {
-            store.pushFeed("Grapple missed — aim within 115m of a surface!");
-          }
+          if (launchGrappleHook(spec.range, false)) hitAny = true;
         } else for (let p = 0; p < spec.pellets; p++) {
           DIR.copy(AIM);
           DIR.x += (Math.random() - 0.5) * baseSpread * 2;
@@ -2657,26 +2867,27 @@ export function Player() {
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
+          const ocMul = ocActiveNow ? 1.35 : 1;
           if (dynCloser && !blocked) {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);
             hitAny = true;
             hitHead = true;
           } else if (bestVeh && !blocked) {
             const falloff = bestT > spec.range ? 0.5 : 1;
-            const dmg = spec.dmg * RARITY[w.rarity]!.mul * falloff * (w.kind === "railgun" ? 2.2 : 0.9);
+            const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.2 : 0.9);
             damageVehicle(bestVeh.kind, bestVeh.id, dmg, true);
             hitAny = true;
           } else if (bestAlly >= 0 && !blocked) {
             const ally = runtime.allies[bestAlly]!;
             const falloff = bestT > spec.range ? 0.5 : 1;
-            const dmg = spec.dmg * RARITY[w.rarity]!.mul * (head ? spec.head : 1) * falloff;
+            const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * (head ? spec.head : 1) * falloff;
             hitAny = true;
             if (head) hitHead = true;
             hurtAlly(ally, dmg, "you");
           } else if (best >= 0 && !blocked) {
             const bot = runtime.bots[best]!;
             const falloff = bestT > spec.range ? 0.5 : 1;
-            const dmg = spec.dmg * RARITY[w.rarity]!.mul * (head ? spec.head : 1) * falloff;
+            const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * (head ? spec.head : 1) * falloff;
             bot.aware = true;
             hitAny = true;
             totalDmg += dmg;

@@ -13,7 +13,7 @@ import { Ground, Structures } from "./Terrain";
 import { Tracers } from "./Tracers";
 import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
-import { AirportAircraft, BreakableDebris, CaptureZones, Dynamites, FuelStations, GliderAvatar, IronManSuitMesh, LaunchPads, MaglevTrain, Rockets, SupplyDrops, Tanks, Vehicles } from "./Extras";
+import { AirportAircraft, BreakableDebris, CaptureZones, Dynamites, EmpPulses, FuelStations, GliderAvatar, IronManSuitMesh, LaunchPads, MaglevTrain, Rockets, SupplyDrops, Tanks, Vehicles, WingmanDrone } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
 import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
@@ -231,6 +231,8 @@ export function GameCanvas() {
           {naval && <NavalScene key={`naval-${vehicleMode}`} />}
           {opVehiclesEnabled && <HydrofoilFleet key={`hydro-${mapId}-${vehicleMode}`} water={naval || mega} />}
           <Nukes />
+          <EmpPulses />
+          <WingmanDrone />
           {!naval && <Beacons />}
         </Suspense>
         <Zone />

@@ -7,7 +7,7 @@ import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIEL
 import { sound } from "./sound";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
-import { SPECIAL_WEAPON_KINDS, type SpecialWeaponKind } from "./weapons";
+import { RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
 
 export { JETPACK_MAX_FUEL, TRAIN_Y };
 
@@ -220,9 +220,21 @@ export const runtime = {
   captureHudAccum: 0,
   holdAnchor: null as null | { x: number; z: number },
   overdriveUntil: -1,
+  weaponOverchargeUntil: -1,
+  wingmanUntil: -1,
+  wingmanCd: 0,
+  grappleCd: 0,
+  empStuns: new Map<string, number>(),
+  empPulses: [] as { x: number; y: number; z: number; life: number; maxRadius: number }[],
   shopOpen: false,
   cmdOpen: false,
-  grapplePull: null as null | { x: number; y: number; z: number; t: number },
+  grapplePull: null as null | {
+    x: number;
+    y: number;
+    z: number;
+    t: number;
+    vehicleTarget?: { kind: "car" | "tank" | "hydrofoil" | "aircraft"; id: number };
+  },
   muzzle: 0,
   grace: 0,
   clock: 0,
@@ -299,6 +311,12 @@ export function initRun() {
   runtime.captureHudAccum = 0;
   runtime.holdAnchor = null;
   runtime.overdriveUntil = -1;
+  runtime.weaponOverchargeUntil = -1;
+  runtime.wingmanUntil = -1;
+  runtime.wingmanCd = 0;
+  runtime.grappleCd = 0;
+  runtime.empStuns.clear();
+  runtime.empPulses = [];
   runtime.shopOpen = false;
   runtime.cmdOpen = false;
   runtime.grapplePull = null;
@@ -889,11 +907,23 @@ export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number
   return drop;
 }
 
+export function stunEmp(kind: "car" | "tank" | "hydrofoil" | "aircraft" | "ironman" | "bot", id: number, duration = 10) {
+  runtime.empStuns.set(`${kind}:${id}`, runtime.clock + duration);
+}
+
+export function isEmpStunned(kind: "car" | "tank" | "hydrofoil" | "aircraft" | "ironman" | "bot", id: number): boolean {
+  const until = runtime.empStuns.get(`${kind}:${id}`);
+  return until !== undefined && until > runtime.clock;
+}
+
 export const SHOP_CATALOG = [
   { id: "refill", name: "Armor & Med Resupply", cost: 75, desc: "Full 100 HP & 100 Shield + 1 Potion & 1 Medkit", icon: "🛡" },
+  { id: "upgradeWeapon", name: "Weapon Upgrade Forge", cost: 110, desc: "Upgrade gun rarity tier + ammo, or 30s +35% Overcharge", icon: "🔫" },
   { id: "overdrive", name: "Jetpack Overdrive (25s)", cost: 120, desc: "Max fuel + 25s infinite turbo flight (240 km/h)", icon: "🚀" },
   { id: "tribeMed", name: "Tribe Medic Wave", cost: 150, desc: "Heal +100 HP / +60 Shield & refresh revives for your Tribe", icon: "➕" },
   { id: "supply", name: "Mythic Supply Drop", cost: 175, desc: "Calls an instant Mythic Weapon Supply Drop beside you", icon: "📦" },
+  { id: "emp", name: "Orbital EMP Blast", cost: 200, desc: "260m shockwave stalls enemy vehicles & strips Iron Man shields (10s)", icon: "⚡" },
+  { id: "wingman", name: "Wingman Laser Drone (35s)", cost: 225, desc: "Autonomous shoulder drone auto-fires lasers at enemies for 35s", icon: "🤖" },
   { id: "airstrike", name: "Tactical Airstrike", cost: 250, desc: "7-bomb explosive barrage ahead of you / nearest cluster", icon: "☄️" },
 ] as const;
 
@@ -999,6 +1029,98 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     st.pushFeed(`➕ Tribe Medic Wave healed ${healedCount} teammates & refreshed revives!`);
   } else if (perkId === "supply") {
     spawnSupplyDrop(runtime.player.x, runtime.player.z, 24);
+  } else if (perkId === "upgradeWeapon") {
+    const slots = [...st.slots];
+    let targetIdx = st.slot;
+    let target = slots[targetIdx];
+    if (!target || target.rarity >= 4) {
+      const alt = slots.findIndex((w) => w && w.rarity < 4);
+      if (alt >= 0) {
+        targetIdx = alt;
+        target = slots[alt];
+      }
+    }
+    if (target && target.rarity < 4) {
+      const upgraded = { ...target, rarity: target.rarity + 1, mag: WEAPONS[target.kind].mag };
+      slots[targetIdx] = upgraded;
+      const nextAmmo = { ...st.ammo, [upgraded.kind]: st.ammo[upgraded.kind] + WEAPONS[upgraded.kind].mag * 3 };
+      useGameStore.setState({ slots, slot: targetIdx, dynamiteSelected: false, ammo: nextAmmo });
+      st.pushFeed(`🔫 Forged ${RARITY[upgraded.rarity]!.name} ${WEAPONS[upgraded.kind].name} + Ammo!`);
+    } else {
+      runtime.weaponOverchargeUntil = runtime.clock + 30;
+      const nextAmmo = { ...st.ammo };
+      for (const sItem of slots) {
+        if (sItem) nextAmmo[sItem.kind] += WEAPONS[sItem.kind].mag * 2;
+      }
+      useGameStore.setState({ ammo: nextAmmo, overchargeLeft: 30 });
+      st.pushFeed("🔫 Weapon Overcharge (+35% Damage & Ammo) active for 30s!");
+    }
+  } else if (perkId === "emp") {
+    const px = runtime.player.x;
+    const py = runtime.altitude;
+    const pz = runtime.player.z;
+    const EMP_R = 260;
+    runtime.empPulses.push({ x: px, y: py + 0.6, z: pz, life: 1.1, maxRadius: EMP_R });
+    let disabledCount = 0;
+    for (const tk of runtime.tanks) {
+      if (tk.destroyed || tk.driverBotId === null && runtime.tank === tk.id) continue;
+      if (tk.driverBotId !== null && allyIdFromTag(tk.driverBotId) !== null) continue;
+      if (tk.driverBotId !== null && !isHostileToBot(runtime.bots[tk.driverBotId]!, st.playerTeam)) continue;
+      if (Math.hypot(tk.x - px, tk.z - pz) <= EMP_R) {
+        tk.speed = 0; tk.fireCd = 10; stunEmp("tank", tk.id, 10); disabledCount++;
+      }
+    }
+    for (const ac of runtime.aircraft) {
+      if (ac.destroyed || runtime.piloting === ac.id) continue;
+      if (ac.pilotBotId !== null && allyIdFromTag(ac.pilotBotId) !== null) continue;
+      if (ac.pilotBotId !== null && ac.pilotBotId >= 0 && !isHostileToBot(runtime.bots[ac.pilotBotId]!, st.playerTeam)) continue;
+      if (Math.hypot(ac.x - px, ac.z - pz) <= EMP_R) {
+        ac.speed = 0; ac.gunCd = 10; ac.nukeCd = 12; stunEmp("aircraft", ac.id, 10); disabledCount++;
+      }
+    }
+    for (const hf of navalFleet.hydrofoils) {
+      if (hf.destroyed || runtime.hydrofoil === hf.id) continue;
+      if (hf.pilotBotId !== null && allyIdFromTag(hf.pilotBotId) !== null) continue;
+      if (hf.pilotBotId !== null && hf.pilotBotId >= 0 && !isHostileToBot(runtime.bots[hf.pilotBotId]!, st.playerTeam)) continue;
+      if (Math.hypot(hf.x - px, hf.z - pz) <= EMP_R) {
+        hf.speed = 0; stunEmp("hydrofoil", hf.id, 10); disabledCount++;
+      }
+    }
+    for (const c of runtime.vehicles) {
+      if (c.destroyed || runtime.driving === c.id) continue;
+      if (c.botDriver !== null && allyIdFromTag(c.botDriver) !== null) continue;
+      if (c.botDriver !== null && c.botDriver >= 0 && !isHostileToBot(runtime.bots[c.botDriver]!, st.playerTeam)) continue;
+      if (Math.hypot(c.x - px, c.z - pz) <= EMP_R) {
+        c.speed = 0; stunEmp("car", c.id, 10); disabledCount++;
+      }
+    }
+    for (const im of runtime.ironMen) {
+      if (im.mounted) continue;
+      if (im.pilotBotId !== null && allyIdFromTag(im.pilotBotId) !== null) continue;
+      if (im.pilotBotId !== null && im.pilotBotId >= 0 && !isHostileToBot(runtime.bots[im.pilotBotId]!, st.playerTeam)) continue;
+      if (Math.hypot(im.x - px, im.z - pz) <= EMP_R) {
+        im.unlimitedShield = false; im.invisible = false; im.poisonAura = false; im.speed = 0;
+        im.headMissileCd = 10; im.omniMissileCd = 10; im.carpetDynCd = 12;
+        stunEmp("ironman", im.id, 10); disabledCount++;
+      }
+    }
+    let stunnedBots = 0;
+    for (const b of runtime.bots) {
+      if (!b.alive || !isHostileToBot(b, st.playerTeam)) continue;
+      if (Math.hypot(b.pos.x - px, b.pos.z - pz) <= EMP_R) {
+        stunEmp("bot", b.id, 8);
+        b.shield = Math.max(0, b.shield - 75);
+        stunnedBots++;
+        if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+      }
+    }
+    sound.explosion("dynamite", 0);
+    st.pushFeed(`⚡ ORBITAL EMP! Stalled ${disabledCount} enemy vehicles & shocked ${stunnedBots} hostiles!`);
+  } else if (perkId === "wingman") {
+    runtime.wingmanUntil = runtime.clock + 35;
+    runtime.wingmanCd = 0;
+    useGameStore.setState({ wingmanLeft: 35 });
+    st.pushFeed("🤖 Wingman Laser Drone deployed for 35s!");
   } else if (perkId === "airstrike") {
     triggerPlayerAirstrike(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
     st.pushFeed("☄️ Tactical Airstrike inbound on target area!");
@@ -1147,6 +1269,22 @@ export function spawnOrRecycleCar(x: number, y: number, z: number, yaw = 0, mark
     reused.x = spot.x; reused.y = gy; reused.z = spot.z;
     reused.yaw = yaw; reused.speed = 0; reused.botDriver = null;
     return reused;
+  }
+  if (runtime.vehicles.length >= 160) {
+    let farCar: Vehicle | null = null;
+    let farDist = -1;
+    for (const v of runtime.vehicles) {
+      if (v.botDriver !== null || runtime.driving === v.id) continue;
+      const d = (v.x - runtime.player.x) ** 2 + (v.z - runtime.player.z) ** 2;
+      if (d > farDist) { farDist = d; farCar = v; }
+    }
+    if (farCar) {
+      farCar.destroyed = false;
+      farCar.hp = farCar.maxHp;
+      farCar.x = spot.x; farCar.y = gy; farCar.z = spot.z;
+      farCar.yaw = yaw; farCar.speed = 0; farCar.botDriver = null;
+      return farCar;
+    }
   }
   const car: Vehicle = {
     id: runtime.vehicles.length,

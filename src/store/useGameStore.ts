@@ -112,6 +112,9 @@ type Data = {
   tribeOrder: TribeOrder;
   credits: number;
   overdriveLeft: number;
+  wingmanLeft: number;
+  overchargeLeft: number;
+  grappleReadyIn: number;
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -235,6 +238,9 @@ function initial(mapId: MapId = "city"): Data {
     tribeOrder: "follow",
     credits: 100,
     overdriveLeft: 0,
+    wingmanLeft: 0,
+    overchargeLeft: 0,
+    grappleReadyIn: 0,
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
