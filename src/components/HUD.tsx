@@ -546,7 +546,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               className="rounded border-2 border-fuchsia-400 bg-fuchsia-950/70 px-3 py-2 text-left text-sm transition-colors hover:bg-fuchsia-500 hover:text-black sm:col-span-2"
             >
               <div className="flex items-center justify-between font-bold text-fuchsia-300">
-                <span>👾 TP to Titan Mech World Boss ({Math.round(runtime.titanMech.hp)}/{runtime.titanMech.maxHp} HP)</span>
+                <span>🌌 TP to Galactus Titan World Boss ({Math.round(runtime.titanMech.hp)}/{runtime.titanMech.maxHp} HP)</span>
                 <span className="rounded bg-fuchsia-400 px-1.5 py-0.5 text-[10px] font-black text-black">WORLD EVENT</span>
               </div>
               <div className="text-[10px] opacity-85">Drops Omega Chest with Black-Hole Cannon &amp; Omega Piercer</div>
@@ -2078,7 +2078,7 @@ export function HUD() {
       {s.titanMechHud && (
         <div className="pointer-events-none fixed left-1/2 top-2 z-20 w-[min(64vw,290px)] -translate-x-1/2 rounded-lg border border-fuchsia-400/80 bg-fuchsia-950/85 px-3 py-1.5 shadow-xl sm:top-3">
           <div className="flex items-center justify-between text-[10px] font-black text-fuchsia-200 sm:text-xs">
-            <span>👾 TITAN MECH</span>
+            <span>🌌 GALACTUS TITAN</span>
             <span>{s.titanMechHud.hp}/{s.titanMechHud.maxHp} HP</span>
           </div>
           <div className="mt-1 h-2 overflow-hidden rounded bg-black/60">

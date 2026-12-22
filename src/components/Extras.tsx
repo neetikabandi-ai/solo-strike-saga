@@ -1187,10 +1187,11 @@ export function EmpPulses() {
   );
 }
 
-/** Towering 11m Titan Mech World Event Boss + magenta beacon beam. */
+/** Colossal ~84m Cosmic Galactus World Event Boss + horned helmet + Power Cosmic sky beam. */
 export function TitanMechWorldEvent() {
   const grp = useRef<THREE.Group>(null);
   const core = useRef<THREE.Mesh>(null);
+  const halo = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     const tm = runtime.titanMech;
     if (!grp.current) return;
@@ -1199,53 +1200,152 @@ export function TitanMechWorldEvent() {
     const t = clock.elapsedTime;
     grp.current.position.set(tm.x, tm.y, tm.z);
     grp.current.rotation.y = tm.yaw;
-    if (core.current) core.current.scale.setScalar(1 + Math.sin(t * 7) * 0.14);
+    if (core.current) core.current.scale.setScalar(1 + Math.sin(t * 6) * 0.14);
+    if (halo.current) {
+      halo.current.rotation.z = t * 0.9;
+      halo.current.rotation.y = t * 0.5;
+    }
   });
   return (
     <group ref={grp} visible={false}>
-      {[-1.55, 1.55].map((lx) => (
+      {/* Colossal Cosmic Boots & Legs (0m -> 31m) */}
+      {[-7.5, 7.5].map((lx) => (
         <group key={lx} position={[lx, 0, 0]}>
-          <mesh position={[0, 1.8, 0]} castShadow>
-            <boxGeometry args={[1.15, 3.6, 1.35]} />
-            <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.3} />
+          {/* Heavy Boots */}
+          <mesh position={[0, 5, -1.2]} castShadow>
+            <boxGeometry args={[7.4, 10, 10.5]} />
+            <meshStandardMaterial color="#581c87" metalness={0.72} roughness={0.26} />
           </mesh>
-          <mesh position={[0, 3.9, 0]}>
-            <boxGeometry args={[1.35, 1.2, 1.5]} />
-            <meshStandardMaterial color="#991b1b" metalness={0.7} roughness={0.28} />
+          {/* Shin Guards */}
+          <mesh position={[0, 15.5, 0]} castShadow>
+            <boxGeometry args={[6.4, 12, 7.0]} />
+            <meshStandardMaterial color="#3b0764" metalness={0.68} roughness={0.3} />
           </mesh>
-        </group>
-      ))}
-      <mesh position={[0, 6.2, 0]} castShadow>
-        <boxGeometry args={[4.2, 3.6, 3.0]} />
-        <meshStandardMaterial color="#7f1d1d" metalness={0.78} roughness={0.24} />
-      </mesh>
-      <mesh ref={core} position={[0, 6.3, -1.55]}>
-        <sphereGeometry args={[0.72, 14, 12]} />
-        <meshBasicMaterial color="#ec4899" toneMapped={false} />
-      </mesh>
-      {[-2.8, 2.8].map((ax) => (
-        <group key={ax} position={[ax, 6.8, 0]}>
-          <mesh>
-            <boxGeometry args={[1.25, 2.8, 2.2]} />
-            <meshStandardMaterial color="#374151" metalness={0.8} roughness={0.25} />
+          {/* Silver Knee & Thigh Plates */}
+          <mesh position={[0, 24.5, 0]}>
+            <boxGeometry args={[7.2, 11, 7.6]} />
+            <meshStandardMaterial color="#4c1d95" metalness={0.75} roughness={0.24} />
           </mesh>
-          <mesh position={[0, 1.45, -0.8]}>
-            <boxGeometry args={[1.1, 0.7, 1.4]} />
-            <meshBasicMaterial color="#f97316" toneMapped={false} />
+          <mesh position={[0, 21.5, -3.9]}>
+            <boxGeometry args={[4.6, 4.2, 0.8]} />
+            <meshStandardMaterial color="#a855f7" emissive="#9333ea" emissiveIntensity={0.45} metalness={0.8} roughness={0.2} />
           </mesh>
         </group>
       ))}
-      <mesh position={[0, 8.7, -0.2]}>
-        <boxGeometry args={[2.0, 1.4, 2.0]} />
-        <meshStandardMaterial color="#111827" metalness={0.85} roughness={0.2} />
+
+      {/* Armored Cosmic Waist & Tunic Skirt (29m -> 38m) */}
+      <mesh position={[0, 33.5, 0]}>
+        <boxGeometry args={[21, 8.5, 12.5]} />
+        <meshStandardMaterial color="#701a75" metalness={0.78} roughness={0.24} />
       </mesh>
-      <mesh position={[0, 8.75, -1.24]}>
-        <boxGeometry args={[1.5, 0.35, 0.1]} />
-        <meshBasicMaterial color="#f43f5e" toneMapped={false} />
+      <mesh position={[0, 35.5, -6.4]}>
+        <boxGeometry args={[18, 2.6, 0.8]} />
+        <meshStandardMaterial color="#e879f9" emissive="#c026d3" emissiveIntensity={0.55} />
       </mesh>
-      <mesh position={[0, 260, 0]}>
-        <cylinderGeometry args={[1.6, 2.8, 520, 10, 1, true]} />
-        <meshBasicMaterial color="#ec4899" transparent opacity={0.26} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+
+      {/* Massive Royal-Purple Cosmic Torso (37m -> 55m) */}
+      <mesh position={[0, 45.5, 0]} castShadow>
+        <boxGeometry args={[25, 18.5, 14]} />
+        <meshStandardMaterial color="#581c87" metalness={0.8} roughness={0.22} />
+      </mesh>
+      {/* Metallic Indigo Chest Harness & Collar */}
+      <mesh position={[0, 48.5, -7.2]}>
+        <boxGeometry args={[21, 4.2, 1.2]} />
+        <meshStandardMaterial color="#94a3b8" metalness={0.85} roughness={0.18} />
+      </mesh>
+      {/* Pulsing Power Cosmic Chest Reactor Core */}
+      <mesh ref={core} position={[0, 44.5, -7.5]}>
+        <sphereGeometry args={[4.2, 18, 14]} />
+        <meshBasicMaterial color="#e879f9" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 44.5, -7.4]} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[5.4, 0.65, 8, 24]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+
+      {/* Broad Spiked Cosmic Pauldrons, Arms & Gauntlets */}
+      {[-17.2, 17.2].map((ax) => (
+        <group key={ax} position={[ax, 48, 0]}>
+          {/* Giant Shoulder Pauldron */}
+          <mesh position={[0, 4.5, 0]} castShadow>
+            <boxGeometry args={[11, 8.5, 12]} />
+            <meshStandardMaterial color="#6b21a8" metalness={0.82} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 9.2, -2.5]}>
+            <boxGeometry args={[8.5, 2.2, 6]} />
+            <meshBasicMaterial color="#ec4899" toneMapped={false} />
+          </mesh>
+          {/* Upper Arm */}
+          <mesh position={[ax > 0 ? 1.2 : -1.2, -5.5, 0]}>
+            <boxGeometry args={[7.2, 14, 7.6]} />
+            <meshStandardMaterial color="#3b0764" metalness={0.75} roughness={0.26} />
+          </mesh>
+          {/* Cosmic Forearm Gauntlet + Glowing Emitter Palm */}
+          <mesh position={[ax > 0 ? 1.8 : -1.8, -16.5, -1.2]}>
+            <boxGeometry args={[8.2, 12, 8.6]} />
+            <meshStandardMaterial color="#7e22ce" metalness={0.82} roughness={0.22} />
+          </mesh>
+          <mesh position={[ax > 0 ? 1.8 : -1.8, -22.8, -1.2]}>
+            <sphereGeometry args={[2.8, 12, 10]} />
+            <meshBasicMaterial color="#f0abfc" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Giant Galactus Head, Silver Faceplate & Blazing Eyes (55m -> 66m) */}
+      <mesh position={[0, 60.5, 0]} castShadow>
+        <boxGeometry args={[11.5, 11.5, 11]} />
+        <meshStandardMaterial color="#6b21a8" metalness={0.85} roughness={0.18} />
+      </mesh>
+      {/* Metallic Silver Humanoid Face */}
+      <mesh position={[0, 59.8, -5.6]}>
+        <boxGeometry args={[7.6, 8.2, 0.8]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.72} roughness={0.24} />
+      </mesh>
+      {/* Twin Blazing Cyan-White Power Cosmic Eyes */}
+      {[-1.9, 1.9].map((ex) => (
+        <mesh key={ex} position={[ex, 61.2, -6.1]}>
+          <boxGeometry args={[2.1, 0.95, 0.3]} />
+          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        </mesh>
+      ))}
+
+      {/* Iconic Giant Two-Prong Galactus Tuning-Fork Helmet Horns (up to 84m!) */}
+      {[-1, 1].map((side) => (
+        <group key={side}>
+          {/* Lower Horn Wing */}
+          <mesh position={[side * 8.8, 63, -0.5]} rotation-z={side * -0.42}>
+            <boxGeometry args={[8.5, 3.2, 3.6]} />
+            <meshStandardMaterial color="#7e22ce" metalness={0.85} roughness={0.18} />
+          </mesh>
+          {/* Colossal Vertical Tuning-Fork Spire */}
+          <mesh position={[side * 12.2, 72.5, -0.5]} rotation-z={side * -0.06}>
+            <boxGeometry args={[3.4, 23, 3.8]} />
+            <meshStandardMaterial color="#581c87" metalness={0.86} roughness={0.18} />
+          </mesh>
+          {/* Glowing Neon-Magenta Horn Edge */}
+          <mesh position={[side * 10.6, 72.5, -2.5]} rotation-z={side * -0.06}>
+            <boxGeometry args={[0.9, 22, 0.6]} />
+            <meshBasicMaterial color="#ec4899" toneMapped={false} />
+          </mesh>
+          {/* Secondary Outer Horn Crest */}
+          <mesh position={[side * 14.5, 67.5, 1.2]} rotation-z={side * -0.18}>
+            <boxGeometry args={[2.2, 13, 2.4]} />
+            <meshStandardMaterial color="#a855f7" metalness={0.85} roughness={0.2} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Rotating Power Cosmic Ring Halo around Torso */}
+      <mesh ref={halo} position={[0, 45, 0]} rotation-x={Math.PI / 2.6}>
+        <torusGeometry args={[24, 0.85, 8, 36]} />
+        <meshBasicMaterial color="#c084fc" transparent opacity={0.62} toneMapped={false} />
+      </mesh>
+
+      {/* Towering 600m Cosmic Sky Beacon */}
+      <mesh position={[0, 300, 0]}>
+        <cylinderGeometry args={[4.5, 8.5, 600, 12, 1, true]} />
+        <meshBasicMaterial color="#a855f7" transparent opacity={0.24} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
     </group>
   );

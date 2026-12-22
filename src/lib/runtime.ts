@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
-import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, mapHalf, POIS, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
+import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, mapHalf, POIS, raySphere, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
 import { makeAircraft, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
@@ -252,8 +252,8 @@ export const runtime = {
     y: 0,
     z: 0,
     yaw: 0,
-    hp: 3200,
-    maxHp: 3200,
+    hp: 5000,
+    maxHp: 5000,
     fireCd: 2.5,
     stompCd: 5,
   },
@@ -359,8 +359,8 @@ export function initRun() {
     y: 0,
     z: 0,
     yaw: 0,
-    hp: 3200,
-    maxHp: 3200,
+    hp: 5000,
+    maxHp: 5000,
     fireCd: 2.5,
     stompCd: 5,
   };
@@ -1690,8 +1690,8 @@ export function detonateRocket(
     if (!ac.destroyed && Math.hypot(ac.x - x, ac.y - y, ac.z - z) <= ROCKET_RADIUS) damageVehicle("aircraft", ac.id, 260, byPlayerOrAlly);
   }
   if (runtime.titanMech.active && !runtime.titanMech.defeated && shooterBotId !== -1) {
-    if (Math.hypot(runtime.titanMech.x - x, runtime.titanMech.z - z) <= ROCKET_RADIUS + 4) {
-      hurtTitanMech(260, byPlayerOrAlly);
+    if (distToGalactus(x, y, z) <= ROCKET_RADIUS + 4) {
+      hurtTitanMech(320, byPlayerOrAlly);
     }
   }
   for (const d of runtime.dynamites) {
@@ -2180,8 +2180,8 @@ export function detonateDynamite(
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated) {
-      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
-        hurtTitanMech(260, byPlayer);
+      if (distToGalactus(d.x, d.y, d.z) <= DYNAMITE_BLAST_RADIUS + 6) {
+        hurtTitanMech(320, byPlayer);
       }
     }
     for (const hf of navalFleet.hydrofoils) {
@@ -2191,8 +2191,8 @@ export function detonateDynamite(
       if (!ac.destroyed && Math.hypot(ac.x - d.x, ac.y - d.y, ac.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("aircraft", ac.id, 350, byPlayer);
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated) {
-      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
-        hurtTitanMech(320, byPlayer);
+      if (distToGalactus(d.x, d.y, d.z) <= DYNAMITE_BLAST_RADIUS + 6) {
+        hurtTitanMech(380, byPlayer);
       }
     }
     damageAlliesInRadius(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, 165, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : "dynamite");
@@ -2257,8 +2257,8 @@ export function detonateAllDynamite(
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated) {
-      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
-        hurtTitanMech(260, byPlayer);
+      if (distToGalactus(d.x, d.y, d.z) <= DYNAMITE_BLAST_RADIUS + 6) {
+        hurtTitanMech(320, byPlayer);
       }
     }
     if (playing && !(runtime.ironManMounted && runtime.ironMan.unlimitedShield)) {
@@ -2278,6 +2278,33 @@ export function detonateAllDynamite(
   return total;
 }
 
+const GAL_SPHERE = new THREE.Vector3();
+
+/** Raycast against Galactus's full ~84m body (legs, chest, horned crown). */
+export function hitGalactusRay(orig: THREE.Vector3, dir: THREE.Vector3): number | null {
+  const tm = runtime.titanMech;
+  if (!tm.active || tm.defeated) return null;
+  let best: number | null = null;
+  const checks: [number, number][] = [
+    [18, 15],
+    [43, 18],
+    [68, 16],
+  ];
+  for (const [oy, rad] of checks) {
+    GAL_SPHERE.set(tm.x, tm.y + oy, tm.z);
+    const t = raySphere(orig, dir, GAL_SPHERE, rad);
+    if (t !== null && (best === null || t < best)) best = t;
+  }
+  return best;
+}
+
+/** 3D distance from a point to Galactus's ~84m vertical body column. */
+export function distToGalactus(x: number, y: number, z: number): number {
+  const tm = runtime.titanMech;
+  const cy = THREE.MathUtils.clamp(y, tm.y, tm.y + 82);
+  return Math.max(0, Math.hypot(x - tm.x, y - cy, z - tm.z) - 12);
+}
+
 export function spawnTitanMech(zoneX: number, zoneZ: number) {
   const tm = runtime.titanMech;
   if (tm.active || tm.defeated) return;
@@ -2294,7 +2321,7 @@ export function spawnTitanMech(zoneX: number, zoneZ: number) {
     sz = bestPoi.z;
   }
   const baseH = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "naval" ? 28 : 40;
-  const free = findFree(sx, sz, 3.2, baseH);
+  const free = findFree(sx, sz, 6, baseH);
   let gy = groundAt(free.x, free.z, baseH + 5);
   if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
     free.x = 0; free.z = -36; gy = groundAt(0, -36, 40);
@@ -2303,15 +2330,15 @@ export function spawnTitanMech(zoneX: number, zoneZ: number) {
   tm.y = gy;
   tm.z = free.z;
   tm.yaw = 0;
-  tm.hp = 3200;
-  tm.maxHp = 3200;
+  tm.hp = 5000;
+  tm.maxHp = 5000;
   tm.fireCd = 2.5;
   tm.stompCd = 5;
   tm.spawnedAt = runtime.clock;
   tm.active = true;
   sound.bossAlert();
   useGameStore.setState({ titanMechHud: { hp: tm.hp, maxHp: tm.maxHp, x: Math.round(tm.x), z: Math.round(tm.z) } });
-  useGameStore.getState().pushFeed("👾 WORLD EVENT: TITAN MECH DEPLOYED! Destroy it for OMEGA Weapons!");
+  useGameStore.getState().pushFeed("🌌 WORLD EVENT: COLOSSAL GALACTUS ARRIVED! Defeat him for OMEGA Weapons!");
 }
 
 export function hurtTitanMech(dmg: number, byPlayer = true): boolean {
@@ -2322,24 +2349,24 @@ export function hurtTitanMech(dmg: number, byPlayer = true): boolean {
   if (tm.hp <= 0) {
     tm.active = false;
     tm.defeated = true;
-    applyMapExplosion(tm.x, tm.y + 2, tm.z, 26, "nuke");
+    applyMapExplosion(tm.x, tm.y + 4, tm.z, 36, "nuke");
     sound.explosion("nuke", 0);
     runtime.omegaChests.push({
       id: Date.now() + Math.random(),
       x: tm.x,
-      y: groundAt(tm.x, tm.z, tm.y + 4),
+      y: groundAt(tm.x, tm.z, tm.y + 6),
       z: tm.z,
       opened: false,
     });
     runtime.omegaChestVersion++;
     const st = useGameStore.getState();
     if (byPlayer) {
-      st.addCredits(350);
+      st.addCredits(500);
       useGameStore.setState((prev) => ({ bossKills: prev.bossKills + 1 }));
     }
     useGameStore.setState({ titanMechHud: null });
     sound.bossAlert();
-    st.pushFeed("🏆 TITAN MECH DESTROYED! OMEGA CHEST DROPPED (+350 Cr)!");
+    st.pushFeed("🏆 GALACTUS VANQUISHED! OMEGA CHEST DROPPED (+500 Cr)!");
     return true;
   }
   useGameStore.setState({ titanMechHud: { hp: Math.round(tm.hp), maxHp: tm.maxHp, x: Math.round(tm.x), z: Math.round(tm.z) } });
