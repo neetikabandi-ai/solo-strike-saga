@@ -69,6 +69,7 @@ type Data = {
   ironManMach40: boolean;
   ironManPoison: boolean;
   ironManShield: boolean;
+  ironManWeapons: boolean;
   ammo: Record<WeaponKind, number>;
   potions: { shield: number; med: number };
   reloading: boolean;
@@ -185,6 +186,7 @@ function initial(mapId: MapId = "city"): Data {
     ironManMach40: false,
     ironManPoison: false,
     ironManShield: false,
+    ironManWeapons: false,
     ammo: {
       ar: 150,
       smg: 60,

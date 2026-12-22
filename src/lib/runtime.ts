@@ -1689,6 +1689,11 @@ export function detonateRocket(
   for (const ac of runtime.aircraft) {
     if (!ac.destroyed && Math.hypot(ac.x - x, ac.y - y, ac.z - z) <= ROCKET_RADIUS) damageVehicle("aircraft", ac.id, 260, byPlayerOrAlly);
   }
+  if (runtime.titanMech.active && !runtime.titanMech.defeated && shooterBotId !== -1) {
+    if (Math.hypot(runtime.titanMech.x - x, runtime.titanMech.z - z) <= ROCKET_RADIUS + 4) {
+      hurtTitanMech(260, byPlayerOrAlly);
+    }
+  }
   for (const d of runtime.dynamites) {
     if (!d.exploded && Math.hypot(d.x - x, d.y - y, d.z - z) <= 13) {
       detonateDynamite(d, shooterBotId, playerPos, playerHeight, inVehicle, playing);
@@ -2174,11 +2179,21 @@ export function detonateDynamite(
     for (const tk of runtime.tanks) {
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
     }
+    if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
+        hurtTitanMech(260, byPlayer);
+      }
+    }
     for (const hf of navalFleet.hydrofoils) {
       if (!hf.destroyed && Math.hypot(hf.x - d.x, hf.y - d.y, hf.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("hydrofoil", hf.id, 350, byPlayer);
     }
     for (const ac of runtime.aircraft) {
       if (!ac.destroyed && Math.hypot(ac.x - d.x, ac.y - d.y, ac.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("aircraft", ac.id, 350, byPlayer);
+    }
+    if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
+        hurtTitanMech(320, byPlayer);
+      }
     }
     damageAlliesInRadius(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, 165, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : "dynamite");
 
@@ -2240,6 +2255,11 @@ export function detonateAllDynamite(
     }
     for (const tk of runtime.tanks) {
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
+    }
+    if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+      if (Math.hypot(runtime.titanMech.x - d.x, runtime.titanMech.z - d.z) <= DYNAMITE_BLAST_RADIUS + 5) {
+        hurtTitanMech(260, byPlayer);
+      }
     }
     if (playing && !(runtime.ironManMounted && runtime.ironMan.unlimitedShield)) {
       const dp = Math.hypot(playerPos.x - d.x, playerHeight + 1 - d.y, playerPos.z - d.z);

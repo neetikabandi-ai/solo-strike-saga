@@ -13,6 +13,7 @@ export function ViewModel() {
   const weapon = useGameStore((s) => s.slots[s.slot] ?? null);
   const dynamiteSelected = useGameStore((s) => s.dynamiteSelected);
   const inIronMan = useGameStore((s) => s.inIronMan);
+  const ironManWeapons = useGameStore((s) => s.ironManWeapons);
   const ironManInvisible = useGameStore((s) => s.ironManInvisible);
   const phase = useGameStore((s) => s.phase);
   const paused = useGameStore((s) => s.paused);
@@ -34,14 +35,15 @@ export function ViewModel() {
     root.current.visible = phase === "playing" && !paused && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
     root.current.position.copy(camera.position);
     root.current.quaternion.copy(camera.quaternion);
-    const ads = !inIronMan && !dynamiteSelected && runtime.view.ads;
-    const hideForScope = !inIronMan && ads && weapon?.kind === "sniper";
+    const ads = (!inIronMan || ironManWeapons) && !dynamiteSelected && runtime.view.ads;
+    const hideForScope = (!inIronMan || ironManWeapons) && ads && weapon?.kind === "sniper";
     gun.current.visible = !hideForScope;
     if (paused) return;
     const kick = runtime.muzzle > 0 ? 0.05 : 0;
-    const tx = inIronMan ? 0 : ads ? 0 : 0.24;
-    const ty = inIronMan ? -0.22 : (ads ? -0.13 : -0.22) + runtime.view.bob - (busy ? 0.18 : 0);
-    const tz = inIronMan ? -0.45 + kick : (ads ? -0.38 : -0.5) + kick;
+    const suitGauntlets = inIronMan && !ironManWeapons;
+    const tx = suitGauntlets ? 0 : ads ? 0 : 0.24;
+    const ty = suitGauntlets ? -0.22 : (ads ? -0.13 : -0.22) + runtime.view.bob - (busy ? 0.18 : 0);
+    const tz = suitGauntlets ? -0.45 + kick : (ads ? -0.38 : -0.5) + kick;
     const s = 1 - Math.exp(-18 * dt);
     gun.current.position.x += (tx - gun.current.position.x) * s;
     gun.current.position.y += (ty - gun.current.position.y) * s;
@@ -59,7 +61,7 @@ export function ViewModel() {
   return (
     <group ref={root}>
       <group ref={gun} position={[0.24, -0.22, -0.5]}>
-        {inIronMan ? (
+        {inIronMan && !ironManWeapons ? (
           <group>
             {[-0.26, 0.26].map((gx) => (
               <group key={gx} position={[gx, 0, 0]} rotation={[0.18, gx > 0 ? -0.12 : 0.12, 0]}>

@@ -881,12 +881,14 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
 function MobileTouchControls({
   phase,
   inIronMan,
+  ironManWeapons,
   jetpackActive,
   vehicleName,
   grappleReadyIn,
 }: {
   phase: string;
   inIronMan: boolean;
+  ironManWeapons: boolean;
   jetpackActive: boolean;
   vehicleName: string | null;
   grappleReadyIn: number;
@@ -1016,7 +1018,21 @@ function MobileTouchControls({
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="flex flex-wrap justify-end gap-1.5">
-          {!inIronMan && (
+          {inIronMan && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlock();
+                tapKey("Tab");
+              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black ${
+                ironManWeapons ? "border-amber-300 bg-amber-500 text-black" : "border-red-400/70 bg-red-950/80 text-amber-200"
+              }`}
+            >
+              {ironManWeapons ? "⚡ SUIT" : "🔫 GUNS"}
+            </button>
+          )}
+          {(!inIronMan || ironManWeapons) && (
             <button
               type="button"
               onClick={() => {
@@ -1084,7 +1100,7 @@ function MobileTouchControls({
 
         <div className="flex items-center gap-2">
           <div className="flex flex-col gap-1.5">
-            {!inIronMan && (
+            {(!inIronMan || ironManWeapons) && (
               <button
                 type="button"
                 onClick={() => {
@@ -2128,8 +2144,8 @@ export function HUD() {
       )}
       {s.inIronMan && (
         <div className="pointer-events-none fixed inset-0 border-4 border-amber-500/25">
-          <div className="absolute left-1/2 top-5 -translate-x-1/2 rounded border border-amber-400/50 bg-red-950/75 px-4 py-1 text-xs font-bold text-amber-300">
-            IRON MAN HUD · {s.ironManMach40 ? "MACH 40" : "120 KM/H"}
+          <div className={`absolute left-1/2 ${s.titanMechHud ? "top-14" : "top-5"} -translate-x-1/2 rounded border border-amber-400/50 bg-red-950/75 px-4 py-1 text-xs font-bold text-amber-300`}>
+            IRON MAN HUD · {s.ironManWeapons ? "WEAPONS ARMED" : "SUIT POWERS"} · {s.ironManMach40 ? "MACH 40" : "120 KM/H"}
             {s.ironManInvisible ? " · INVISIBLE" : ""}
             {s.ironManPoison ? " · POISON AURA" : ""}
             {s.ironManShield ? " · ∞ SHIELD" : ""}
@@ -2193,7 +2209,39 @@ export function HUD() {
             <span>❤ {Math.round(s.health)}</span>
           </div>
         </div>
-        {s.inIronMan ? (
+        {s.inIronMan && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => tapKey("Tab")}
+              className={`rounded border px-2.5 py-0.5 text-[10px] font-black active:scale-95 ${
+                s.ironManWeapons
+                  ? "border-amber-300 bg-amber-500 text-black"
+                  : "border-red-400/70 bg-red-950/85 text-amber-200"
+              }`}
+            >
+              {s.ironManWeapons ? "🔫 WEAPONS MODE · Switch to ⚡ SUIT [Tab/V]" : "⚡ SUIT POWERS · Switch to 🔫 GUNS [Tab/V]"}
+            </button>
+            {!s.ironManWeapons &&
+              s.slots.map((w, i) =>
+                w ? (
+                  <button
+                    key={`im-q-${i}`}
+                    type="button"
+                    onClick={() => {
+                      useGameStore.setState({ ironManWeapons: true });
+                      tapKey(`Digit${i + 1}`);
+                    }}
+                    className="rounded border bg-card/85 px-1.5 py-0.5 text-[10px] font-bold active:scale-95"
+                    style={{ borderColor: RARITY[w.rarity]!.color, color: RARITY[w.rarity]!.color }}
+                  >
+                    {WEAPONS[w.kind].name}
+                  </button>
+                ) : null,
+              )}
+          </div>
+        )}
+        {s.inIronMan && !s.ironManWeapons ? (
           <div className="pointer-events-auto flex max-w-[96vw] flex-wrap justify-center gap-1 sm:gap-1.5">
             {[
               { k: 1, icon: "☢", label: "Mega Nuke", on: false, col: "border-orange-500" },
@@ -2269,7 +2317,7 @@ export function HUD() {
         )}
       </div>
       <div className={`absolute bottom-6 right-6 text-right ${touchHud ? "hidden sm:block" : ""}`}>
-        {s.inIronMan ? (
+        {s.inIronMan && !s.ironManWeapons ? (
           <div className="text-xl font-black text-amber-400">IRON MAN MK-85</div>
         ) : s.dynamiteSelected ? (
           <div className="text-2xl font-black text-red-400">🧨 DYNAMITE ∞</div>
@@ -2278,12 +2326,13 @@ export function HUD() {
             {s.slots[s.slot]?.mag ?? 0}<span className="text-lg text-muted-foreground"> / {s.slots[s.slot] ? s.ammo[s.slots[s.slot]!.kind] : 0}</span>
           </div>
         )}
-        {!s.inIronMan && s.reloading && <div className="text-sm">Reloading…</div>}
+        {(!s.inIronMan || s.ironManWeapons) && s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
       {touchHud && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
         <MobileTouchControls
           phase={s.phase}
           inIronMan={s.inIronMan}
+          ironManWeapons={s.ironManWeapons}
           jetpackActive={s.jetpackActive}
           vehicleName={s.vehicleName}
           grappleReadyIn={s.grappleReadyIn}

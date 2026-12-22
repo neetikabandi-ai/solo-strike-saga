@@ -84,7 +84,7 @@ export function Player() {
         runtime.ironManMounted = false;
         runtime.ironManIdx = -1;
         runtime.ironMan = runtime.ironMen[0] ?? imActive;
-        set({ inIronMan: false, ironManInvisible: false, ironManMach40: false, ironManPoison: false, ironManShield: false });
+        set({ inIronMan: false, ironManInvisible: false, ironManMach40: false, ironManPoison: false, ironManShield: false, ironManWeapons: false });
       }
     };
     const inAnyVehicle =
@@ -403,6 +403,17 @@ export function Player() {
             damageVehicle("tank", tk.id, 300, !isBotMissile);
           }
         }
+        if (runtime.titanMech.active && !runtime.titanMech.defeated && m.shooterBotId !== -1) {
+          const tm = runtime.titanMech;
+          if (Math.hypot(tm.x - m.x, tm.y + 5 - m.y, tm.z - m.z) < 12) {
+            boom = true;
+            if (!isBotMissile) {
+              sound.hitmarker(true);
+              store.markHit();
+            }
+            hurtTitanMech(isBotMissile ? 140 : 420, !isBotMissile);
+          }
+        }
         for (const d of runtime.dynamites) {
           if (d.exploded) continue;
           if (Math.hypot(d.x - m.x, d.y + 0.35 - m.y, d.z - m.z) < 12) {
@@ -443,6 +454,10 @@ export function Player() {
             break;
           }
         }
+      }
+      if (!detonate && runtime.titanMech.active && !runtime.titanMech.defeated) {
+        const tm = runtime.titanMech;
+        if (Math.hypot(tm.x - s.x, tm.y + 5 - s.y, tm.z - s.z) < 5.8) detonate = true;
       }
       if (!detonate) {
         for (const d of runtime.dynamites) {
@@ -504,6 +519,13 @@ export function Player() {
         for (const ac of runtime.aircraft) {
           if (!ac.destroyed && Math.hypot(ac.x - s.x, ac.y + 1 - s.y, ac.z - s.z) < 8) {
             damageVehicle("aircraft", ac.id, 260, isPlayerShell || isAllyShell);
+          }
+        }
+        if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+          const tm = runtime.titanMech;
+          if (Math.hypot(tm.x - s.x, tm.z - s.z) < 14 && Math.abs(tm.y + 5 - s.y) < 12) {
+            hitEnemy = true;
+            hurtTitanMech(isPlayerShell ? 320 : 120, isPlayerShell || isAllyShell);
           }
         }
         if (!isAllyShell && (!shellTeam || shellTeam !== store.playerTeam)) {
@@ -1309,7 +1331,7 @@ export function Player() {
           }
         }
         if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - b.x, runtime.titanMech.z - b.z) < dmgR) {
-          hurtTitanMech(isPlayerBomb ? 650 : 120, isPlayerBomb);
+          hurtTitanMech(b.mega ? 1400 : isPlayerBomb ? 650 : 120, isPlayerBomb);
         }
         for (const d of runtime.dynamites) {
           if (!d.exploded && Math.hypot(d.x - b.x, d.z - b.z) < 120) {
@@ -1623,13 +1645,21 @@ export function Player() {
       return;
     }
 
-    // ---- piloting Iron Man Suit (1st-person flying + 1-9 powers) ---
+    // ---- piloting Iron Man Suit (1st-person flying + 1-9 powers or Weapons) ---
+    let inSuitWeapons = false;
     if (runtime.ironManMounted) {
       const im = runtime.ironMan;
       im.megaNukeCd = Math.max(0, im.megaNukeCd - dt);
       im.carpetDynCd = Math.max(0, im.carpetDynCd - dt);
       im.headMissileCd = Math.max(0, im.headMissileCd - dt);
       im.omniMissileCd = Math.max(0, im.omniMissileCd - dt);
+
+      let ironManWm = store.ironManWeapons;
+      if (pressed.has("Tab") || pressed.has("KeyV")) {
+        ironManWm = !ironManWm;
+        sound.weaponSwitch();
+        set({ ironManWeapons: ironManWm });
+      }
 
       // Speed toggle (6: up to 120 km/h normal vs Mach 40!)
       const maxSpeed = im.mach40 ? IRON_MAN_MACH40_SPEED : IRON_MAN_NORMAL_SPEED;
@@ -1690,7 +1720,7 @@ export function Player() {
       setFov(im.mach40 && mach > 1 ? Math.min(122, 86 + mach * 0.9) : 82 + Math.min(Math.abs(im.speed), 34) * 0.18);
 
       // Ability 1: Mega Nuke (covers whole map)
-      if (pressed.has("Digit1") && im.megaNukeCd <= 0) {
+      if (!ironManWm && pressed.has("Digit1") && im.megaNukeCd <= 0) {
         im.megaNukeCd = 1.2;
         sound.missileLaunch();
         runtime.bombs.push({
@@ -1706,7 +1736,7 @@ export function Player() {
       }
 
       // Ability 2: Cover 300x300 area under person with Dynamite
-      if (pressed.has("Digit2") && im.carpetDynCd <= 0) {
+      if (!ironManWm && pressed.has("Digit2") && im.carpetDynCd <= 0) {
         im.carpetDynCd = 0.8;
         sound.dynamitePlace();
         const cx = clampMap(im.x);
@@ -1723,14 +1753,14 @@ export function Player() {
       }
 
       // Ability 3: Toggle Invisibility
-      if (pressed.has("Digit3")) {
+      if (!ironManWm && pressed.has("Digit3")) {
         im.invisible = !im.invisible;
         sound.cloak(im.invisible);
         set({ ironManInvisible: im.invisible });
       }
 
       // Ability 4 (or Left Click): Launch Missile from Head
-      if ((pressed.has("Digit4") || mouse.clicked) && im.headMissileCd <= 0) {
+      if (!ironManWm && (pressed.has("Digit4") || mouse.clicked) && im.headMissileCd <= 0) {
         im.headMissileCd = 0.35;
         sound.missileLaunch();
         const msSpd = Math.max(520, Math.abs(im.speed) + 460);
@@ -1748,7 +1778,7 @@ export function Player() {
       }
 
       // Ability 5: Launch Missile in Every Direction (16-way 360 salvo)
-      if (pressed.has("Digit5") && im.omniMissileCd <= 0) {
+      if (!ironManWm && pressed.has("Digit5") && im.omniMissileCd <= 0) {
         im.omniMissileCd = 0.8;
         sound.missileLaunch();
         const count = 16;
@@ -1774,7 +1804,7 @@ export function Player() {
       }
 
       // Ability 6: Toggle Speed (120 km/h <-> Mach 40)
-      if (pressed.has("Digit6")) {
+      if (!ironManWm && pressed.has("Digit6")) {
         im.mach40 = !im.mach40;
         if (!im.mach40 && im.speed > IRON_MAN_NORMAL_SPEED) im.speed = IRON_MAN_NORMAL_SPEED;
         sound.ironManPower(im.mach40);
@@ -1782,14 +1812,14 @@ export function Player() {
       }
 
       // Ability 7: Toggle Poison Aura
-      if (pressed.has("Digit7")) {
+      if (!ironManWm && pressed.has("Digit7")) {
         im.poisonAura = !im.poisonAura;
         sound.ironManPower(im.poisonAura);
         set({ ironManPoison: im.poisonAura });
       }
 
       // Ability 8: Toggle Unlimited Shield
-      if (pressed.has("Digit8")) {
+      if (!ironManWm && pressed.has("Digit8")) {
         im.unlimitedShield = !im.unlimitedShield;
         sound.ironManPower(im.unlimitedShield);
         set({
@@ -1799,7 +1829,7 @@ export function Player() {
       }
 
       // Ability 9: Explode All Dynamite on the entire map
-      if (pressed.has("Digit9")) {
+      if (!ironManWm && pressed.has("Digit9")) {
         const blown = detonateAllDynamite(null, pos, height.current, true, true);
         if (blown > 0) {
           sound.hitmarker(true);
@@ -1832,6 +1862,9 @@ export function Player() {
           for (const c of runtime.vehicles) {
             if (!c.destroyed && Math.hypot(c.x - im.x, c.y - im.y, c.z - im.z) <= 22) damageVehicle("car", c.id, tickDmg, true);
           }
+          if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - im.x, runtime.titanMech.z - im.z) <= 24) {
+            hurtTitanMech(tickDmg * 3, true);
+          }
         }
       }
       if (im.unlimitedShield && store.shield < 100) {
@@ -1840,11 +1873,15 @@ export function Player() {
 
       const spdKmh = Math.round(Math.abs(im.speed) * 3.6);
       const speedBadge = im.mach40 ? `MACH ${mach.toFixed(1)} (${spdKmh} km/h)` : `${spdKmh}/120 km/h`;
-      const pr = `IRON MAN · ${speedBadge} · WASD+Mouse fly · Space/C up/down · Keys 1-9 suit powers · E exit`;
+      const pr = ironManWm
+        ? `IRON MAN WEAPONS · ${speedBadge} · Keys 1-3 / 🧨 · Click fire · Tab/V Suit Powers · E exit`
+        : `IRON MAN · ${speedBadge} · Keys 1-9 suit powers · Tab/V Weapons · E exit`;
       if (store.prompt !== pr) set({ prompt: pr });
 
       // Exit suit cleanly with E
+      let exitedSuit = false;
       if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("ironman", im.id, im.x, im.y, im.z)) {
+        exitedSuit = true;
         exitIronManState();
         set({ prompt: null });
         const cx = clampMap(im.x);
@@ -1864,9 +1901,12 @@ export function Player() {
         }
       }
 
-      pressed.clear();
-      mouse.clicked = false;
-      return;
+      if (exitedSuit || !ironManWm) {
+        pressed.clear();
+        mouse.clicked = false;
+        return;
+      }
+      inSuitWeapons = true;
     }
 
     // ---- flying a jet / helicopter -------------------------------
@@ -1958,6 +1998,12 @@ export function Player() {
           const tv = raySphere(MUZ, DIR, BODY, 4.2);
           if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "aircraft", id: ac.id }; }
         }
+        let hitMechAir = false;
+        if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+          const tm = runtime.titanMech;
+          const tmT = raySphere(MUZ, DIR, BODY.set(tm.x, tm.y + 4.8, tm.z), 5.0);
+          if (tmT !== null && tmT < bestT) { bestT = tmT; bestBot = -1; bestAlly = -1; bestVeh = null; hitMechAir = true; }
+        }
         const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
         HIT.copy(MUZ).addScaledVector(DIR, hitT);
         addTracer(MUZ, HIT, false);
@@ -1965,6 +2011,11 @@ export function Player() {
           detonateDynamite(dh.dynamite, null, pos, height.current, true, true);
           sound.hitmarker(true);
           store.markHit();
+        } else if (hitMechAir && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
+          sound.hitmarker(true);
+          store.markHit();
+          store.recordShot(true, 85);
+          hurtTitanMech(85, true);
         } else if (bestVeh && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           damageVehicle(bestVeh.kind, bestVeh.id, 42, true);
           store.recordShot(true, 0);
@@ -2181,6 +2232,12 @@ export function Player() {
           const tv = raySphere(MUZ, DIR, BODY, 3.4);
           if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "tank", id: tk.id }; }
         }
+        let hitMechCar = false;
+        if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+          const tm = runtime.titanMech;
+          const tmT = raySphere(MUZ, DIR, BODY.set(tm.x, tm.y + 4.8, tm.z), 5.0);
+          if (tmT !== null && tmT < bestT) { bestT = tmT; bestBot = -1; bestAlly = -1; bestVeh = null; hitMechCar = true; }
+        }
         const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
         HIT.copy(MUZ).addScaledVector(DIR, hitT);
         addTracer(MUZ, HIT, false);
@@ -2188,6 +2245,11 @@ export function Player() {
           detonateDynamite(dh.dynamite, null, pos, height.current, true, true);
           sound.hitmarker(true);
           store.markHit();
+        } else if (hitMechCar && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
+          sound.hitmarker(true);
+          store.markHit();
+          store.recordShot(true, 48);
+          hurtTitanMech(48, true);
         } else if (bestVeh && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           damageVehicle(bestVeh.kind, bestVeh.id, 24, true);
           store.recordShot(true, 0);
@@ -2219,7 +2281,7 @@ export function Player() {
       return;
     }
 
-    if (store.onlyVehiclesMode) {
+    if (store.onlyVehiclesMode && !inSuitWeapons) {
       const fallbackMount = mountPlayerInBestVehicle(pos.x, height.current, pos.z, false);
       pos.set(fallbackMount.x, fallbackMount.y, fallbackMount.z);
       height.current = fallbackMount.y;
@@ -2230,7 +2292,7 @@ export function Player() {
     }
 
     // ---- launch pads ---------------------------------------------
-    if (height.current < 0.5) {
+    if (!inSuitWeapons && height.current < 0.5) {
       for (const pad of PADS) {
         if (Math.abs(pad.x - pos.x) < 1.6 && Math.abs(pad.z - pos.z) < 1.6) {
           sound.launchPad();
@@ -2247,29 +2309,31 @@ export function Player() {
     }
 
     // ---- on foot & 180 km/h Jetpack ------------------------------
-    const crouching = k.has("ControlLeft") || k.has("KeyC");
+    const crouching = !inSuitWeapons && (k.has("ControlLeft") || k.has("KeyC"));
     const w = store.slots[store.slot] ?? null;
     const spec = w ? WEAPONS[w.kind] : null;
-    const aiming = mouse.aiming && !!w;
-    let floor = groundAt(pos.x, pos.z, height.current);
-    if (currentMap === "city" && height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
-    const onGroundBefore = height.current <= floor + 0.05;
+    const aiming = mouse.aiming && !!w && !store.dynamiteSelected;
+    let floor = inSuitWeapons ? height.current : groundAt(pos.x, pos.z, height.current);
+    if (!inSuitWeapons && currentMap === "city" && height.current >= TRAIN_ROOF - 1.5 && carUnder(pos.x, pos.z) >= 0) floor = Math.max(floor, TRAIN_ROOF);
+    const onGroundBefore = !inSuitWeapons && height.current <= floor + 0.05;
 
-    if (pressed.has("KeyJ") && !inAnyVehicle) {
-      if (runtime.jetpackActive) {
-        runtime.jetpackActive = false;
-      } else if (runtime.jetpackFuel > 0) {
+    if (!inSuitWeapons) {
+      if (pressed.has("KeyJ") && !inAnyVehicle) {
+        if (runtime.jetpackActive) {
+          runtime.jetpackActive = false;
+        } else if (runtime.jetpackFuel > 0) {
+          runtime.jetpackActive = true;
+          vy.current = Math.max(vy.current, 6.5);
+          sound.jump();
+        } else {
+          store.pushFeed("Jetpack out of fuel! Visit any ⛽ Refuel Station.");
+        }
+        set({ jetpackActive: runtime.jetpackActive });
+      } else if (!onGroundBefore && pressed.has("Space") && !runtime.jetpackActive && runtime.jetpackFuel > 0) {
         runtime.jetpackActive = true;
-        vy.current = Math.max(vy.current, 6.5);
-        sound.jump();
-      } else {
-        store.pushFeed("Jetpack out of fuel! Visit any ⛽ Refuel Station.");
+        vy.current = Math.max(vy.current, 5.5);
+        set({ jetpackActive: true });
       }
-      set({ jetpackActive: runtime.jetpackActive });
-    } else if (!onGroundBefore && pressed.has("Space") && !runtime.jetpackActive && runtime.jetpackFuel > 0) {
-      runtime.jetpackActive = true;
-      vy.current = Math.max(vy.current, 5.5);
-      set({ jetpackActive: true });
     }
 
     const launchGrappleHook = (rangeM: number, freeQuick: boolean): boolean => {
@@ -2346,7 +2410,7 @@ export function Player() {
       return false;
     };
 
-    if (pressed.has("KeyQ") && !runtime.grapplePull && runtime.grappleCd <= 0 && useT.current <= 0) {
+    if (!inSuitWeapons && pressed.has("KeyQ") && !runtime.grapplePull && runtime.grappleCd <= 0 && useT.current <= 0) {
       MUZ.copy(EYE).addScaledVector(RIGHT, 0.22).addScaledVector(AIM, 0.6);
       MUZ.y -= 0.18;
       if (launchGrappleHook(130, true)) {
@@ -2354,12 +2418,14 @@ export function Player() {
       }
     }
 
-    const overdriveActive = runtime.overdriveUntil > runtime.clock;
-    const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
-    const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
-    const speed = jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
-    MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
-    const moving = MOVE.lengthSq() > 0;
+    let moving = false;
+    if (!inSuitWeapons) {
+      const overdriveActive = runtime.overdriveUntil > runtime.clock;
+      const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
+      const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
+      const speed = jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
+      MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
+      moving = MOVE.lengthSq() > 0;
     if (runtime.grapplePull) {
       const gp = runtime.grapplePull;
       gp.t -= dt;
@@ -2599,37 +2665,43 @@ export function Player() {
     cam.lookAt(EYE.x + AIM.x, EYE.y + AIM.y, EYE.z + AIM.z);
     const sniperScopedNow = aiming && !store.dynamiteSelected && w?.kind === "sniper";
     let targetFov = aiming && spec ? spec.adsFov : 80;
-    if (sniperScopedNow) {
-      let zoomIdx = store.sniperZoomIdx;
-      if (wheelZoom.delta !== 0) {
-        zoomIdx = THREE.MathUtils.clamp(zoomIdx - Math.sign(wheelZoom.delta), 0, 2);
-        wheelZoom.delta = 0;
-      }
-      targetFov = SNIPER_FOVS[zoomIdx]!;
-      let rangeM: number | null = null;
-      for (let d = 8; d <= 450; d += 6) {
-        const px = EYE.x + AIM.x * d;
-        const py = EYE.y + AIM.y * d;
-        const pz = EYE.z + AIM.z * d;
-        if (py <= groundAt(px, pz, py + 1.5, 0.3) || collides(px, pz, 0.25, py)) {
-          rangeM = d;
-          break;
+      if (sniperScopedNow) {
+        let zoomIdx = store.sniperZoomIdx;
+        if (wheelZoom.delta !== 0) {
+          zoomIdx = THREE.MathUtils.clamp(zoomIdx - Math.sign(wheelZoom.delta), 0, 2);
+          wheelZoom.delta = 0;
         }
+        targetFov = SNIPER_FOVS[zoomIdx]!;
+        let rangeM: number | null = null;
+        for (let d = 8; d <= 450; d += 6) {
+          const px = EYE.x + AIM.x * d;
+          const py = EYE.y + AIM.y * d;
+          const pz = EYE.z + AIM.z * d;
+          if (py <= groundAt(px, pz, py + 1.5, 0.3) || collides(px, pz, 0.25, py)) {
+            rangeM = d;
+            break;
+          }
+        }
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed) continue;
+          BODY.set(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+          const tb = raySphere(EYE, AIM, BODY, 0.9);
+          if (tb !== null && (rangeM === null || tb < rangeM)) rangeM = Math.round(tb);
+        }
+        if (!store.sniperScoped || store.sniperZoomIdx !== zoomIdx || store.sniperRange !== rangeM) {
+          set({ sniperScoped: true, sniperZoomIdx: zoomIdx, sniperRange: rangeM });
+        }
+      } else {
+        wheelZoom.delta = 0;
+        if (store.sniperScoped) set({ sniperScoped: false, sniperRange: null });
       }
-      for (const bot of runtime.bots) {
-        if (!bot.alive || !bot.landed) continue;
-        BODY.set(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
-        const tb = raySphere(EYE, AIM, BODY, 0.9);
-        if (tb !== null && (rangeM === null || tb < rangeM)) rangeM = Math.round(tb);
-      }
-      if (!store.sniperScoped || store.sniperZoomIdx !== zoomIdx || store.sniperRange !== rangeM) {
-        set({ sniperScoped: true, sniperZoomIdx: zoomIdx, sniperRange: rangeM });
-      }
+      setFov(targetFov);
     } else {
+      runtime.view.ads = aiming;
+      if (aiming && spec) setFov(spec.adsFov);
       wheelZoom.delta = 0;
       if (store.sniperScoped) set({ sniperScoped: false, sniperRange: null });
     }
-    setFov(targetFov);
 
     // ---- weapon slots & consumables ------------------------------
     const cancelActions = () => {
@@ -2678,6 +2750,7 @@ export function Player() {
     }
 
     // ---- chests, supply drops & vehicle mounts --------------------
+    if (!inSuitWeapons) {
     let nearOmega = runtime.omegaChests.find(
       (oc) => !oc.opened && Math.abs(oc.y - height.current) <= 4.5 && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 4.5,
     ) ?? null;
@@ -2929,6 +3002,7 @@ export function Player() {
       if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
       set({ slots: res.slots, ammo, potions });
       cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""}`);
+    }
     }
 
     // ---- shooting & infinite dynamite placement (Hotbar 6) -------
