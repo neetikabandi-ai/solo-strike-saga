@@ -1713,7 +1713,7 @@ export function HUD() {
             <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack ({JETPACK_MAX_FUEL} Fuel, 180 km/h)</b></li>
             <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel · 📦 <b>Supply Drops &amp; Meteors</b> grant RPG, Katana &amp; Swarm Launcher!</li>
             <li>Mouse look · Left click fire · Right click aim (<b>Sniper = 4x/8x/14x Scope + Rangefinder</b>) · R reload</li>
-            <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
+            <li>1-3, 6-9 weapons · 4 shield · 5 medkit · 0 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
             {(s.vehicleMode === "all" || s.vehicleMode === "only") && (
               <>
                 <li>E enter/exit Iron Man suits (1-9 powers), Hulkbuster Mechs, buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
@@ -2571,49 +2571,76 @@ export function HUD() {
             ))}
           </div>
         ) : (
-          <div className="pointer-events-auto flex max-w-[96vw] justify-center gap-1 sm:gap-1.5">
-            {s.slots.map((w, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => tapKey(`Digit${i + 1}`)}
-                className={`relative flex h-12 w-14 flex-col justify-end rounded border-2 bg-card/80 p-1 text-left text-[9px] leading-tight active:scale-95 sm:h-16 sm:w-20 sm:text-[10px] ${i === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
-                style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
-              >
-                <span className="absolute left-1 top-0.5 text-muted-foreground">{i + 1}</span>
-                {w ? (
-                  <>
-                    <span className="truncate font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
-                    <span>{w.mag}/{s.ammo[w.kind]}</span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">Empty</span>
-                )}
-              </button>
-            ))}
+          <div className="pointer-events-auto flex max-w-[98vw] flex-wrap justify-center gap-1 sm:gap-1.5">
+            {([0, 1, 2] as const).map((slotIdx) => {
+              const w = s.slots[slotIdx] ?? null;
+              const keyNum = slotIdx + 1;
+              return (
+                <button
+                  key={slotIdx}
+                  type="button"
+                  onClick={() => tapKey(`Digit${keyNum}`)}
+                  className={`relative flex h-11 w-12 flex-col justify-end rounded border-2 bg-card/80 p-1 text-left text-[8px] leading-tight active:scale-95 sm:h-16 sm:w-16 sm:text-[10px] ${slotIdx === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+                  style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
+                >
+                  <span className="absolute left-1 top-0.5 text-muted-foreground">{keyNum}</span>
+                  {w ? (
+                    <>
+                      <span className="truncate font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
+                      <span>{w.mag}/{s.ammo[w.kind]}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">Empty</span>
+                  )}
+                </button>
+              );
+            })}
             <button
               type="button"
               onClick={() => tapKey("Digit4")}
-              className="relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs"
+              className="relative flex h-11 w-10 flex-col items-center justify-center rounded border-2 border-sky-400 bg-card/80 text-[9px] active:scale-95 sm:h-16 sm:w-14 sm:text-xs"
             >
               <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">4</span>
-              <span className="text-base sm:text-xl">🧪</span>x{s.potions.shield}
+              <span className="text-sm sm:text-xl">🧪</span>x{s.potions.shield}
             </button>
             <button
               type="button"
               onClick={() => tapKey("Digit5")}
-              className="relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs"
+              className="relative flex h-11 w-10 flex-col items-center justify-center rounded border-2 border-green-500 bg-card/80 text-[9px] active:scale-95 sm:h-16 sm:w-14 sm:text-xs"
             >
               <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">5</span>
-              <span className="text-base sm:text-xl">➕</span>x{s.potions.med}
+              <span className="text-sm sm:text-xl">➕</span>x{s.potions.med}
             </button>
+            {([3, 4, 5, 6] as const).map((slotIdx) => {
+              const w = s.slots[slotIdx] ?? null;
+              const keyNum = slotIdx + 3;
+              return (
+                <button
+                  key={slotIdx}
+                  type="button"
+                  onClick={() => tapKey(`Digit${keyNum}`)}
+                  className={`relative flex h-11 w-12 flex-col justify-end rounded border-2 bg-card/80 p-1 text-left text-[8px] leading-tight active:scale-95 sm:h-16 sm:w-16 sm:text-[10px] ${slotIdx === s.slot && !s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+                  style={{ borderColor: w ? RARITY[w.rarity]!.color : "hsl(var(--border))" }}
+                >
+                  <span className="absolute left-1 top-0.5 text-muted-foreground">{keyNum}</span>
+                  {w ? (
+                    <>
+                      <span className="truncate font-bold" style={{ color: RARITY[w.rarity]!.color }}>{WEAPONS[w.kind].name}</span>
+                      <span>{w.mag}/{s.ammo[w.kind]}</span>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">Empty</span>
+                  )}
+                </button>
+              );
+            })}
             <button
               type="button"
-              onClick={() => tapKey("Digit6")}
-              className={`relative flex h-12 w-11 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-[10px] active:scale-95 sm:h-16 sm:w-16 sm:text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
+              onClick={() => tapKey("Digit0")}
+              className={`relative flex h-11 w-10 flex-col items-center justify-center rounded border-2 border-red-500 bg-card/80 text-[9px] active:scale-95 sm:h-16 sm:w-14 sm:text-xs ${s.dynamiteSelected ? "-translate-y-1 ring-2 ring-foreground" : ""}`}
             >
-              <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">6</span>
-              <span className="text-base sm:text-xl">🧨</span>∞
+              <span className="absolute left-1 top-0.5 text-[9px] text-muted-foreground sm:text-[10px]">0</span>
+              <span className="text-sm sm:text-xl">🧨</span>∞
             </button>
           </div>
         )}

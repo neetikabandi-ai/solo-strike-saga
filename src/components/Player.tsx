@@ -3036,14 +3036,14 @@ export function Player() {
       useT.current = 0;
       set({ reloading: false, using: null });
     };
-    (["Digit1", "Digit2", "Digit3"] as const).forEach((code, idx) => {
+    (["Digit1", "Digit2", "Digit3", "Digit6", "Digit7", "Digit8", "Digit9"] as const).forEach((code, idx) => {
       if (pressed.has(code) && (store.slot !== idx || store.dynamiteSelected)) {
         cancelActions();
         sound.weaponSwitch();
         set({ slot: idx, dynamiteSelected: false });
       }
     });
-    if (pressed.has("Digit6") && !store.dynamiteSelected) {
+    if (pressed.has("Digit0") && !store.dynamiteSelected) {
       cancelActions();
       sound.weaponSwitch();
       set({ dynamiteSelected: true });
@@ -3322,6 +3322,7 @@ export function Player() {
       const cur = useGameStore.getState();
       cur.grantSpecialWeapon("blackhole", "Omega Chest");
       cur.grantSpecialWeapon("omegaLaser", "Omega Chest");
+      cur.grantSpecialWeapon("katana", "Omega Chest");
       cur.addCredits(200);
       runtime.jetpackFuel = JETPACK_MAX_FUEL;
       set({

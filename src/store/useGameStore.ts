@@ -264,7 +264,7 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
   return {
     health: 100,
     shield: 0,
-    slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null],
+    slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null, null, null, null, null],
     slot: 0,
     dynamiteSelected: false,
     jetpackFuel: JETPACK_MAX_FUEL,
@@ -380,9 +380,9 @@ function equipSpecialIntoSlots(
   for (let i = 0; i < next.length; i++) {
     const w = next[i];
     if (!w) continue;
-    const isOmega = w.rarity >= 5 || w.kind === "blackhole" || w.kind === "omegaLaser";
+    const isOmega = w.rarity >= 5 || w.kind === "blackhole" || w.kind === "omegaLaser" || w.kind === "katana";
     if (isOmega || w.rarity >= special.rarity) continue;
-    const isSpecial = w.kind === "rpg" || w.kind === "railgun" || w.kind === "grapple";
+    const isSpecial = w.kind === "rpg" || w.kind === "railgun" || w.kind === "grapple" || w.kind === "swarm";
     const score = (isSpecial ? 100 : 0) + w.rarity * 10 + (i === activeSlot ? 5 : 0);
     if (score < bestScore) {
       bestScore = score;
@@ -512,7 +512,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
   grantSpecialWeapon: (kind, sourceLabel) => {
     const s = get();
-    const isOmega = kind === "blackhole" || kind === "omegaLaser";
+    const isOmega = kind === "blackhole" || kind === "omegaLaser" || kind === "katana";
     const specWeapon: Weapon = { kind, rarity: isOmega ? 5 : 4, mag: WEAPONS[kind].mag };
     const { slots, nextSlot, equipped } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
     const ammo = {

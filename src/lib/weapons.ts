@@ -16,7 +16,7 @@ export type WeaponKind =
 
 export type SpecialWeaponKind = "rpg" | "railgun" | "grapple" | "katana" | "swarm" | "blackhole" | "omegaLaser";
 export const SPECIAL_WEAPON_KINDS: SpecialWeaponKind[] = ["rpg", "railgun", "grapple", "katana", "swarm"];
-export const OMEGA_WEAPON_KINDS: SpecialWeaponKind[] = ["blackhole", "omegaLaser"];
+export const OMEGA_WEAPON_KINDS: SpecialWeaponKind[] = ["blackhole", "omegaLaser", "katana"];
 
 export type Weapon = { kind: WeaponKind; rarity: number; mag: number };
 
@@ -57,7 +57,7 @@ export const WEAPONS: Record<
   rpg: { name: "Rocket Launcher", dmg: 220, pellets: 1, interval: 1.45, mag: 1, spread: 0.015, adsSpread: 0.004, reload: 2.2, auto: false, range: 260, head: 1.2, adsFov: 52 },
   railgun: { name: "Railgun", dmg: 165, pellets: 1, interval: 1.35, mag: 3, spread: 0.02, adsSpread: 0.0005, reload: 2.4, auto: false, range: 450, head: 2.0, adsFov: 38 },
   grapple: { name: "Grapple Gun", dmg: 18, pellets: 1, interval: 0.45, mag: 10, spread: 0.004, adsSpread: 0.002, reload: 1.4, auto: false, range: 115, head: 1.0, adsFov: 68 },
-  katana: { name: "Energy Katana", dmg: 145, pellets: 1, interval: 0.38, mag: 99, spread: 0.001, adsSpread: 0.001, reload: 0.8, auto: false, range: 8, head: 1.2, adsFov: 74 },
+  katana: { name: "Omega Katana", dmg: 210, pellets: 1, interval: 0.34, mag: 99, spread: 0.001, adsSpread: 0.001, reload: 0.8, auto: false, range: 8, head: 1.2, adsFov: 74 },
   swarm: { name: "Swarm Launcher", dmg: 110, pellets: 1, interval: 1.45, mag: 3, spread: 0.015, adsSpread: 0.005, reload: 2.0, auto: false, range: 280, head: 1.2, adsFov: 54 },
   blackhole: { name: "Black-Hole Cannon", dmg: 340, pellets: 1, interval: 1.75, mag: 2, spread: 0.01, adsSpread: 0.002, reload: 2.5, auto: false, range: 260, head: 1.2, adsFov: 56 },
   omegaLaser: { name: "Omega Piercer", dmg: 260, pellets: 1, interval: 1.15, mag: 4, spread: 0.008, adsSpread: 0.0002, reload: 2.1, auto: false, range: 550, head: 2.2, adsFov: 28 },
@@ -90,7 +90,7 @@ const WEIGHTS: Record<WeaponKind, number> = {
   rpg: 2,
   railgun: 2,
   grapple: 5,
-  katana: 3,
+  katana: 0,
   swarm: 3,
   blackhole: 0,
   omegaLaser: 0,
@@ -122,7 +122,7 @@ export function rollSpecialWeapon(exclude: WeaponKind[] = []): Weapon {
   const pool = SPECIAL_WEAPON_KINDS.filter((k) => !exclude.includes(k));
   const list = pool.length ? pool : SPECIAL_WEAPON_KINDS;
   const kind = list[Math.floor(Math.random() * list.length)]!;
-  return { kind, rarity: 4, mag: WEAPONS[kind].mag };
+  return { kind, rarity: OMEGA_WEAPON_KINDS.includes(kind) ? 5 : 4, mag: WEAPONS[kind].mag };
 }
 
 export type ChestResult = { slots: (Weapon | null)[]; ammoKind: WeaponKind | null; text: string };
