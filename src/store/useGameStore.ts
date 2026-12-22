@@ -257,22 +257,43 @@ function equipSpecialIntoSlots(
   slots: (Weapon | null)[],
   activeSlot: number,
   special: Weapon,
-): { slots: (Weapon | null)[]; nextSlot: number } {
+): { slots: (Weapon | null)[]; nextSlot: number; equipped: boolean } {
   const next = [...slots];
   const existingIdx = next.findIndex((w) => w?.kind === special.kind);
   if (existingIdx >= 0) {
-    next[existingIdx] = { ...special };
-    return { slots: next, nextSlot: existingIdx };
+    const cur = next[existingIdx]!;
+    next[existingIdx] = {
+      ...cur,
+      rarity: Math.max(cur.rarity, special.rarity),
+      mag: WEAPONS[special.kind].mag,
+    };
+    return { slots: next, nextSlot: existingIdx, equipped: true };
   }
   const emptyIdx = next.indexOf(null);
   if (emptyIdx >= 0) {
     next[emptyIdx] = special;
-    return { slots: next, nextSlot: emptyIdx };
+    return { slots: next, nextSlot: emptyIdx, equipped: true };
   }
-  const nonSpecialIdx = next.findIndex((w) => w && w.kind !== "rpg" && w.kind !== "railgun" && w.kind !== "grapple" && w.kind !== "blackhole" && w.kind !== "omegaLaser");
-  const idx = nonSpecialIdx >= 0 ? nonSpecialIdx : activeSlot;
-  next[idx] = special;
-  return { slots: next, nextSlot: idx };
+  // Never overwrite or downgrade an Omega weapon or any slot of equal/higher rarity.
+  let bestReplaceIdx = -1;
+  let bestScore = Infinity;
+  for (let i = 0; i < next.length; i++) {
+    const w = next[i];
+    if (!w) continue;
+    const isOmega = w.rarity >= 5 || w.kind === "blackhole" || w.kind === "omegaLaser";
+    if (isOmega || w.rarity >= special.rarity) continue;
+    const isSpecial = w.kind === "rpg" || w.kind === "railgun" || w.kind === "grapple";
+    const score = (isSpecial ? 100 : 0) + w.rarity * 10 + (i === activeSlot ? 5 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      bestReplaceIdx = i;
+    }
+  }
+  if (bestReplaceIdx >= 0) {
+    next[bestReplaceIdx] = special;
+    return { slots: next, nextSlot: bestReplaceIdx, equipped: true };
+  }
+  return { slots: next, nextSlot: activeSlot, equipped: false };
 }
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -343,7 +364,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const s = get();
     const isOmega = kind === "blackhole" || kind === "omegaLaser";
     const specWeapon: Weapon = { kind, rarity: isOmega ? 5 : 4, mag: WEAPONS[kind].mag };
-    const { slots, nextSlot } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
+    const { slots, nextSlot, equipped } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
     const ammo = {
       ...s.ammo,
       rpg: s.ammo.rpg + (kind === "rpg" ? 5 : 2),
@@ -352,8 +373,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       blackhole: s.ammo.blackhole + (kind === "blackhole" ? 6 : 0),
       omegaLaser: s.ammo.omegaLaser + (kind === "omegaLaser" ? 12 : 0),
     };
-    set({ slots, slot: nextSlot, dynamiteSelected: false, ammo });
-    get().pushFeed(`${sourceLabel}: ${isOmega ? "OMEGA" : "Mythic"} ${WEAPONS[kind].name} equipped!`);
+    set({ slots, slot: nextSlot, dynamiteSelected: equipped ? false : s.dynamiteSelected, ammo });
+    get().pushFeed(
+      equipped
+        ? `${sourceLabel}: ${isOmega ? "OMEGA" : "Mythic"} ${WEAPONS[kind].name} equipped!`
+        : `${sourceLabel}: Loadout kept — bonus ${WEAPONS[kind].name} ammo granted!`,
+    );
   },
   ...initial("city"),
   start: () => {
@@ -424,12 +449,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     let nextFuel = s.jetpackFuel;
     let bossRewardLabel = "";
 
+    let bossEquipped = false;
     if (isBoss) {
       const ownedKinds = nextSlots.filter((w): w is Weapon => !!w).map((w) => w.kind);
       const special = rollSpecialWeapon(ownedKinds);
-      const equipped = equipSpecialIntoSlots(nextSlots, nextSlot, special);
-      nextSlots = equipped.slots;
-      nextSlot = equipped.nextSlot;
+      const equippedRes = equipSpecialIntoSlots(nextSlots, nextSlot, special);
+      nextSlots = equippedRes.slots;
+      nextSlot = equippedRes.nextSlot;
+      bossEquipped = equippedRes.equipped;
       bossRewardLabel = WEAPONS[special.kind].name;
       nextAmmo = {
         ...nextAmmo,
@@ -459,13 +486,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       streakAt: streakLabel ? now : s.streakAt,
       slots: nextSlots,
       slot: nextSlot,
-      dynamiteSelected: isBoss ? false : s.dynamiteSelected,
+      dynamiteSelected: isBoss && bossEquipped ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
       shield: isLeader ? Math.min(100, s.shield + 30) : s.shield,
       jetpackFuel: nextFuel,
     });
-    if (isBoss) get().pushFeed(`BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, Mythic ${bossRewardLabel}!)`);
+    if (isBoss) {
+      get().pushFeed(
+        bossEquipped
+          ? `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, Mythic ${bossRewardLabel}!)`
+          : `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr & Bonus Supplies — Omega/Max Loadout kept!)`,
+      );
+    }
     else if (isLeader) get().pushFeed(`👑 ENEMY LEADER SLAIN: ${name} (+${earnedCredits} Cr & Supplies!)`);
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
