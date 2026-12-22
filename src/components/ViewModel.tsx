@@ -25,6 +25,7 @@ export function ViewModel() {
     const inOtherVehicle =
       runtime.driving >= 0 ||
       runtime.tank >= 0 ||
+      runtime.mech >= 0 ||
       runtime.piloting >= 0 ||
       runtime.hydrofoil >= 0 ||
       runtime.sub >= 0 ||
@@ -210,6 +211,42 @@ export function ViewModel() {
             <mesh ref={flash} position={[0, 0.01, -0.32]} visible={false}>
               <sphereGeometry args={[0.05, 8, 8]} />
               <meshBasicMaterial color="#fef08a" />
+            </mesh>
+          </group>
+        ) : kind === "katana" ? (
+          <group rotation={[0.42, -0.35, -0.25]}>
+            <mesh position={[0, -0.14, 0.02]}>
+              <cylinderGeometry args={[0.018, 0.02, 0.24, 8]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.8} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, -0.01, 0.02]}>
+              <boxGeometry args={[0.1, 0.02, 0.05]} />
+              <meshStandardMaterial color="#facc15" metalness={0.9} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, 0.36, -0.01]} rotation-x={-0.06}>
+              <boxGeometry args={[0.014, 0.72, 0.045]} />
+              <meshStandardMaterial color="#e0f2fe" emissive="#22d3ee" emissiveIntensity={1.1} metalness={0.9} roughness={0.12} />
+            </mesh>
+            <mesh ref={flash} position={[0, 0.42, -0.04]} visible={false}>
+              <sphereGeometry args={[0.14, 8, 8]} />
+              <meshBasicMaterial color="#67e8f9" transparent opacity={0.8} toneMapped={false} />
+            </mesh>
+          </group>
+        ) : kind === "swarm" ? (
+          <group>
+            <mesh>
+              <boxGeometry args={[0.14, 0.14, 0.62]} />
+              <meshStandardMaterial color="#1e293b" metalness={0.75} roughness={0.3} />
+            </mesh>
+            {[[-0.036, 0.036], [0.036, 0.036], [-0.036, -0.036], [0.036, -0.036]].map(([ox, oy], idx) => (
+              <mesh key={idx} position={[ox, oy, -0.34]} rotation-x={Math.PI / 2}>
+                <cylinderGeometry args={[0.022, 0.022, 0.16, 8]} />
+                <meshBasicMaterial color="#fb923c" toneMapped={false} />
+              </mesh>
+            ))}
+            <mesh ref={flash} position={[0, 0, -0.46]} visible={false}>
+              <sphereGeometry args={[0.12, 8, 8]} />
+              <meshBasicMaterial color="#fdba74" toneMapped={false} />
             </mesh>
           </group>
         ) : (

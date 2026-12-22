@@ -13,7 +13,7 @@ import { Ground, Structures } from "./Terrain";
 import { Tracers } from "./Tracers";
 import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
-import { AirportAircraft, BlackHoleVortexes, BreakableDebris, BusterMechs, CaptureZones, Deployables, Dynamites, EmpPulses, FuelStations, GalactusEyeLasers, GliderAvatar, IronManSuitMesh, LaunchPads, MaglevTrain, OmegaChests, Rockets, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
+import { AirSupportGunship, AirportAircraft, BlackHoleVortexes, BreakableDebris, BusterMechs, CaptureZones, Deployables, Dynamites, EmpPulses, FuelStations, GalactusEyeLasers, GliderAvatar, IronManSuitMesh, KatanaSlashes, LaunchPads, MaglevTrain, MeteorsAndStars, OmegaChests, Rockets, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
 import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
@@ -140,6 +140,41 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
   );
 }
 
+function DynamicAtmosphere({ mapId }: { mapId: MapId }) {
+  const naval = mapId === "naval";
+  const backrooms = mapId === "backrooms";
+  const mega = mapId === "mega";
+  const baseColor = useMemo(
+    () => new THREE.Color(naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : "#1c1236"),
+    [naval, backrooms, mega],
+  );
+  const duskColor = useMemo(
+    () => new THREE.Color(naval ? "#7dd3fc" : backrooms ? "#b8a762" : "#3b1742"),
+    [naval, backrooms],
+  );
+  const stormColor = useMemo(() => new THREE.Color("#e0f2fe"), []);
+  const tmpColor = useMemo(() => new THREE.Color(), []);
+
+  useFrame(({ scene, clock }) => {
+    const fog = scene.fog as THREE.Fog | null;
+    if (!fog) return;
+    const enabled = useGameStore.getState().dynamicWeather;
+    if (!enabled) {
+      fog.color.copy(baseColor);
+      return;
+    }
+    const wave = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 0.065);
+    tmpColor.copy(baseColor).lerp(duskColor, wave * 0.55);
+    // Occasional brief lightning pulse inside storm cycle
+    const pulsePhase = (clock.elapsedTime * 0.14) % 1;
+    if (pulsePhase > 0.965 && Math.sin(clock.elapsedTime * 42) > 0.72) {
+      tmpColor.lerp(stormColor, 0.35);
+    }
+    fog.color.copy(tmpColor);
+  });
+  return null;
+}
+
 export function GameCanvas() {
   const mapId = useGameStore((s) => s.mapId);
   const vehicleMode = useGameStore((s) => s.vehicleMode);
@@ -235,6 +270,9 @@ export function GameCanvas() {
           <Nukes />
           <EmpPulses />
           <WingmanDrone />
+          <AirSupportGunship />
+          <KatanaSlashes />
+          <MeteorsAndStars />
           <TitanMechWorldEvent />
           <GalactusEyeLasers />
           <OmegaChests />
@@ -243,6 +281,7 @@ export function GameCanvas() {
         </Suspense>
         <Zone />
         <ZoneController />
+        <DynamicAtmosphere mapId={mapId} />
         <Tracers />
       </Canvas>
       <HUD />

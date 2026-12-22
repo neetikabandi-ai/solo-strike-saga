@@ -1072,6 +1072,65 @@ export function Bots() {
             bot.repath = 0;
           }
         }
+      } else if (bot.vehicle?.kind === "mech") {
+        const bm = runtime.mechs[bot.vehicle.id];
+        if (!bm || bm.destroyed || bm.pilotBotId !== bot.id || runtime.mech === bm.id) {
+          bot.vehicle = null;
+          bot.vehicleTime = 0;
+        } else {
+          bot.vehicleTime -= dt;
+          bm.fireCd = Math.max(0, bm.fireCd - dt);
+          bm.rocketCd = Math.max(0, bm.rocketCd - dt);
+          const dx = engaged ? enemyX - bm.x : bot.dest.x - bm.x;
+          const dz = engaged ? enemyZ - bm.z : bot.dest.z - bm.z;
+          const targetYaw = Math.atan2(-dx, -dz);
+          bm.yaw = turnToward(bm.yaw, targetYaw, 2.2, dt);
+          bm.speed += (22 - bm.speed) * (1 - Math.exp(-3 * dt));
+          const nx = clampMap(bm.x - Math.sin(bm.yaw) * bm.speed * dt);
+          const nz = clampMap(bm.z - Math.cos(bm.yaw) * bm.speed * dt);
+          const ng = groundAt(nx, nz, bm.y + 4);
+          if (!collides(nx, nz, 1.5, bm.y + 1)) {
+            bm.x = nx; bm.z = nz; bm.y = ng;
+          } else {
+            bm.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.9;
+            bm.speed *= 0.4;
+          }
+          if (engaged && enemyDist < 125 && bm.fireCd <= 0) {
+            bm.fireCd = 0.22 * tune.fireRateMul;
+            EYE.set(bm.x, bm.y + 2.6, bm.z);
+            TARGET.set(enemyX + (Math.random() - 0.5) * 1.4, (fightPlayer ? player.y : (foe?.pos.y ?? 0)) + 1.2, enemyZ + (Math.random() - 0.5) * 1.4);
+            addTracer(EYE, TARGET, true, "rail");
+            sound.distantShot(toPlayer);
+            if (Math.random() < 0.45 * tune.accMul) {
+              if (fightPlayer) store.damage(10);
+              else if (targetingAlly && fightAlly) hurtAlly(fightAlly, 16, bot.name);
+              else if (foe && hurtBot(foe, 28)) { bot.kills++; store.pushFeed(`${bot.name} (Hulkbuster) eliminated ${foe.name}`); }
+            }
+          } else if (engaged && enemyDist < 140 && bm.rocketCd <= 0) {
+            bm.rocketCd = 3.6;
+            sound.missileLaunch();
+            const rdx = enemyX - bm.x, rdz = enemyZ - bm.z;
+            const d = Math.max(1, Math.hypot(rdx, rdz));
+            runtime.rockets.push({
+              id: Date.now() + Math.random(), x: bm.x, y: bm.y + 3.4, z: bm.z,
+              vx: (rdx / d) * 78, vy: 3, vz: (rdz / d) * 78, life: 3.0, shooterBotId: bot.id, shooterAllyId: null,
+            });
+          } else if (runtime.titanMech.active && !runtime.titanMech.defeated && (bot.isLeader || bot.isBoss || friendlyToPlayer) && bm.fireCd <= 0 && Math.hypot(runtime.titanMech.x - bm.x, runtime.titanMech.z - bm.z) < 180) {
+            bm.fireCd = 0.26;
+            EYE.set(bm.x, bm.y + 2.6, bm.z);
+            TARGET.set(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z);
+            addTracer(EYE, TARGET, !friendlyToPlayer, friendlyToPlayer ? "ally" : "rail");
+            hurtTitanMech(24, friendlyToPlayer);
+          }
+          bot.pos.set(bm.x, bm.y, bm.z);
+          bot.yaw = bm.yaw;
+          if (!onlyVehicles && bot.vehicleTime <= 0) {
+            const spot = findFree(bm.x + 3.5, bm.z, 0.8, bm.y);
+            releaseBotVehicle(bot);
+            bm.speed = 0;
+            bot.pos.set(spot.x, bm.y, spot.z);
+          }
+        }
       } else if (bot.vehicle?.kind === "tank") {
         const tk = runtime.tanks[bot.vehicle.id];
         if (!tk || tk.destroyed || tk.driverBotId !== bot.id || runtime.tank === tk.id) {
@@ -1206,6 +1265,7 @@ export function Bots() {
         let boardedCar = -1;
         let boardedHydrofoil = -1;
         let boardedTank = -1;
+        let boardedMech = -1;
         let boardedIronMan = -1;
         let boardedSub = -1;
         let boardedShip = -1;
@@ -1238,7 +1298,16 @@ export function Bots() {
           if ((onlyVehicles ? d <= (onlyVehicles ? 16 : BOT_TANK_BOARD_RANGE) : canBotBoardVehicle(d, false, BOT_TANK_BOARD_RANGE)) && d < nearestDistance) {
             nearestDistance = d;
             boardedTank = tank.id;
-            boardedHydrofoil = -1; boardedAircraft = -1; boardedCar = -1; boardedIronMan = -1; boardedSub = -1; boardedShip = -1;
+            boardedMech = -1; boardedHydrofoil = -1; boardedAircraft = -1; boardedCar = -1; boardedIronMan = -1; boardedSub = -1; boardedShip = -1;
+          }
+        }
+        for (const bm of runtime.mechs) {
+          if (bm.destroyed || bm.pilotBotId !== null || runtime.mech === bm.id || Math.abs(bm.y - bot.pos.y) > yTol) continue;
+          const d = Math.hypot(bm.x - bot.pos.x, bm.z - bot.pos.z);
+          if ((onlyVehicles ? d <= 18 : canBotBoardVehicle(d, false, BOT_TANK_BOARD_RANGE * 1.25)) && d < nearestDistance) {
+            nearestDistance = d;
+            boardedMech = bm.id;
+            boardedTank = -1; boardedHydrofoil = -1; boardedAircraft = -1; boardedCar = -1; boardedIronMan = -1; boardedSub = -1; boardedShip = -1;
           }
         }
         for (const hydrofoil of navalFleet.hydrofoils) {
@@ -1302,6 +1371,15 @@ export function Bots() {
             im.speed = 24;
             bot.pos.set(im.x, im.y, im.z);
             bot.yaw = im.yaw;
+          }
+        } else if (boardedMech >= 0) {
+          const bm = runtime.mechs[boardedMech];
+          if (bm) {
+            bot.vehicle = { kind: "mech", id: bm.id };
+            bot.vehicleTime = 30 + Math.random() * 20;
+            bm.pilotBotId = bot.id;
+            bot.pos.set(bm.x, bm.y, bm.z);
+            bot.yaw = bm.yaw;
           }
         } else if (boardedTank >= 0) {
           const tank = runtime.tanks[boardedTank];
@@ -1709,6 +1787,47 @@ export function Bots() {
                 v.botDriver = null; v.speed = 0; ally.vehicle = null;
               }
             }
+          } else if (ally.vehicle.kind === "mech") {
+            const bm = runtime.mechs[ally.vehicle.id];
+            if (!bm || bm.destroyed || bm.pilotBotId !== myTag || runtime.mech === bm.id) {
+              ally.vehicle = null;
+            } else {
+              bm.fireCd = Math.max(0, bm.fireCd - dt);
+              bm.rocketCd = Math.max(0, bm.rocketCd - dt);
+              const targetYaw = Math.atan2(-(destX - bm.x), -(destZ - bm.z));
+              bm.yaw = turnToward(bm.yaw, targetYaw, 2.4, dt);
+              bm.speed += (26 - bm.speed) * (1 - Math.exp(-3.2 * dt));
+              const nx = clampMap(bm.x - Math.sin(bm.yaw) * bm.speed * dt);
+              const nz = clampMap(bm.z - Math.cos(bm.yaw) * bm.speed * dt);
+              const ng = groundAt(nx, nz, bm.y + 4);
+              if (!collides(nx, nz, 1.5, bm.y + 1)) {
+                bm.x = nx; bm.z = nz; bm.y = ng;
+              } else {
+                bm.yaw += (ally.id % 2 === 0 ? 1 : -1) * 0.9;
+                bm.speed *= 0.4;
+              }
+              if (targetBot && targetDist < 145 && bm.fireCd <= 0) {
+                bm.fireCd = 0.16;
+                EYE.set(bm.x, bm.y + 2.6, bm.z);
+                TARGET.set(targetBot.pos.x, targetBot.pos.y + 1.1, targetBot.pos.z);
+                addTracer(EYE, TARGET, false, "ally");
+                if (hurtBot(targetBot, 42)) {
+                  ally.kills++;
+                  store.pushFeed(`✚ ${ally.name} (Hulkbuster) eliminated ${targetBot.name}`);
+                  useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
+                  ally.targetBotId = -1;
+                }
+              } else if (runtime.titanMech.active && !runtime.titanMech.defeated && bm.fireCd <= 0 && Math.hypot(runtime.titanMech.x - bm.x, runtime.titanMech.z - bm.z) < 200) {
+                bm.fireCd = 0.18;
+                EYE.set(bm.x, bm.y + 2.6, bm.z);
+                TARGET.set(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z);
+                addTracer(EYE, TARGET, false, "ally");
+                hurtTitanMech(48, true);
+              }
+              ally.pos.set(bm.x, bm.y, bm.z);
+              ally.yaw = bm.yaw;
+              if (!onlyVehicles && ally.vehicleTime <= 0) { bm.pilotBotId = null; bm.speed = 0; ally.vehicle = null; }
+            }
           } else if (ally.vehicle.kind === "tank") {
             const tk = runtime.tanks[ally.vehicle.id];
             if (!tk || tk.destroyed || tk.driverBotId !== myTag || runtime.tank === tk.id) {
@@ -1850,6 +1969,14 @@ export function Bots() {
             if (im.soloOnly || im.locked || im.mounted || im.pilotBotId !== null) continue;
             if (Math.hypot(im.x - ally.pos.x, im.z - ally.pos.z) <= BOT_IRONMAN_BOARD_RANGE * 1.8) {
               im.pilotBotId = myTag; ally.vehicle = { kind: "ironman", id: im.id }; ally.vehicleTime = 48; boarded = true; break;
+            }
+          }
+          if (!boarded) {
+            for (const bm of runtime.mechs) {
+              if (bm.destroyed || bm.pilotBotId !== null || runtime.mech === bm.id) continue;
+              if (Math.hypot(bm.x - ally.pos.x, bm.z - ally.pos.z) <= BOT_TANK_BOARD_RANGE * 2) {
+                bm.pilotBotId = myTag; ally.vehicle = { kind: "mech", id: bm.id }; ally.vehicleTime = 45; boarded = true; break;
+              }
             }
           }
           if (!boarded) {

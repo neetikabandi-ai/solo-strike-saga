@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hurtAlly, hurtBot, hurtTitanMech, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, placeDynamite, runtime, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hurtAlly, hurtBot, hurtTitanMech, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, placeDynamite, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -1109,24 +1109,92 @@ export function Player() {
     const wmLeftNow = wmActiveNow ? Math.ceil(runtime.wingmanUntil - runtime.clock) : 0;
     const ocActiveNow = runtime.weaponOverchargeUntil > runtime.clock;
     const ocLeftNow = ocActiveNow ? Math.ceil(runtime.weaponOverchargeUntil - runtime.clock) : 0;
+    const gsActiveNow = runtime.gunshipUntil > runtime.clock;
+    const gsLeftNow = gsActiveNow ? Math.ceil(runtime.gunshipUntil - runtime.clock) : 0;
     const grpWaitNow = Math.ceil(runtime.grappleCd);
     if (odActiveNow) runtime.jetpackFuel = JETPACK_MAX_FUEL;
     if (
       odLeftNow !== store.overdriveLeft ||
       wmLeftNow !== store.wingmanLeft ||
       ocLeftNow !== store.overchargeLeft ||
+      gsLeftNow !== store.gunshipLeft ||
       grpWaitNow !== store.grappleReadyIn
     ) {
       set({
         overdriveLeft: odLeftNow,
         wingmanLeft: wmLeftNow,
         overchargeLeft: ocLeftNow,
+        gunshipLeft: gsLeftNow,
         grappleReadyIn: grpWaitNow,
         ...(odActiveNow ? { jetpackFuel: JETPACK_MAX_FUEL } : {}),
       });
       if (odLeftNow === 0 && store.overdriveLeft > 0) store.pushFeed("Jetpack Overdrive finished.");
       if (wmLeftNow === 0 && store.wingmanLeft > 0) store.pushFeed("🤖 Wingman Laser Drone expired.");
       if (ocLeftNow === 0 && store.overchargeLeft > 0) store.pushFeed("🔫 Weapon Overcharge expired.");
+      if (gsLeftNow === 0 && store.gunshipLeft > 0) store.pushFeed("🛸 Air-Support Gunship departed.");
+    }
+
+    // ---- Orbiting Air-Support Gunship Combat ---------------------
+    if (store.phase === "playing" && gsActiveNow) {
+      runtime.gunshipCd = Math.max(0, runtime.gunshipCd - dt);
+      if (runtime.gunshipCd <= 0) {
+        const gt = clock.elapsedTime * 0.85;
+        MUZ.set(pos.x + Math.cos(gt) * 24, Math.max(height.current + 24, 34), pos.z + Math.sin(gt) * 24);
+        let targetB: (typeof runtime.bots)[number] | null = null;
+        let bestGD = 165;
+        for (const b of runtime.bots) {
+          if (!b.alive || !b.landed || !isHostileToBot(b, store.playerTeam)) continue;
+          const d = Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z);
+          if (d < bestGD) { bestGD = d; targetB = b; }
+        }
+        if (targetB) {
+          runtime.gunshipCd = 0.36;
+          BODY.set(targetB.pos.x, targetB.pos.y + 1.1, targetB.pos.z);
+          addTracer(MUZ, BODY, false, "omega");
+          sound.gunshot("handcannon", 0.55);
+          if (hurtBot(targetB, 55)) store.addKill(targetB.name, { isBoss: targetB.isBoss, isLeader: targetB.isLeader });
+        } else if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - pos.x, runtime.titanMech.z - pos.z) < 220) {
+          runtime.gunshipCd = 0.36;
+          BODY.set(runtime.titanMech.x, runtime.titanMech.y + 44, runtime.titanMech.z);
+          addTracer(MUZ, BODY, false, "omega");
+          sound.gunshot("handcannon", 0.55);
+          hurtTitanMech(90, true);
+        } else {
+          runtime.gunshipCd = 0.25;
+        }
+      }
+    }
+
+    // ---- Cosmic Meteor Showers & Star-Core Craters ---------------
+    if (store.phase === "playing") {
+      runtime.meteorCd -= dt;
+      if (runtime.meteorCd <= 0) {
+        runtime.meteorCd = 22;
+        spawnCosmicMeteor(store.zoneX, store.zoneZ, store.zoneRadius);
+      }
+      for (let mi = runtime.meteors.length - 1; mi >= 0; mi--) {
+        const m = runtime.meteors[mi]!;
+        const rem = Math.max(0.05, m.life);
+        m.x += ((m.tx - m.x) / rem) * dt;
+        m.y += ((m.ty - m.y) / rem) * dt;
+        m.z += ((m.tz - m.z) / rem) * dt;
+        m.life -= dt;
+        if (m.life <= 0) {
+          runtime.meteors.splice(mi, 1);
+          sound.explosion("dynamite", Math.hypot(m.tx - pos.x, m.tz - pos.z));
+          runtime.blasts.push({ x: m.tx, y: m.ty + 0.5, z: m.tz, life: 1.0, radius: 14 });
+          applyMapExplosion(m.tx, m.ty, m.tz, 12, "dynamite");
+          for (const b of runtime.bots) {
+            if (b.alive && Math.hypot(b.pos.x - m.tx, b.pos.z - m.tz) < 15) hurtBot(b, 240);
+          }
+          if (Math.hypot(pos.x - m.tx, pos.z - m.tz) < 12 && !(runtime.ironManMounted && runtime.ironMan.unlimitedShield)) {
+            store.damage(35);
+          }
+          runtime.starCores.push({ id: Date.now() + Math.random(), x: m.tx, y: m.ty, z: m.tz, collected: false });
+          if (runtime.starCores.length > 6) runtime.starCores.shift();
+          runtime.starVersion++;
+        }
+      }
     }
 
     // ---- Wingman Laser Drone autonomous combat -----------------
@@ -1457,7 +1525,34 @@ export function Player() {
     for (let i = runtime.rockets.length - 1; i >= 0; i--) {
       const r = runtime.rockets[i]!;
       MUZ.set(r.x, r.y, r.z);
-      r.vy -= 1.8 * dt;
+      if (r.homing) {
+        let tx = NaN, ty = 0, tz = 0;
+        if (r.homing.kind === "titan" && runtime.titanMech.active && !runtime.titanMech.defeated) {
+          tx = runtime.titanMech.x; ty = runtime.titanMech.y + 42; tz = runtime.titanMech.z;
+        } else if (r.homing.kind === "bot") {
+          const tb = runtime.bots[r.homing.id];
+          if (tb && tb.alive) { tx = tb.pos.x; ty = tb.pos.y + 1.1; tz = tb.pos.z; }
+        } else if (r.homing.kind === "tank") {
+          const tk = runtime.tanks[r.homing.id];
+          if (tk && !tk.destroyed) { tx = tk.x; ty = tk.y + 1.4; tz = tk.z; }
+        } else if (r.homing.kind === "aircraft") {
+          const ac = runtime.aircraft[r.homing.id];
+          if (ac && !ac.destroyed) { tx = ac.x; ty = ac.y + 1.2; tz = ac.z; }
+        } else if (r.homing.kind === "mech") {
+          const bm = runtime.mechs[r.homing.id];
+          if (bm && !bm.destroyed) { tx = bm.x; ty = bm.y + 2.2; tz = bm.z; }
+        }
+        if (!Number.isNaN(tx)) {
+          const dx = tx - r.x, dy = ty - r.y, dz = tz - r.z;
+          const d = Math.max(0.1, Math.hypot(dx, dy, dz));
+          const spd = 88;
+          r.vx += ((dx / d) * spd - r.vx) * Math.min(1, 7.5 * dt);
+          r.vy += ((dy / d) * spd - r.vy) * Math.min(1, 7.5 * dt);
+          r.vz += ((dz / d) * spd - r.vz) * Math.min(1, 7.5 * dt);
+        }
+      } else {
+        r.vy -= 1.8 * dt;
+      }
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       r.z += r.vz * dt;
@@ -2987,6 +3082,28 @@ export function Player() {
       (oc) => !oc.opened && Math.abs(oc.y - height.current) <= 4.5 && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 4.5,
     ) ?? null;
 
+    for (const sc of runtime.starCores) {
+      if (sc.collected) continue;
+      if (Math.hypot(sc.x - pos.x, sc.z - pos.z) < 3.6 && Math.abs(sc.y - height.current) < 4.5) {
+        sc.collected = true;
+        runtime.starVersion++;
+        sound.chestOpen();
+        sound.supplyDropSignal();
+        const cur = useGameStore.getState();
+        cur.addCredits(100);
+        set({
+          shield: Math.min(100, cur.shield + 50),
+          ammo: {
+            ...cur.ammo,
+            swarm: cur.ammo.swarm + 12,
+            railgun: cur.ammo.railgun + 6,
+            rpg: cur.ammo.rpg + 4,
+          },
+        });
+        cur.pushFeed("⭐ Collected Star-Core Crater (+100 Cr, +50 Shield & Heavy Ammo)!");
+      }
+    }
+
     let nearDrop: SupplyDrop | null = null;
     let ndDrop = 3.4;
     for (const sd of runtime.supplyDrops) {
@@ -3307,7 +3424,80 @@ export function Player() {
         let hitAny = false;
         let hitHead = false;
         let totalDmg = 0;
-        if (w.kind === "rpg") {
+        if (w.kind === "katana") {
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
+          const katanaDmg = spec.dmg * RARITY[w.rarity]!.mul * (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
+          const dashStep = 14;
+          moveWithCollision(pos, AIM.x * dashStep, AIM.z * dashStep, 0.45, height.current);
+          height.current = Math.max(groundAt(pos.x, pos.z, height.current + 3), height.current + AIM.y * 4);
+          runtime.slashArcs.push({ id: Date.now() + Math.random(), x: pos.x, y: height.current, z: pos.z, yaw: look.yaw, life: 0.28 });
+          HIT.copy(EYE).addScaledVector(AIM, 8);
+          addTracer(MUZ, HIT, false, "rail");
+          // Deflect nearby hostile rockets & shells
+          for (let ri = runtime.rockets.length - 1; ri >= 0; ri--) {
+            const rk = runtime.rockets[ri]!;
+            if (rk.shooterBotId !== null && Math.hypot(rk.x - pos.x, rk.z - pos.z) < 8) {
+              runtime.rockets.splice(ri, 1);
+              hitAny = true;
+            }
+          }
+          for (const bot of runtime.bots) {
+            if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
+            if (Math.hypot(bot.pos.x - pos.x, bot.pos.z - pos.z) < 6.8 && Math.abs(bot.pos.y - height.current) < 4.5) {
+              hitAny = true;
+              hitHead = true;
+              totalDmg += katanaDmg;
+              if (hurtBot(bot, katanaDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
+            }
+          }
+          if (runtime.titanMech.active && !runtime.titanMech.defeated && distToGalactus(pos.x, height.current, pos.z) < 12) {
+            hitAny = true;
+            totalDmg += katanaDmg * 1.6;
+            hurtTitanMech(katanaDmg * 1.6, true);
+          }
+        } else if (w.kind === "swarm") {
+          let bestTarget: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech"; id: number } | undefined;
+          let bestScore = Infinity;
+          for (const b of runtime.bots) {
+            if (!b.alive || !b.landed || !isHostileToBot(b, store.playerTeam)) continue;
+            const dx = b.pos.x - EYE.x, dy = b.pos.y + 1.1 - EYE.y, dz = b.pos.z - EYE.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d > 260) continue;
+            const dot = (dx * AIM.x + dy * AIM.y + dz * AIM.z) / Math.max(1, d);
+            if (dot > 0.72 && d * (1.25 - dot) < bestScore) { bestScore = d * (1.25 - dot); bestTarget = { kind: "bot", id: b.id }; }
+          }
+          for (const ac of runtime.aircraft) {
+            if (ac.destroyed || ac.pilotBotId === null || allyIdFromTag(ac.pilotBotId) !== null) continue;
+            const dx = ac.x - EYE.x, dy = ac.y - EYE.y, dz = ac.z - EYE.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < 280 && (dx * AIM.x + dy * AIM.y + dz * AIM.z) / Math.max(1, d) > 0.75) { bestTarget = { kind: "aircraft", id: ac.id }; break; }
+          }
+          for (const bm of runtime.mechs) {
+            if (bm.destroyed || bm.pilotBotId === null) continue;
+            const d = Math.hypot(bm.x - EYE.x, bm.z - EYE.z);
+            if (d < 240 && ((bm.x - EYE.x) * AIM.x + (bm.z - EYE.z) * AIM.z) / Math.max(1, d) > 0.75) { bestTarget = { kind: "mech", id: bm.id }; break; }
+          }
+          if (!bestTarget && runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - EYE.x, runtime.titanMech.z - EYE.z) < 280) {
+            bestTarget = { kind: "titan", id: 0 };
+          }
+          sound.missileLaunch();
+          for (let sIdx = 0; sIdx < 4; sIdx++) {
+            const spreadAng = (sIdx - 1.5) * 0.14;
+            runtime.rockets.push({
+              id: Date.now() + Math.random() + sIdx * 0.01,
+              x: EYE.x + RIGHT.x * (sIdx - 1.5) * 0.35 + AIM.x * 1.4,
+              y: EYE.y + AIM.y * 1.4 + 0.3,
+              z: EYE.z + RIGHT.z * (sIdx - 1.5) * 0.35 + AIM.z * 1.4,
+              vx: (AIM.x + RIGHT.x * spreadAng) * 84,
+              vy: (AIM.y + 0.08) * 84,
+              vz: (AIM.z + RIGHT.z * spreadAng) * 84,
+              life: 4.0,
+              shooterBotId: null,
+              shooterAllyId: null,
+              homing: bestTarget,
+            });
+          }
+        } else if (w.kind === "rpg") {
           const rSpd = 95;
           runtime.rockets.push({
             id: Date.now() + Math.random(),
@@ -3367,6 +3557,11 @@ export function Player() {
             const tv = raySphere(EYE, AIM, BODY.set(tk.x, tk.y + 1.4, tk.z), 3.6);
             if (tv !== null && tv <= rangeMax) { damageVehicle("tank", tk.id, beamDmg * 2.5, true); hitAny = true; }
           }
+          for (const bm of runtime.mechs) {
+            if (bm.destroyed || runtime.mech === bm.id) continue;
+            const tv = raySphere(EYE, AIM, BODY.set(bm.x, bm.y + 2.2, bm.z), 3.8);
+            if (tv !== null && tv <= rangeMax) { damageVehicle("mech", bm.id, beamDmg * 2.5, true); hitAny = true; }
+          }
           const tMech = hitGalactusRay(EYE, AIM);
           if (tMech !== null && tMech <= rangeMax) {
             hitAny = true;
@@ -3386,7 +3581,7 @@ export function Player() {
           let best = -1;
           let bestAlly = -1;
           let head = false;
-          let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
+          let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "mech"; id: number } = null;
           let hitMechT: number | null = null;
           const tmHit = hitGalactusRay(EYE, DIR);
           if (tmHit !== null && tmHit < bestT) { bestT = tmHit; hitMechT = tmHit; }
@@ -3434,6 +3629,12 @@ export function Player() {
             BODY.set(tk.x, tk.y + 1.4, tk.z);
             const tv = raySphere(EYE, DIR, BODY, 3.2);
             if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "tank", id: tk.id }; }
+          }
+          for (const bm of runtime.mechs) {
+            if (bm.destroyed || runtime.mech === bm.id || Math.abs(bm.x - pos.x) > bestT || Math.abs(bm.z - pos.z) > bestT) continue;
+            BODY.set(bm.x, bm.y + 2.2, bm.z);
+            const tv = raySphere(EYE, DIR, BODY, 3.4);
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "mech", id: bm.id }; }
           }
           for (const hf of navalFleet.hydrofoils) {
             if (hf.destroyed || Math.abs(hf.x - pos.x) > bestT || Math.abs(hf.z - pos.z) > bestT) continue;

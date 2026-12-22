@@ -1654,3 +1654,143 @@ export function Deployables() {
     </group>
   );
 }
+
+const METEOR_POOL = 4;
+const STAR_POOL = 6;
+const SLASH_POOL = 6;
+
+/** Falling Cosmic Meteors with ground warning rings + collectible Star-Core Craters. */
+export function MeteorsAndStars() {
+  const mBodies = useRef<(THREE.Group | null)[]>([]);
+  const mRings = useRef<(THREE.Mesh | null)[]>([]);
+  const sRefs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    for (let i = 0; i < METEOR_POOL; i++) {
+      const m = runtime.meteors[i];
+      const b = mBodies.current[i];
+      const r = mRings.current[i];
+      if (!b || !r) continue;
+      b.visible = !!m;
+      r.visible = !!m;
+      if (!m) continue;
+      b.position.set(m.x, m.y, m.z);
+      b.rotation.set(t * 3, t * 2, 0);
+      r.position.set(m.tx, m.ty + 0.35, m.tz);
+      const pulse = 10 + Math.sin(t * 14) * 1.4;
+      r.scale.setScalar(pulse);
+    }
+    const activeStars = runtime.starCores.filter((s) => !s.collected);
+    for (let i = 0; i < STAR_POOL; i++) {
+      const sc = activeStars[i];
+      const g = sRefs.current[i];
+      if (!g) continue;
+      g.visible = !!sc;
+      if (!sc) continue;
+      g.position.set(sc.x, sc.y + 1.1 + Math.sin(t * 3.5 + i) * 0.25, sc.z);
+      g.rotation.y = t * 2.4 + i;
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: METEOR_POOL }, (_, i) => (
+        <group key={`met-${i}`}>
+          <group ref={(el) => { mBodies.current[i] = el; }} visible={false}>
+            <mesh>
+              <dodecahedronGeometry args={[3.4, 0]} />
+              <meshStandardMaterial color="#7c2d12" emissive="#ea580c" emissiveIntensity={1.2} roughness={0.6} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[4.4, 10, 8]} />
+              <meshBasicMaterial color="#fb923c" transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+          <mesh ref={(el) => { mRings.current[i] = el; }} visible={false} rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.82, 1, 24]} />
+            <meshBasicMaterial color="#f97316" transparent opacity={0.8} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      {Array.from({ length: STAR_POOL }, (_, i) => (
+        <group key={`star-${i}`} ref={(el) => { sRefs.current[i] = el; }} visible={false}>
+          <mesh>
+            <octahedronGeometry args={[0.85, 0]} />
+            <meshBasicMaterial color="#fde047" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 45, 0]}>
+            <cylinderGeometry args={[0.35, 0.7, 90, 8, 1, true]} />
+            <meshBasicMaterial color="#facc15" transparent opacity={0.35} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Energy Katana cyan dash-slash arc waves. */
+export function KatanaSlashes() {
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((_, dt) => {
+    for (let i = runtime.slashArcs.length - 1; i >= 0; i--) {
+      runtime.slashArcs[i]!.life -= dt;
+      if (runtime.slashArcs[i]!.life <= 0) runtime.slashArcs.splice(i, 1);
+    }
+    for (let i = 0; i < SLASH_POOL; i++) {
+      const sa = runtime.slashArcs[i];
+      const m = refs.current[i];
+      if (!m) continue;
+      m.visible = !!sa;
+      if (!sa) continue;
+      const k = 1 - Math.max(0, sa.life / 0.28);
+      m.position.set(sa.x, sa.y + 1.2, sa.z);
+      m.rotation.set(Math.PI / 2, sa.yaw, 0);
+      m.scale.setScalar(2.4 + k * 3.6);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: SLASH_POOL }, (_, i) => (
+        <mesh key={i} ref={(el) => { refs.current[i] = el; }} visible={false}>
+          <ringGeometry args={[0.65, 1.05, 18, 1, -Math.PI * 0.45, Math.PI * 0.9]} />
+          <meshBasicMaterial color="#22d3ee" transparent opacity={0.85} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Orbiting Air-Support Gunship called via the War Credits Shop. */
+export function AirSupportGunship() {
+  const grp = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    const active = runtime.gunshipUntil > runtime.clock;
+    if (!grp.current) return;
+    grp.current.visible = active;
+    if (!active) return;
+    const t = clock.elapsedTime * 0.85;
+    const gx = runtime.player.x + Math.cos(t) * 24;
+    const gz = runtime.player.z + Math.sin(t) * 24;
+    const gy = Math.max(runtime.altitude + 24, 34);
+    grp.current.position.set(gx, gy, gz);
+    grp.current.rotation.y = Math.atan2(-(runtime.player.x - gx), -(runtime.player.z - gz));
+  });
+  return (
+    <group ref={grp} visible={false}>
+      <mesh>
+        <boxGeometry args={[3.2, 1.1, 6.2]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.85} roughness={0.22} />
+      </mesh>
+      <mesh position={[0, 0.1, 0.5]}>
+        <boxGeometry args={[8.8, 0.22, 1.6]} />
+        <meshStandardMaterial color="#334155" metalness={0.85} roughness={0.25} />
+      </mesh>
+      {[-3.6, 3.6].map((wx) => (
+        <mesh key={wx} position={[wx, -0.2, 0.4]}>
+          <cylinderGeometry args={[0.35, 0.35, 1.1, 8]} />
+          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}

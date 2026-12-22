@@ -178,6 +178,7 @@ type Data = {
   wingmanLeft: number;
   overchargeLeft: number;
   grappleReadyIn: number;
+  gunshipLeft: number;
   titanMechHud: null | { hp: number; maxHp: number; x: number; z: number };
   teamZonesOwned: number;
   topKillers: TopKillerEntry[];
@@ -212,6 +213,7 @@ type GameState = Data & {
   infiniteAmmoMutator: boolean;
   lowGravityMutator: boolean;
   instantGalactus: boolean;
+  dynamicWeather: boolean;
   volume: number;
   muted: boolean;
   toggleMute: () => void;
@@ -233,6 +235,7 @@ type GameState = Data & {
   setInfiniteAmmoMutator: (v: boolean) => void;
   setLowGravityMutator: (v: boolean) => void;
   setInstantGalactus: (v: boolean) => void;
+  setDynamicWeather: (v: boolean) => void;
   setTribeOrder: (order: TribeOrder) => void;
   spendCredits: (amount: number) => boolean;
   addCredits: (amount: number) => void;
@@ -286,6 +289,8 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
       rpg: 6,
       railgun: 9,
       grapple: 20,
+      katana: 999,
+      swarm: 18,
       blackhole: 4,
       omegaLaser: 8,
     },
@@ -334,6 +339,7 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
     wingmanLeft: 0,
     overchargeLeft: 0,
     grappleReadyIn: 0,
+    gunshipLeft: 0,
     titanMechHud: null,
     teamZonesOwned: 0,
     topKillers: [],
@@ -412,6 +418,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   infiniteAmmoMutator: false,
   lowGravityMutator: false,
   instantGalactus: false,
+  dynamicWeather: true,
   volume: sound.getVolume(),
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
@@ -482,6 +489,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setInfiniteAmmoMutator: (infiniteAmmoMutator) => set({ infiniteAmmoMutator }),
   setLowGravityMutator: (lowGravityMutator) => set({ lowGravityMutator }),
   setInstantGalactus: (instantGalactus) => set({ instantGalactus }),
+  setDynamicWeather: (dynamicWeather) => set({ dynamicWeather }),
   setTribeOrder: (tribeOrder) => {
     sound.uiClick();
     const label =
@@ -512,6 +520,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       rpg: s.ammo.rpg + (kind === "rpg" ? 5 : 2),
       railgun: s.ammo.railgun + (kind === "railgun" ? 6 : 3),
       grapple: s.ammo.grapple + (kind === "grapple" ? 10 : 4),
+      swarm: s.ammo.swarm + (kind === "swarm" ? 12 : 4),
       blackhole: s.ammo.blackhole + (kind === "blackhole" ? 6 : 0),
       omegaLaser: s.ammo.omegaLaser + (kind === "omegaLaser" ? 12 : 0),
     };
@@ -631,6 +640,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         rpg: nextAmmo.rpg + 4,
         railgun: nextAmmo.railgun + 6,
         grapple: nextAmmo.grapple + 10,
+        swarm: nextAmmo.swarm + 9,
       };
       nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
       nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);

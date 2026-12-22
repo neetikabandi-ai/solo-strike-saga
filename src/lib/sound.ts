@@ -302,6 +302,22 @@ class SoundEngine {
         this.playNoise("highpass", 1600, 3200, 0.14, 0.32 * v, 0.9);
         this.playTone(420, 960, 0.12, "triangle", 0.28 * v);
         break;
+      case "katana":
+        this.playNoise("highpass", 2400, 5200, 0.16, 0.38 * v, 1.1);
+        this.playTone(880, 260, 0.14, "triangle", 0.32 * v);
+        break;
+      case "swarm":
+        this.playNoise("lowpass", 2200, 320, 0.28, 0.48 * v, 0.75);
+        this.playTone(210, 75, 0.22, "sawtooth", 0.34 * v);
+        break;
+      case "blackhole":
+        this.playNoise("lowpass", 1200, 90, 0.45, 0.55 * v, 0.6);
+        this.playTone(140, 36, 0.42, "sine", 0.48 * v);
+        break;
+      case "omegaLaser":
+        this.playNoise("bandpass", 5200, 1400, 0.28, 0.48 * v, 1.3);
+        this.playTone(1240, 220, 0.28, "sine", 0.48 * v);
+        break;
     }
   }
 

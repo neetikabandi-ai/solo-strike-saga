@@ -1371,8 +1371,8 @@ export function HUD() {
         }
         return;
       }
-      if (runtime.shopOpen && (/^Digit[0-9]$/.test(e.code) || e.code === "Minus")) {
-        const idx = e.code === "Digit0" ? 9 : e.code === "Minus" ? 10 : Number(e.code.replace("Digit", "")) - 1;
+      if (runtime.shopOpen && (/^Digit[0-9]$/.test(e.code) || e.code === "Minus" || e.code === "Equal")) {
+        const idx = e.code === "Digit0" ? 9 : e.code === "Minus" ? 10 : e.code === "Equal" ? 11 : Number(e.code.replace("Digit", "")) - 1;
         const item = SHOP_CATALOG[idx];
         if (item && buyShopReward(item.id)) {
           runtime.shopOpen = false;
@@ -1675,6 +1675,15 @@ export function HUD() {
               >
                 {s.instantGalactus ? "✓ 🌌 Instant Galactus" : "🌌 Instant Galactus"}
               </button>
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setDynamicWeather(!s.dynamicWeather); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.dynamicWeather ? "border-sky-400 bg-sky-500 text-black" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.dynamicWeather ? "✓ 🌦 Dynamic Sky & Meteors" : "🌦 Dynamic Sky"}
+              </button>
             </div>
           </div>
 
@@ -1702,7 +1711,7 @@ export function HUD() {
 
           <ul className="mt-4 space-y-1 text-left text-sm text-muted-foreground">
             <li>WASD move · Shift sprint · C crouch · Space jump · <b>J / mid-air Space: Jetpack ({JETPACK_MAX_FUEL} Fuel, 180 km/h)</b></li>
-            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel & repair vehicles · 📦 <b>Supply Drops</b> & Bosses drop RPG, Railgun & Grapple!</li>
+            <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel · 📦 <b>Supply Drops &amp; Meteors</b> grant RPG, Katana &amp; Swarm Launcher!</li>
             <li>Mouse look · Left click fire · Right click aim (<b>Sniper = 4x/8x/14x Scope + Rangefinder</b>) · R reload</li>
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
             {(s.vehicleMode === "all" || s.vehicleMode === "only") && (
@@ -1932,7 +1941,7 @@ export function HUD() {
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-black tracking-wider text-amber-300 sm:text-2xl">⚔️ TACTICAL UPGRADE SHOP</h2>
-                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-9, 0, - or click</p>
+                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-9, 0, -, = or click</p>
               </div>
               <div className="flex items-center gap-3">
                 <span className="rounded bg-amber-500 px-3 py-1 text-sm font-black text-black">💰 {s.credits} Cr</span>
@@ -1962,7 +1971,7 @@ export function HUD() {
                   >
                     <div>
                       <div className="text-sm font-black">
-                        [{idx === 9 ? "0" : idx === 10 ? "-" : idx + 1}] {item.icon} {item.name}
+                        [{idx === 9 ? "0" : idx === 10 ? "-" : idx === 11 ? "=" : idx + 1}] {item.icon} {item.name}
                       </div>
                       <div className="text-[11px] opacity-80">{item.desc}</div>
                     </div>
@@ -2433,7 +2442,7 @@ export function HUD() {
         </div>
       )}
       <div className="absolute bottom-2 left-1/2 flex w-[min(96vw,540px)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-4 sm:w-auto sm:gap-2">
-        {(s.wingmanLeft > 0 || s.overchargeLeft > 0 || s.relics.length > 0 || (!s.inIronMan && !s.vehicleName)) && (
+        {(s.wingmanLeft > 0 || s.gunshipLeft > 0 || s.overchargeLeft > 0 || s.relics.length > 0 || (!s.inIronMan && !s.vehicleName)) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-black">
             {s.relics.map((rk) => {
               const info = BOSS_RELIC_INFO[rk];
@@ -2446,6 +2455,11 @@ export function HUD() {
             {s.wingmanLeft > 0 && (
               <span className="rounded border border-cyan-400/70 bg-cyan-950/85 px-2 py-0.5 text-cyan-200">
                 🤖 DRONE {s.wingmanLeft}s
+              </span>
+            )}
+            {s.gunshipLeft > 0 && (
+              <span className="rounded border border-fuchsia-400/70 bg-fuchsia-950/85 px-2 py-0.5 text-fuchsia-200">
+                🛸 GUNSHIP {s.gunshipLeft}s
               </span>
             )}
             {s.overchargeLeft > 0 && (

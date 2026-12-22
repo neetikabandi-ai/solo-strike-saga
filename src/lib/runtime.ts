@@ -70,7 +70,7 @@ export type Bot = {
   dropZ: number;
   landed: boolean;
   landAt: number;
-  vehicle: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "ironman" | "submarine" | "ship"; id: number };
+  vehicle: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "ironman" | "submarine" | "ship" | "mech"; id: number };
   vehicleTime: number;
   healCooldown: number;
   medkits: number;
@@ -162,6 +162,32 @@ export type Rocket = {
   life: number;
   shooterBotId: number | null;
   shooterAllyId?: number | null;
+  homing?: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech"; id: number };
+};
+export type CosmicMeteor = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  life: number;
+};
+export type StarCore = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  collected: boolean;
+};
+export type SlashArc = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  life: number;
 };
 export type SupplyDrop = {
   id: number;
@@ -212,7 +238,7 @@ export type AllyBot = {
   jumpAt: number;
   dropX: number;
   dropZ: number;
-  vehicle: null | { kind: "car" | "tank" | "hydrofoil" | "aircraft" | "ironman"; id: number };
+  vehicle: null | { kind: "car" | "tank" | "hydrofoil" | "aircraft" | "ironman" | "mech"; id: number };
   vehicleTime: number;
   kills: number;
 };
@@ -280,6 +306,8 @@ export const runtime = {
   weaponOverchargeUntil: -1,
   wingmanUntil: -1,
   wingmanCd: 0,
+  gunshipUntil: -1,
+  gunshipCd: 0,
   grappleCd: 0,
   empStuns: new Map<string, number>(),
   empPulses: [] as { x: number; y: number; z: number; life: number; maxRadius: number }[],
@@ -305,6 +333,11 @@ export const runtime = {
   bunkers: [] as DeployableBunker[],
   portablePads: [] as PortablePad[],
   deployVersion: 0,
+  meteors: [] as CosmicMeteor[],
+  starCores: [] as StarCore[],
+  slashArcs: [] as SlashArc[],
+  meteorCd: 18,
+  starVersion: 0,
   zoneCreditAccum: 0,
   zoneDropAccum: 0,
   shopOpen: false,
@@ -422,6 +455,13 @@ export function initRun() {
   runtime.bunkers = [];
   runtime.portablePads = [];
   runtime.deployVersion++;
+  runtime.meteors = [];
+  runtime.starCores = [];
+  runtime.slashArcs = [];
+  runtime.meteorCd = 18;
+  runtime.starVersion++;
+  runtime.gunshipUntil = -1;
+  runtime.gunshipCd = 0;
   runtime.zoneCreditAccum = 0;
   runtime.zoneDropAccum = 0;
   runtime.shopOpen = false;
@@ -1051,6 +1091,9 @@ export const SHOP_CATALOG = [
   { id: "turret", name: "Deploy Laser Turret (65s)", cost: 140, desc: "Auto-aiming defense turret blasts enemies & Galactus (135m)", icon: "🗼" },
   { id: "bunker", name: "Deploy Steel Bunker", cost: 90, desc: "Fortified 3-wall steel bunker with real bullet & collision cover", icon: "🏰" },
   { id: "launchpad", name: "Portable Launch Pad", cost: 80, desc: "Drop an instant skydive bounce pad anywhere for fast rotation", icon: "🔼" },
+  { id: "reinforce", name: "Call Squad Reinforcement", cost: 240, desc: "Parachutes a brand-new AI Squadmate right onto your position", icon: "🪂" },
+  { id: "reboot", name: "Squad Reboot Beacon", cost: 200, desc: "Revives all downed/eliminated Squadmates at full HP & Shield!", icon: "🧬" },
+  { id: "gunship", name: "Air-Support Gunship (30s)", cost: 260, desc: "Heavy orbiting gunship rains explosive cannons on enemies & Galactus", icon: "🛸" },
 ] as const;
 
 export type ShopPerkId = (typeof SHOP_CATALOG)[number]["id"];
@@ -1136,6 +1179,106 @@ export function deployPortablePad(px: number, py: number, pz: number, yaw: numbe
   runtime.deployVersion++;
   useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
   st.pushFeed("🔼 Portable Launch Pad placed — step on it to redeploy!");
+}
+
+export function spawnCosmicMeteor(zoneX: number, zoneZ: number, zoneRadius: number) {
+  const ang = Math.random() * Math.PI * 2;
+  const dist = Math.random() * Math.max(16, zoneRadius * 0.72);
+  const tx = clampMap(zoneX + Math.cos(ang) * dist);
+  const tz = clampMap(zoneZ + Math.sin(ang) * dist);
+  const ty = Math.max(0, groundAt(tx, tz, 65));
+  runtime.meteors.push({
+    id: Date.now() + Math.random(),
+    x: tx + (Math.random() - 0.5) * 45,
+    y: ty + 145,
+    z: tz + (Math.random() - 0.5) * 45,
+    tx,
+    ty,
+    tz,
+    life: 2.3,
+  });
+  if (runtime.meteors.length > 4) runtime.meteors.shift();
+  useGameStore.getState().pushFeed("☄️ COSMIC METEOR INBOUND — Beware the target ring & loot the Star-Core!");
+}
+
+export function spawnReinforcementAlly(px: number, py: number, pz: number) {
+  const CALLSIGNS = ["Vanguard", "Specter", "Nova", "Titan-2", "Falcon", "Phoenix"];
+  const id = runtime.allies.length;
+  const ang = Math.random() * Math.PI * 2;
+  const ax = clampMap(px + Math.cos(ang) * 7);
+  const az = clampMap(pz + Math.sin(ang) * 7);
+  const gy = Math.max(0, groundAt(ax, az, py + 8));
+  const name = CALLSIGNS[id % CALLSIGNS.length]!;
+  const newAlly: AllyBot = {
+    id,
+    name,
+    pos: new THREE.Vector3(ax, gy + 18, az),
+    yaw: Math.random() * Math.PI * 2,
+    health: 240,
+    maxHealth: 240,
+    shield: 120,
+    maxShield: 120,
+    alive: true,
+    dying: 0,
+    fireCd: 0.4,
+    burst: 0,
+    repath: 0,
+    scan: 0,
+    dest: new THREE.Vector3(ax, gy, az),
+    moving: false,
+    targetBotId: -1,
+    revivesLeft: 1,
+    medkits: 2,
+    healCooldown: 0,
+    lastHurtAt: -99,
+    tpRequestCd: 0,
+    inBus: false,
+    landed: true,
+    jumpAt: 0,
+    dropX: ax,
+    dropZ: az,
+    vehicle: null,
+    vehicleTime: 0,
+    kills: 0,
+  };
+  runtime.allies.push(newAlly);
+  useGameStore.setState({
+    allyStatus: runtime.allies.map((a) => ({
+      id: a.id, name: a.name, health: a.health, maxHealth: a.maxHealth, alive: a.alive, revivesLeft: a.revivesLeft,
+    })),
+  });
+  useGameStore.getState().pushFeed(`🪂 Squad Reinforcement ${name} deployed onto your position!`);
+}
+
+export function rebootFallenAllies(px: number, py: number, pz: number) {
+  let revived = 0;
+  runtime.allies.forEach((a, idx) => {
+    const ang = (idx / Math.max(1, runtime.allies.length)) * Math.PI * 2;
+    const ax = clampMap(px + Math.cos(ang) * 5);
+    const az = clampMap(pz + Math.sin(ang) * 5);
+    const gy = Math.max(0, groundAt(ax, az, py + 8));
+    if (!a.alive) {
+      a.alive = true;
+      a.dying = 0;
+      a.health = a.maxHealth;
+      a.shield = a.maxShield;
+      a.revivesLeft = 1;
+      a.inBus = false;
+      a.landed = true;
+      a.pos.set(ax, gy, az);
+      revived++;
+    } else {
+      a.health = a.maxHealth;
+      a.shield = a.maxShield;
+      a.revivesLeft = Math.max(a.revivesLeft, 1);
+    }
+  });
+  useGameStore.setState({
+    allyStatus: runtime.allies.map((a) => ({
+      id: a.id, name: a.name, health: a.health, maxHealth: a.maxHealth, alive: a.alive, revivesLeft: a.revivesLeft,
+    })),
+  });
+  useGameStore.getState().pushFeed(revived > 0 ? `🧬 Reboot Beacon revived ${revived} Squadmates at 100%!` : "🧬 Reboot Beacon overcharged your Squad's shields & revives!");
 }
 
 function spawnAirstrikeBombs(
@@ -1344,6 +1487,15 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     deploySteelBunker(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
   } else if (perkId === "launchpad") {
     deployPortablePad(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
+  } else if (perkId === "reinforce") {
+    spawnReinforcementAlly(runtime.player.x, runtime.altitude, runtime.player.z);
+  } else if (perkId === "reboot") {
+    rebootFallenAllies(runtime.player.x, runtime.altitude, runtime.player.z);
+  } else if (perkId === "gunship") {
+    runtime.gunshipUntil = runtime.clock + 30;
+    runtime.gunshipCd = 0;
+    useGameStore.setState({ gunshipLeft: 30 });
+    st.pushFeed("🛸 Air-Support Gunship circling overhead for 30s!");
   }
   return true;
 }
@@ -1489,6 +1641,9 @@ export function releaseBotVehicle(bot: Bot) {
   } else if (bot.vehicle.kind === "tank") {
     const tank = runtime.tanks[bot.vehicle.id];
     if (tank?.driverBotId === bot.id) tank.driverBotId = null;
+  } else if (bot.vehicle.kind === "mech") {
+    const bm = runtime.mechs[bot.vehicle.id];
+    if (bm?.pilotBotId === bot.id) bm.pilotBotId = null;
   } else if (bot.vehicle.kind === "ironman") {
     const suit = runtime.ironMen[bot.vehicle.id];
     if (suit?.pilotBotId === bot.id) {
@@ -1612,6 +1767,16 @@ export function summonRandomVehicleForBot(bot: Bot, atX = bot.pos.x, atY = bot.p
     return;
   }
 
+  if (roll < 0.45 && runtime.mechs.length < 24) {
+    const freeMech = runtime.mechs.find((m) => !m.destroyed && m.pilotBotId === null && runtime.mech !== m.id);
+    if (freeMech) {
+      freeMech.pilotBotId = bot.id;
+      freeMech.x = spot.x; freeMech.y = gy; freeMech.z = spot.z; freeMech.yaw = bot.yaw; freeMech.speed = 0;
+      bot.vehicle = { kind: "mech", id: freeMech.id }; bot.pos.set(freeMech.x, freeMech.y, freeMech.z);
+      return;
+    }
+  }
+
   if (roll < 0.56) {
     // Jet or Helicopter
     const kind: "jet" | "heli" = Math.random() < 0.38 ? "jet" : "heli";
@@ -1680,6 +1845,9 @@ export function moveVehicleWithBotTo(bot: Bot, destX: number, destY: number, des
   } else if (kind === "tank") {
     const tk = runtime.tanks[id];
     if (tk && !tk.destroyed) { tk.x = destX; tk.y = destY; tk.z = destZ; tk.speed = 0; bot.pos.set(tk.x, tk.y, tk.z); return tk.y; }
+  } else if (kind === "mech") {
+    const bm = runtime.mechs[id];
+    if (bm && !bm.destroyed) { bm.x = destX; bm.y = destY; bm.z = destZ; bm.speed = 0; bot.pos.set(bm.x, bm.y, bm.z); return bm.y; }
   } else if (kind === "hydrofoil") {
     const hf = navalFleet.hydrofoils[id];
     if (hf && !hf.destroyed) { hf.x = destX; hf.y = destY + 0.85; hf.z = destZ; hf.speed = 0; hf.airborne = false; hf.pitch = 0; hf.roll = 0; bot.pos.set(hf.x, hf.y, hf.z); return hf.y; }
@@ -1739,6 +1907,9 @@ export function releaseAllyVehicle(ally: AllyBot) {
   } else if (ally.vehicle.kind === "tank") {
     const tk = runtime.tanks[ally.vehicle.id];
     if (tk && tk.driverBotId === tag) tk.driverBotId = null;
+  } else if (ally.vehicle.kind === "mech") {
+    const bm = runtime.mechs[ally.vehicle.id];
+    if (bm && bm.pilotBotId === tag) bm.pilotBotId = null;
   } else if (ally.vehicle.kind === "hydrofoil") {
     const hf = navalFleet.hydrofoils[ally.vehicle.id];
     if (hf && hf.pilotBotId === tag) hf.pilotBotId = null;
