@@ -5,7 +5,7 @@ import { IRON_MAN_COUNT, TANK_COUNT } from "../lib/fleet";
 import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { TRAIN_Y } from "../lib/world";
 import { PADS, VEHICLE_SPOTS } from "../lib/world";
-import { TEAM_COLORS, useGameStore } from "../store/useGameStore";
+import { SUIT_STYLES, TEAM_COLORS, useGameStore } from "../store/useGameStore";
 
 export function LaunchPads() {
   const ring = useRef<THREE.Group>(null);
@@ -613,6 +613,8 @@ function IronManSuitInstance({ id }: { id: number }) {
   });
 
   const isSolo = id === 0;
+  const suitStyle = useGameStore((s) => s.suitStyle);
+  const pal = isSolo ? SUIT_STYLES[suitStyle] : SUIT_STYLES.classic;
   return (
     <group>
       <group ref={suitGroup}>
@@ -621,57 +623,57 @@ function IronManSuitInstance({ id }: { id: number }) {
           <group key={lx} position={[lx, 0, 0]}>
             <mesh position={[0, 0.28, 0]}>
               <boxGeometry args={[0.26, 0.56, 0.3]} />
-              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+              <meshStandardMaterial color={pal.primary} metalness={0.75} roughness={0.22} />
             </mesh>
             <mesh position={[0, 0.78, 0]}>
               <boxGeometry args={[0.28, 0.48, 0.3]} />
-              <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
+              <meshStandardMaterial color={pal.trim} metalness={0.8} roughness={0.2} />
             </mesh>
           </group>
         ))}
         {/* Armored Crimson & Gold Torso + Glowing Arc Reactor */}
         <mesh position={[0, 1.32, 0]} castShadow={heavyShadow}>
           <boxGeometry args={[0.74, 0.66, 0.42]} />
-          <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.22} />
+          <meshStandardMaterial color={pal.primary} metalness={0.78} roughness={0.22} />
         </mesh>
         <mesh position={[0, 1.36, -0.215]} rotation-x={Math.PI / 2}>
           <cylinderGeometry args={[0.11, 0.11, 0.05, 14]} />
-          <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          <meshBasicMaterial color={pal.glow} toneMapped={false} />
         </mesh>
         <mesh position={[0, 1.1, -0.2]}>
           <boxGeometry args={[0.56, 0.18, 0.04]} />
-          <meshStandardMaterial color="#f59e0b" metalness={0.82} roughness={0.2} />
+          <meshStandardMaterial color={pal.trim} metalness={0.82} roughness={0.2} />
         </mesh>
         {/* Shoulder Pauldrons & Gauntlet Arms */}
         {[-0.5, 0.5].map((ax) => (
           <group key={ax} position={[ax, 1.32, 0]}>
             <mesh position={[0, 0.28, 0]}>
               <sphereGeometry args={[0.2, 8, 6]} />
-              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+              <meshStandardMaterial color={pal.primary} metalness={0.75} roughness={0.22} />
             </mesh>
             <mesh position={[0, -0.05, 0]}>
               <boxGeometry args={[0.22, 0.56, 0.24]} />
-              <meshStandardMaterial color="#f59e0b" metalness={0.8} roughness={0.2} />
+              <meshStandardMaterial color={pal.trim} metalness={0.8} roughness={0.2} />
             </mesh>
             <mesh position={[0, -0.35, 0]}>
               <boxGeometry args={[0.24, 0.22, 0.24]} />
-              <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.22} />
+              <meshStandardMaterial color={pal.primary} metalness={0.75} roughness={0.22} />
             </mesh>
           </group>
         ))}
         {/* Helmet, Gold Faceplate & Glowing Eye Slits */}
         <mesh position={[0, 1.88, 0]}>
           <sphereGeometry args={[0.24, 10, 8]} />
-          <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.2} />
+          <meshStandardMaterial color={pal.primary} metalness={0.78} roughness={0.2} />
         </mesh>
         <mesh position={[0, 1.87, -0.18]}>
           <boxGeometry args={[0.28, 0.3, 0.14]} />
-          <meshStandardMaterial color="#f59e0b" metalness={0.85} roughness={0.18} />
+          <meshStandardMaterial color={pal.trim} metalness={0.85} roughness={0.18} />
         </mesh>
         {[-0.075, 0.075].map((ex) => (
           <mesh key={ex} position={[ex, 1.92, -0.255]}>
             <boxGeometry args={[0.08, 0.032, 0.02]} />
-            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+            <meshBasicMaterial color={pal.glow} toneMapped={false} />
           </mesh>
         ))}
         {/* Flight Thruster plume for airborne bot Iron Man pilots */}
@@ -1452,6 +1454,8 @@ const _beamQuat = new THREE.Quaternion();
 export function BusterMechs() {
   const refs = useRef<(THREE.Group | null)[]>([]);
   const runSeed = useGameStore((s) => s.runSeed);
+  const suitStyle = useGameStore((s) => s.suitStyle);
+  const pal = SUIT_STYLES[suitStyle];
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     runtime.mechs.forEach((bm, i) => {
@@ -1471,51 +1475,51 @@ export function BusterMechs() {
             <group key={lx} position={[lx, 0, 0]}>
               <mesh position={[0, 0.3, -0.15]} castShadow>
                 <boxGeometry args={[0.92, 0.6, 1.35]} />
-                <meshStandardMaterial color="#7f1d1d" metalness={0.78} roughness={0.28} />
+                <meshStandardMaterial color={pal.primary} metalness={0.78} roughness={0.28} />
               </mesh>
               <mesh position={[0, 1.25, 0]} castShadow>
                 <boxGeometry args={[0.78, 1.4, 0.88]} />
-                <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.26} />
+                <meshStandardMaterial color={pal.primary} metalness={0.75} roughness={0.26} />
               </mesh>
               <mesh position={[0, 1.2, -0.46]}>
                 <boxGeometry args={[0.45, 0.45, 0.1]} />
-                <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.22} />
+                <meshStandardMaterial color={pal.trim} metalness={0.85} roughness={0.22} />
               </mesh>
             </group>
           ))}
           <mesh position={[0, 2.75, 0]} castShadow>
             <boxGeometry args={[2.5, 1.75, 1.65]} />
-            <meshStandardMaterial color="#991b1b" metalness={0.8} roughness={0.24} />
+            <meshStandardMaterial color={pal.primary} metalness={0.8} roughness={0.24} />
           </mesh>
           <mesh position={[0, 2.85, -0.85]}>
             <boxGeometry args={[1.9, 1.15, 0.16]} />
-            <meshStandardMaterial color="#facc15" metalness={0.88} roughness={0.18} />
+            <meshStandardMaterial color={pal.trim} metalness={0.88} roughness={0.18} />
           </mesh>
           <mesh position={[0, 2.88, -0.96]} rotation-x={Math.PI / 2}>
             <cylinderGeometry args={[0.34, 0.34, 0.1, 14]} />
-            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+            <meshBasicMaterial color={pal.glow} toneMapped={false} />
           </mesh>
           <mesh position={[0, 3.85, -0.1]} castShadow>
             <boxGeometry args={[1.05, 0.85, 1.05]} />
-            <meshStandardMaterial color="#b91c1c" metalness={0.84} roughness={0.2} />
+            <meshStandardMaterial color={pal.primary} metalness={0.84} roughness={0.2} />
           </mesh>
           <mesh position={[0, 3.88, -0.64]}>
             <boxGeometry args={[0.7, 0.38, 0.08]} />
-            <meshStandardMaterial color="#facc15" metalness={0.9} roughness={0.18} />
+            <meshStandardMaterial color={pal.trim} metalness={0.9} roughness={0.18} />
           </mesh>
           <mesh position={[0, 3.92, -0.69]}>
             <boxGeometry args={[0.52, 0.12, 0.04]} />
-            <meshBasicMaterial color="#67e8f9" toneMapped={false} />
+            <meshBasicMaterial color={pal.glow} toneMapped={false} />
           </mesh>
           {[-1.55, 1.55].map((ax) => (
             <group key={ax} position={[ax, 2.9, 0]}>
               <mesh position={[0, 0.72, 0]} castShadow>
                 <boxGeometry args={[0.92, 0.72, 1.25]} />
-                <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.22} />
+                <meshStandardMaterial color={pal.trim} metalness={0.85} roughness={0.22} />
               </mesh>
               <mesh position={[0, -0.45, -0.35]} castShadow>
                 <boxGeometry args={[0.72, 1.25, 0.95]} />
-                <meshStandardMaterial color="#991b1b" metalness={0.78} roughness={0.25} />
+                <meshStandardMaterial color={pal.primary} metalness={0.78} roughness={0.25} />
               </mesh>
               <mesh position={[0, -0.45, -1.25]} rotation-x={Math.PI / 2}>
                 <cylinderGeometry args={[0.18, 0.22, 1.1, 8]} />
@@ -1570,6 +1574,80 @@ export function GalactusEyeLasers() {
           <mesh ref={(el) => { ringRefs.current[i] = el; }} visible={false} rotation-x={-Math.PI / 2}>
             <ringGeometry args={[0.65, 1, 24]} />
             <meshBasicMaterial color="#f0abfc" transparent opacity={0.78} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Player-deployed Auto Laser Turrets, Armored Steel Bunkers & Portable Launch Pads. */
+export function Deployables() {
+  useGameStore((s) => s.deployablesCount);
+  const runSeed = useGameStore((s) => s.runSeed);
+  const turretHeads = useRef<(THREE.Group | null)[]>([]);
+  const turretGroups = useRef<(THREE.Group | null)[]>([]);
+  useFrame(() => {
+    runtime.turrets.forEach((tu, i) => {
+      const g = turretGroups.current[i];
+      if (g) g.visible = tu.life > 0;
+      const h = turretHeads.current[i];
+      if (h) h.rotation.y = tu.yaw;
+    });
+  });
+  return (
+    <group key={`${runSeed}-${runtime.deployVersion}`}>
+      {runtime.turrets.map((tu, i) => (
+        <group key={tu.id} ref={(el) => { turretGroups.current[i] = el; }} position={[tu.x, tu.y, tu.z]}>
+          <mesh position={[0, 0.55, 0]} castShadow>
+            <cylinderGeometry args={[0.5, 0.85, 1.1, 8]} />
+            <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.3} />
+          </mesh>
+          <group ref={(el) => { turretHeads.current[i] = el; }} position={[0, 1.35, 0]}>
+            <mesh castShadow>
+              <boxGeometry args={[0.95, 0.65, 1.1]} />
+              <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.22} />
+            </mesh>
+            <mesh position={[0, 0.1, -0.75]} rotation-x={Math.PI / 2}>
+              <cylinderGeometry args={[0.12, 0.15, 0.9, 8]} />
+              <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.2} />
+            </mesh>
+            <mesh position={[0, 0.36, 0]}>
+              <sphereGeometry args={[0.22, 10, 8]} />
+              <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+            </mesh>
+          </group>
+        </group>
+      ))}
+      {runtime.bunkers.map((bk) => (
+        <group key={bk.id}>
+          {bk.boxes.map((bx, j) => (
+            <group key={j} position={[bx.x, bx.y + bx.h / 2, bx.z]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[bx.w, bx.h, bx.d]} />
+                <meshStandardMaterial color="#334155" metalness={0.78} roughness={0.34} />
+              </mesh>
+              <mesh position={[0, bx.h / 2 + 0.05, 0]}>
+                <boxGeometry args={[bx.w + 0.08, 0.12, bx.d + 0.08]} />
+                <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      ))}
+      {runtime.portablePads.map((pd) => (
+        <group key={pd.id} position={[pd.x, pd.y, pd.z]}>
+          <mesh position={[0, 0.15, 0]} receiveShadow>
+            <cylinderGeometry args={[1.6, 1.8, 0.3, 18]} />
+            <meshStandardMaterial color="#1e293b" />
+          </mesh>
+          <mesh position={[0, 0.33, 0]}>
+            <cylinderGeometry args={[1.35, 1.35, 0.06, 18]} />
+            <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={0.8} />
+          </mesh>
+          <mesh position={[0, 4, 0]}>
+            <cylinderGeometry args={[0.6, 1.35, 8, 14, 1, true]} />
+            <meshBasicMaterial color="#67e8f9" transparent opacity={0.22} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
           </mesh>
         </group>
       ))}

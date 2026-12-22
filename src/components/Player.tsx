@@ -1040,6 +1040,36 @@ export function Player() {
       return;
     }
 
+    if (phase === "spectating") {
+      const candidates: { name: string; x: number; y: number; z: number }[] = [];
+      for (const a of runtime.allies) {
+        if (a.alive) candidates.push({ name: `✚ ${a.name}`, x: a.pos.x, y: a.pos.y, z: a.pos.z });
+      }
+      if (store.battleMode === "team") {
+        for (const b of runtime.bots) {
+          if (b.alive && b.team === store.playerTeam) {
+            candidates.push({ name: b.name, x: b.pos.x, y: b.pos.y, z: b.pos.z });
+          }
+        }
+      }
+      if (candidates.length > 0) {
+        if (pressed.has("ArrowRight") || pressed.has("KeyD")) store.cycleSpectate(1);
+        else if (pressed.has("ArrowLeft") || pressed.has("KeyA")) {
+          useGameStore.setState({ spectateIdx: (store.spectateIdx - 1 + candidates.length) % candidates.length });
+        }
+        const curIdx = useGameStore.getState().spectateIdx % candidates.length;
+        const tgt = candidates[curIdx]!;
+        if (store.spectateLabel !== tgt.name) set({ spectateLabel: tgt.name });
+        cam.position.set(tgt.x + Math.sin(look.yaw) * 8.5, tgt.y + 4.4, tgt.z + Math.cos(look.yaw) * 8.5);
+        cam.lookAt(tgt.x, tgt.y + 1.5, tgt.z);
+        pos.set(tgt.x, tgt.y, tgt.z);
+      }
+      setFov(75);
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
     if (phase !== "playing") {
       pressed.clear();
       mouse.clicked = false;
@@ -2283,7 +2313,8 @@ export function Player() {
         }
         HIT.copy(MUZ).addScaledVector(DIR, bestT);
         addTracer(MUZ, HIT, false, "rail");
-        const zoneMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+        const furyMul = store.relics.includes("fury") ? 1.2 : 1;
+        const zoneMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * furyMul;
         const dyn = hitDynamiteAlongRay(MUZ, DIR, bestT + 2, 1.2);
         if (dyn) {
           detonateDynamite(dyn.dynamite, null, pos, height.current, true, true);
@@ -2467,20 +2498,35 @@ export function Player() {
       return;
     }
 
-    // ---- launch pads ---------------------------------------------
-    if (!inSuitWeapons && height.current < 0.5) {
-      for (const pad of PADS) {
-        if (Math.abs(pad.x - pos.x) < 1.6 && Math.abs(pad.z - pos.z) < 1.6) {
-          sound.launchPad();
-          height.current = 70;
-          vy.current = 0;
-          set({ phase: "dive", prompt: null, reloading: false, using: null });
-          reloadT.current = 0;
-          useT.current = 0;
-          pressed.clear();
-          mouse.clicked = false;
-          return;
+    // ---- launch pads (static + portable) ------------------------
+    if (!inSuitWeapons) {
+      let bounced = false;
+      if (height.current < 0.5) {
+        for (const pad of PADS) {
+          if (Math.abs(pad.x - pos.x) < 1.6 && Math.abs(pad.z - pos.z) < 1.6) {
+            bounced = true;
+            break;
+          }
         }
+      }
+      if (!bounced) {
+        for (const pad of runtime.portablePads) {
+          if (Math.abs(pad.x - pos.x) < 2.2 && Math.abs(pad.z - pos.z) < 2.2 && Math.abs(pad.y - height.current) < 2.8) {
+            bounced = true;
+            break;
+          }
+        }
+      }
+      if (bounced) {
+        sound.launchPad();
+        height.current = Math.max(height.current + 72, 72);
+        vy.current = 0;
+        set({ phase: "dive", prompt: null, reloading: false, using: null });
+        reloadT.current = 0;
+        useT.current = 0;
+        pressed.clear();
+        mouse.clicked = false;
+        return;
       }
     }
 
@@ -2594,12 +2640,22 @@ export function Player() {
       }
     }
 
+    if (store.relics.includes("aegis") && store.inZone && store.shield < 100) {
+      const nextSh = Math.min(100, store.shield + 3 * dt);
+      if (Math.floor(nextSh) !== Math.floor(store.shield) || nextSh >= 100) {
+        set({ shield: nextSh });
+      } else {
+        set({ shield: nextSh });
+      }
+    }
+
     let moving = false;
     if (!inSuitWeapons) {
       const overdriveActive = runtime.overdriveUntil > runtime.clock;
       const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
       const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
-      const speed = jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK;
+      const thrusterMul = store.relics.includes("thruster") ? 1.28 : 1;
+      const speed = (jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK) * thrusterMul;
       MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
       moving = MOVE.lengthSq() > 0;
     if (runtime.grapplePull) {
@@ -3288,7 +3344,7 @@ export function Player() {
           const rangeMax = spec.range;
           HIT.copy(EYE).addScaledVector(AIM, rangeMax);
           addTracer(MUZ, HIT, false, "omega");
-          const zoneDmgMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
           const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           const beamDmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul;
           for (const bot of runtime.bots) {
@@ -3397,7 +3453,7 @@ export function Player() {
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
-          const zoneDmgMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
           const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           if (dynCloser && !blocked) {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);

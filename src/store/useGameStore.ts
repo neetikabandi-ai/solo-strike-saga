@@ -4,12 +4,61 @@ import type { MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
 
-export type Phase = "menu" | "bus" | "dive" | "playing" | "dead" | "won";
+export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
 export type BattleMode = "royale" | "team";
 export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
 export type TeamColor = "red" | "blue" | "green" | "yellow";
+export type SuitStyle = "classic" | "obsidian" | "emerald" | "gold";
+export const SUIT_STYLES: Record<SuitStyle, { name: string; primary: string; trim: string; glow: string }> = {
+  classic: { name: "Classic Crimson", primary: "#b91c1c", trim: "#facc15", glow: "#38bdf8" },
+  obsidian: { name: "Stealth Obsidian", primary: "#0f172a", trim: "#22d3ee", glow: "#67e8f9" },
+  emerald: { name: "Vibranium Jade", primary: "#065f46", trim: "#34d399", glow: "#bef264" },
+  gold: { name: "Midas Prime", primary: "#b45309", trim: "#fde047", glow: "#fef08a" },
+};
+export type BossRelicKind = "vampire" | "thruster" | "aegis" | "fury";
+export const BOSS_RELIC_INFO: Record<BossRelicKind, { icon: string; name: string; desc: string }> = {
+  vampire: { icon: "🩸", name: "Vampire Core", desc: "+12 HP & +8 Shield on every kill" },
+  thruster: { icon: "⚡", name: "Overclock Thrusters", desc: "+28% move & jetpack speed" },
+  aegis: { icon: "🛡", name: "Aegis Barrier", desc: "Auto-regen +3 Shield/sec" },
+  fury: { icon: "🔥", name: "Omega Fury", desc: "+20% all weapon & mech damage" },
+};
+export type CareerStats = {
+  matches: number;
+  wins: number;
+  totalKills: number;
+  totalBossKills: number;
+  totalGalactusKills: number;
+  bestKills: number;
+};
+const CAREER_KEY = "zr_career_stats_v1";
+function loadCareer(): CareerStats {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CAREER_KEY) : null;
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<CareerStats>;
+      return {
+        matches: p.matches ?? 0,
+        wins: p.wins ?? 0,
+        totalKills: p.totalKills ?? 0,
+        totalBossKills: p.totalBossKills ?? 0,
+        totalGalactusKills: p.totalGalactusKills ?? 0,
+        bestKills: p.bestKills ?? 0,
+      };
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return { matches: 0, wins: 0, totalKills: 0, totalBossKills: 0, totalGalactusKills: 0, bestKills: 0 };
+}
+function saveCareer(c: CareerStats) {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(CAREER_KEY, JSON.stringify(c));
+  } catch {
+    // ignore storage failures
+  }
+}
 export const DOMINATION_TARGET = 500;
 export type CaptureHudZone = {
   id: number;
@@ -60,6 +109,10 @@ export const STORM_DPS = [1, 2, 4, 6, 8, 10, 12];
 let squadReviveHook: (() => string | null) | null = null;
 export function registerSquadReviveHook(fn: (() => string | null) | null) {
   squadReviveHook = fn;
+}
+let spectateCheckHook: (() => boolean) | null = null;
+export function registerSpectateCheckHook(fn: (() => boolean) | null) {
+  spectateCheckHook = fn;
 }
 
 type Data = {
@@ -128,6 +181,10 @@ type Data = {
   titanMechHud: null | { hp: number; maxHp: number; x: number; z: number };
   teamZonesOwned: number;
   topKillers: TopKillerEntry[];
+  relics: BossRelicKind[];
+  deployablesCount: number;
+  spectateIdx: number;
+  spectateLabel: string;
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -146,6 +203,9 @@ type GameState = Data & {
   squadSize: SquadSize;
   battleMode: BattleMode;
   playerTeam: TeamColor;
+  suitStyle: SuitStyle;
+  career: CareerStats;
+  careerRecorded: boolean;
   customBotCount: number | null;
   stormSpeedMul: number;
   startingCredits: number;
@@ -163,6 +223,10 @@ type GameState = Data & {
   setSquadSize: (size: SquadSize) => void;
   setBattleMode: (mode: BattleMode) => void;
   setPlayerTeam: (team: TeamColor) => void;
+  setSuitStyle: (style: SuitStyle) => void;
+  recordCareerEnd: (won: boolean, galactusKill?: boolean) => void;
+  cycleSpectate: (dir: 1 | -1) => void;
+  exitSpectate: () => void;
   setCustomBotCount: (n: number | null) => void;
   setStormSpeedMul: (m: number) => void;
   setStartingCredits: (c: number) => void;
@@ -273,6 +337,10 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
     titanMechHud: null,
     teamZonesOwned: 0,
     topKillers: [],
+    relics: [],
+    deployablesCount: 0,
+    spectateIdx: 0,
+    spectateLabel: "",
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
@@ -335,6 +403,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   squadSize: 1,
   battleMode: "royale",
   playerTeam: "blue",
+  suitStyle: "classic",
+  career: loadCareer(),
+  careerRecorded: false,
   customBotCount: null,
   stormSpeedMul: 1,
   startingCredits: 100,
@@ -372,6 +443,33 @@ export const useGameStore = create<GameState>((set, get) => ({
   setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
   setBattleMode: (battleMode) => set({ battleMode, ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}) }),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
+  setSuitStyle: (suitStyle) => set({ suitStyle }),
+  recordCareerEnd: (won, galactusKill = false) => {
+    const s = get();
+    if (galactusKill) {
+      const next: CareerStats = { ...s.career, totalGalactusKills: s.career.totalGalactusKills + 1 };
+      saveCareer(next);
+      set({ career: next });
+      return;
+    }
+    if (s.careerRecorded) return;
+    const next: CareerStats = {
+      matches: s.career.matches + 1,
+      wins: s.career.wins + (won ? 1 : 0),
+      totalKills: s.career.totalKills + s.kills,
+      totalBossKills: s.career.totalBossKills + s.bossKills,
+      totalGalactusKills: s.career.totalGalactusKills,
+      bestKills: Math.max(s.career.bestKills, s.kills),
+    };
+    saveCareer(next);
+    set({ career: next, careerRecorded: true });
+  },
+  cycleSpectate: (dir) => set((s) => ({ spectateIdx: Math.max(0, s.spectateIdx + dir) })),
+  exitSpectate: () => {
+    const s = get();
+    s.recordCareerEnd(false);
+    set({ phase: "dead", paused: false });
+  },
   setCustomBotCount: (customBotCount) =>
     set((st) =>
       st.phase === "menu"
@@ -428,12 +526,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   start: () => {
     lastKillAt = 0;
     const st = get();
-    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "bus", paused: false, runSeed: Date.now() });
+    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "bus", paused: false, careerRecorded: false, runSeed: Date.now() });
   },
   reset: () => {
     lastKillAt = 0;
     const st = get();
-    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "menu", paused: false });
+    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "menu", paused: false, careerRecorded: false });
   },
   damage: (n) => {
     const s = get();
@@ -455,9 +553,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         get().pushFeed(`✚ ${roleLabel} ${savior} revived you (+65 HP & +35 Shield)!`);
         return;
       }
+      if (spectateCheckHook?.()) {
+        sound.matchResult(false);
+        set({ shield: s.shield - absorbed, health: 0, phase: "spectating", spectateIdx: 0, paused: false });
+        get().pushFeed("🎥 Eliminated — Spectating your surviving teammates!");
+        return;
+      }
       sound.matchResult(false);
+      set({ shield: s.shield - absorbed, health: 0, phase: "dead", paused: false });
+      get().recordCareerEnd(false);
+      return;
     }
-    set({ shield: s.shield - absorbed, health, ...(health <= 0 ? { phase: "dead" as const, paused: false } : {}) });
+    set({ shield: s.shield - absorbed, health });
   },
   stormDamage: (n) => {
     const s = get();
@@ -465,8 +572,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (s.inIronMan && s.ironManShield) return;
     const health = Math.max(0, s.health - n);
     sound.stormTick();
-    if (health <= 0) sound.matchResult(false);
-    set({ health, ...(health <= 0 ? { phase: "dead" as const, paused: false } : {}) });
+    if (health <= 0) {
+      if (spectateCheckHook?.()) {
+        sound.matchResult(false);
+        set({ health: 0, phase: "spectating", spectateIdx: 0, paused: false });
+        get().pushFeed("🎥 Eliminated — Spectating your surviving teammates!");
+        return;
+      }
+      sound.matchResult(false);
+      set({ health: 0, phase: "dead", paused: false });
+      get().recordCareerEnd(false);
+      return;
+    }
+    set({ health });
   },
   addKill: (name, opts) => {
     const s = get();
@@ -522,11 +640,27 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const earnedCredits = isBoss ? 200 : isLeader ? 150 : 50 + Math.min(4, streak - 1) * 20;
+    let nextRelics = s.relics;
+    let newRelicKind: BossRelicKind | null = null;
+    if (isBoss) {
+      const order: BossRelicKind[] = ["vampire", "thruster", "aegis", "fury"];
+      const pick = order.find((r) => !s.relics.includes(r)) ?? null;
+      if (pick) {
+        newRelicKind = pick;
+        nextRelics = [...s.relics, pick];
+      }
+    }
+    const hasVamp = nextRelics.includes("vampire");
+    const nextHp = hasVamp ? Math.min(100, s.health + 12) : s.health;
+    const nextSh = hasVamp ? Math.min(100, s.shield + 8) : isLeader ? Math.min(100, s.shield + 30) : s.shield;
     set({
       kills: s.kills + 1,
       bossKills: s.bossKills + (isBoss ? 1 : 0),
       leaderKills: s.leaderKills + (isLeader ? 1 : 0),
       credits: s.credits + earnedCredits,
+      relics: nextRelics,
+      health: nextHp,
+      shield: nextSh,
       streak,
       streakText: streakLabel,
       streakAt: streakLabel ? now : s.streakAt,
@@ -538,6 +672,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       shield: isLeader ? Math.min(100, s.shield + 30) : s.shield,
       jetpackFuel: nextFuel,
     });
+    if (newRelicKind) {
+      const info = BOSS_RELIC_INFO[newRelicKind];
+      get().pushFeed(`✨ BOSS RELIC UNLOCKED: ${info.icon} ${info.name} (${info.desc})!`);
+    }
     if (isBoss) {
       get().pushFeed(
         bossEquipped

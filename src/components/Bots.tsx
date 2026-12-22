@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -198,19 +198,21 @@ export function Bots() {
   const runSeed = useGameStore((s) => s.runSeed);
   const [, force] = useState(0);
   const lbAccum = useRef(0);
+  const bossPowerCds = useRef<Map<number, number>>(new Map());
 
   // Re-mount every bot when a new match starts.
   useEffect(() => {
     pooledBotIds.fill(-1);
     isPooledMask.fill(0);
+    bossPowerCds.current.clear();
     force((n) => n + 1);
   }, [runSeed]);
 
   useFrame(({ camera }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const store = useGameStore.getState();
-    if (store.paused || (store.phase !== "playing" && store.phase !== "bus" && store.phase !== "dive")) return;
-    const matchActive = store.phase === "playing";
+    if (store.paused || (store.phase !== "playing" && store.phase !== "bus" && store.phase !== "dive" && store.phase !== "spectating")) return;
+    const matchActive = store.phase === "playing" || store.phase === "spectating";
     const busFrac = Math.min(1.15, runtime.clock / Math.max(1, runtime.bus.dur));
     busPos(busFrac, TARGET);
     const busNowX = TARGET.x;
@@ -1403,6 +1405,43 @@ export function Bots() {
             detonateDynamite(baitDyn, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
           }
         } else if (engaged && enemyDist < effFireRange) {
+          if (bot.isBoss) {
+            const pCd = (bossPowerCds.current.get(bot.id) ?? 4.5) - dt;
+            if (pCd <= 0) {
+              bossPowerCds.current.set(bot.id, 7.5);
+              const pKind = bot.id % 3;
+              if (pKind === 0) {
+                TARGET.set(enemyX, (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.25, enemyZ);
+                addTracer(EYE, TARGET, true, "rail");
+                sound.gunshot("railgun", 0.75);
+                if (fightPlayer) store.damage(24);
+                else if (targetingAlly && fightAlly) hurtAlly(fightAlly, 34, bot.name);
+                else if (foe && hurtBot(foe, 48)) { bot.kills++; store.pushFeed(`${bot.name} (Rail Snipe) eliminated ${foe.name}`); }
+              } else if (pKind === 1 && enemyDist < 28) {
+                runtime.blasts.push({ x: bot.pos.x, y: bot.pos.y + 0.8, z: bot.pos.z, life: 0.8, radius: 22 });
+                sound.explosion("dynamite", toPlayer);
+                if (!playerCloaked && Math.hypot(player.x - bot.pos.x, player.z - bot.pos.z) < 22) store.damage(26);
+                for (const o of runtime.bots) {
+                  if (o !== bot && o.alive && (!teamMode || o.team !== bot.team) && Math.hypot(o.pos.x - bot.pos.x, o.pos.z - bot.pos.z) < 22 && hurtBot(o, 65)) {
+                    bot.kills++;
+                  }
+                }
+              } else if (pKind === 2) {
+                const dx = enemyX - bot.pos.x;
+                const dz = enemyZ - bot.pos.z;
+                const d = Math.max(1, Math.hypot(dx, dz));
+                sound.missileLaunch();
+                runtime.rockets.push({
+                  id: Date.now() + Math.random(),
+                  x: EYE.x, y: EYE.y + 0.4, z: EYE.z,
+                  vx: (dx / d) * 62, vy: 4.5, vz: (dz / d) * 62,
+                  life: 3.0, shooterBotId: bot.id, shooterAllyId: null,
+                });
+              }
+            } else {
+              bossPowerCds.current.set(bot.id, pCd);
+            }
+          }
           bot.fireCd = (bot.burst > 0 ? (teamMode ? 0.1 : 0.13) : (teamMode ? 0.65 + Math.random() * 0.45 : 1.1 + Math.random() * 1.2)) * tune.fireRateMul;
           if (bot.burst > 0) bot.burst--;
           else bot.burst = teamMode ? 3 : 2 + Math.floor(Math.random() * 3);
@@ -2009,6 +2048,51 @@ export function Bots() {
         useGameStore.setState({ teamCounts: teamAlive });
       }
     }
+    // ---- Auto Defense Laser Turrets AI ---------------------------
+    if (runtime.turrets.length > 0) {
+      let expiredTurrets = false;
+      for (let ti = runtime.turrets.length - 1; ti >= 0; ti--) {
+        const tu = runtime.turrets[ti]!;
+        tu.life -= dt;
+        tu.fireCd -= dt;
+        if (tu.life <= 0 || tu.hp <= 0) {
+          runtime.turrets.splice(ti, 1);
+          expiredTurrets = true;
+          continue;
+        }
+        if (tu.fireCd <= 0) {
+          let bestB: Bot | null = null;
+          let bestD = 135;
+          EYE.set(tu.x, tu.y + 1.5, tu.z);
+          for (const b of runtime.bots) {
+            if (!b.alive || !b.landed || !isHostileToBot(b, tu.team)) continue;
+            const d = Math.hypot(b.pos.x - tu.x, b.pos.y + 1 - EYE.y, b.pos.z - tu.z);
+            if (d < bestD) { bestD = d; bestB = b; }
+          }
+          if (bestB) {
+            tu.fireCd = 0.42;
+            tu.yaw = turnToward(tu.yaw, Math.atan2(-(bestB.pos.x - tu.x), -(bestB.pos.z - tu.z)), 20, dt);
+            TARGET.set(bestB.pos.x, bestB.pos.y + 1.1, bestB.pos.z);
+            addTracer(EYE, TARGET, false, "rail");
+            sound.distantShot(Math.hypot(tu.x - player.x, tu.z - player.z));
+            if (hurtBot(bestB, 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader });
+          } else if (runtime.titanMech.active && !runtime.titanMech.defeated) {
+            const tm = runtime.titanMech;
+            if (Math.hypot(tm.x - tu.x, tm.z - tu.z) < 165) {
+              tu.fireCd = 0.45;
+              tu.yaw = turnToward(tu.yaw, Math.atan2(-(tm.x - tu.x), -(tm.z - tu.z)), 20, dt);
+              TARGET.set(tm.x, tm.y + 42, tm.z);
+              addTracer(EYE, TARGET, false, "rail");
+              hurtTitanMech(45, true);
+            }
+          }
+        }
+      }
+      if (expiredTurrets) {
+        useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
+      }
+    }
+
     const enemyAliveCount = teamMode ? (aliveBots - teamAlive[playerTeam]) : aliveBots;
     lbAccum.current += dt;
     if (lbAccum.current >= 0.7 || (enemyAliveCount === 0 && store.phase === "playing")) {
@@ -2025,9 +2109,13 @@ export function Bots() {
       entries.sort((a, b) => b.kills - a.kills || Number(!!b.isPlayer) - Number(!!a.isPlayer));
       useGameStore.setState({ topKillers: entries.slice(0, 5) });
     }
-    if (enemyAliveCount === 0 && store.phase === "playing") {
+    if (enemyAliveCount === 0 && (store.phase === "playing" || store.phase === "spectating")) {
       sound.matchResult(true);
+      store.recordCareerEnd(true);
       useGameStore.setState({ phase: "won", alive: teamMode ? teamAlive[playerTeam] + 1 : 1 });
+    } else if (store.phase === "spectating") {
+      const anyMate = runtime.allies.some((a) => a.alive) || (teamMode && teamAlive[playerTeam] > 0);
+      if (!anyMate) store.exitSpectate();
     }
 
     if (runtime.bots.length > 150) {

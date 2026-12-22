@@ -8,7 +8,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { RARITY, WEAPONS } from "../lib/weapons";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1126,6 +1126,26 @@ function MobileTouchControls({
               🚀 JET
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlock();
+              tapKey("KeyB");
+            }}
+            className="rounded-lg border border-amber-300/70 bg-amber-950/80 px-2.5 py-1.5 text-[11px] font-black text-amber-200"
+          >
+            💰 SHOP
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlock();
+              tapKey("KeyT");
+            }}
+            className="rounded-lg border border-sky-300/70 bg-sky-950/80 px-2.5 py-1.5 text-[11px] font-black text-sky-200"
+          >
+            🧭 ORD
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
@@ -1168,7 +1188,21 @@ function MobileTouchControls({
                   upHeld ? "border-white bg-white text-black" : "border-white/25 bg-black/60 text-white"
                 }`}
               >
-                ⬆ {inIronMan || jetpackActive ? "UP" : vehicleName ? "MSL" : "JMP"}
+                ⬆ {inIronMan || jetpackActive ? "UP" : vehicleName?.startsWith("Hulkbuster") ? "RKT" : vehicleName ? "MSL" : "JMP"}
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  sound.unlock();
+                  holdKey("ShiftLeft", true);
+                }}
+                onPointerUp={() => holdKey("ShiftLeft", false)}
+                onPointerCancel={() => holdKey("ShiftLeft", false)}
+                className="rounded-lg border border-amber-400/50 bg-black/60 px-2.5 py-2 text-xs font-black text-amber-200 shadow active:bg-amber-400 active:text-black"
+              >
+                ⚡BST
               </button>
               <button
                 type="button"
@@ -1337,8 +1371,8 @@ export function HUD() {
         }
         return;
       }
-      if (runtime.shopOpen && /^Digit[1-8]$/.test(e.code)) {
-        const idx = Number(e.code.replace("Digit", "")) - 1;
+      if (runtime.shopOpen && (/^Digit[0-9]$/.test(e.code) || e.code === "Minus")) {
+        const idx = e.code === "Digit0" ? 9 : e.code === "Minus" ? 10 : Number(e.code.replace("Digit", "")) - 1;
         const item = SHOP_CATALOG[idx];
         if (item && buyShopReward(item.id)) {
           runtime.shopOpen = false;
@@ -1381,7 +1415,7 @@ export function HUD() {
   }, [s.streakAt]);
 
   useEffect(() => {
-    if (s.phase === "menu" || s.phase === "dead" || s.phase === "won") {
+    if (s.phase === "menu" || s.phase === "dead" || s.phase === "won" || s.phase === "spectating") {
       runtime.tpOpen = false;
       runtime.shopOpen = false;
       runtime.cmdOpen = false;
@@ -1702,7 +1736,35 @@ export function HUD() {
               ) · P / Esc pause · N mute audio
             </li>
           </ul>
-          <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/45 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <span className="text-amber-300">🏆 {s.career.wins}W / {s.career.matches}M</span>
+              <span>⚔️ {s.career.totalKills} Kills</span>
+              <span>👑 {s.career.totalBossKills} Bosses</span>
+              <span>🌌 {s.career.totalGalactusKills} Galactus</span>
+              <span className="text-muted-foreground">Best {s.career.bestKills}K</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] font-bold text-muted-foreground mr-1">Suit:</span>
+              {(["classic", "obsidian", "emerald", "gold"] as SuitStyle[]).map((stKey) => {
+                const pal = SUIT_STYLES[stKey];
+                return (
+                  <button
+                    key={stKey}
+                    type="button"
+                    onClick={() => { sound.uiClick(); s.setSuitStyle(stKey); }}
+                    className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-black ${
+                      s.suitStyle === stKey ? "border-white bg-white/15 text-white" : "border-border bg-card text-muted-foreground"
+                    }`}
+                  >
+                    <span className="inline-block h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: pal.primary }} />
+                    {pal.name.split(" ")[1] ?? pal.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
             <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
             <input
               type="range"
@@ -1734,6 +1796,41 @@ export function HUD() {
               {s.muted ? "🔇 Muted" : "🔊 Sound"}
             </button>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (s.phase === "spectating") {
+    return (
+      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 font-mono text-foreground">
+        <div className="mx-auto flex items-center gap-3 rounded-lg border border-sky-400/70 bg-card/90 px-4 py-2 shadow-xl">
+          <span className="animate-pulse text-xs font-black text-sky-300">🎥 SPECTATING TEAMMATE</span>
+          <span className="text-sm font-black">{s.spectateLabel || "Surviving Ally"}</span>
+          <span className="rounded bg-secondary px-2 py-0.5 text-xs font-bold">Alive {s.alive}</span>
+        </div>
+        <div className="pointer-events-auto mx-auto mb-4 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-card/90 p-2.5 shadow-2xl">
+          <button
+            type="button"
+            onClick={() => tapKey("ArrowLeft")}
+            className="rounded border border-sky-400/60 bg-sky-950/80 px-3 py-1.5 text-xs font-black text-sky-200 active:scale-95"
+          >
+            ◀ Prev (A)
+          </button>
+          <button
+            type="button"
+            onClick={() => tapKey("ArrowRight")}
+            className="rounded border border-sky-400/60 bg-sky-950/80 px-3 py-1.5 text-xs font-black text-sky-200 active:scale-95"
+          >
+            Next (D) ▶
+          </button>
+          <button
+            type="button"
+            onClick={() => s.exitSpectate()}
+            className="rounded border border-rose-400/70 bg-rose-700 px-4 py-1.5 text-xs font-black text-white active:scale-95"
+          >
+            Match Summary
+          </button>
         </div>
       </div>
     );
@@ -1835,7 +1932,7 @@ export function HUD() {
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-black tracking-wider text-amber-300 sm:text-2xl">⚔️ TACTICAL UPGRADE SHOP</h2>
-                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-8 or click</p>
+                <p className="text-xs text-muted-foreground">Earn War Credits from kills, bosses, vehicles &amp; Zone captures · Keys 1-9, 0, - or click</p>
               </div>
               <div className="flex items-center gap-3">
                 <span className="rounded bg-amber-500 px-3 py-1 text-sm font-black text-black">💰 {s.credits} Cr</span>
@@ -1865,7 +1962,7 @@ export function HUD() {
                   >
                     <div>
                       <div className="text-sm font-black">
-                        [{idx + 1}] {item.icon} {item.name}
+                        [{idx === 9 ? "0" : idx === 10 ? "-" : idx + 1}] {item.icon} {item.name}
                       </div>
                       <div className="text-[11px] opacity-80">{item.desc}</div>
                     </div>
@@ -1937,7 +2034,35 @@ export function HUD() {
               <span>Kills: {s.kills}</span>
               <span>Bosses: {s.bossKills}/{getBossCount(s.mapId)}</span>
             </div>
-            <div className="mt-4 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/45 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <span className="text-amber-300">🏆 {s.career.wins}W / {s.career.matches}M</span>
+              <span>⚔️ {s.career.totalKills} Kills</span>
+              <span>👑 {s.career.totalBossKills} Bosses</span>
+              <span>🌌 {s.career.totalGalactusKills} Galactus</span>
+              <span className="text-muted-foreground">Best {s.career.bestKills}K</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] font-bold text-muted-foreground mr-1">Suit:</span>
+              {(["classic", "obsidian", "emerald", "gold"] as SuitStyle[]).map((stKey) => {
+                const pal = SUIT_STYLES[stKey];
+                return (
+                  <button
+                    key={stKey}
+                    type="button"
+                    onClick={() => { sound.uiClick(); s.setSuitStyle(stKey); }}
+                    className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-black ${
+                      s.suitStyle === stKey ? "border-white bg-white/15 text-white" : "border-border bg-card text-muted-foreground"
+                    }`}
+                  >
+                    <span className="inline-block h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: pal.primary }} />
+                    {pal.name.split(" ")[1] ?? pal.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
               <span>🔊 {Math.round(s.volume * 100)}%</span>
               <input
                 type="range"
@@ -2308,8 +2433,16 @@ export function HUD() {
         </div>
       )}
       <div className="absolute bottom-2 left-1/2 flex w-[min(96vw,540px)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-4 sm:w-auto sm:gap-2">
-        {(s.wingmanLeft > 0 || s.overchargeLeft > 0 || (!s.inIronMan && !s.vehicleName)) && (
+        {(s.wingmanLeft > 0 || s.overchargeLeft > 0 || s.relics.length > 0 || (!s.inIronMan && !s.vehicleName)) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-black">
+            {s.relics.map((rk) => {
+              const info = BOSS_RELIC_INFO[rk];
+              return (
+                <span key={rk} className="rounded border border-amber-400/70 bg-amber-950/85 px-2 py-0.5 text-amber-200" title={info.desc}>
+                  {info.icon} {info.name}
+                </span>
+              );
+            })}
             {s.wingmanLeft > 0 && (
               <span className="rounded border border-cyan-400/70 bg-cyan-950/85 px-2 py-0.5 text-cyan-200">
                 🤖 DRONE {s.wingmanLeft}s
