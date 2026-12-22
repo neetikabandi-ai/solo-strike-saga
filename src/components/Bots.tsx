@@ -2,14 +2,14 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, isEmpStunned, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
 import { isInMegaLava } from "../lib/mega";
 import { sound } from "../lib/sound";
 import { makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, updateHydrofoilSpeed, updateShipSpeed, updateSubmarineSpeed } from "../lib/naval";
-import { STORM_DPS, TEAM_COLORS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { STORM_DPS, TEAM_COLORS, useGameStore, type TeamColor, type TopKillerEntry } from "../store/useGameStore";
 import { Soldier, type SoldierClip } from "./Soldier";
 
 const SIGHT = 55;
@@ -197,6 +197,7 @@ const PC = new THREE.Color();
 export function Bots() {
   const runSeed = useGameStore((s) => s.runSeed);
   const [, force] = useState(0);
+  const lbAccum = useRef(0);
 
   // Re-mount every bot when a new match starts.
   useEffect(() => {
@@ -691,6 +692,7 @@ export function Bots() {
             if (Math.random() < 0.25 * tune.accMul) {
               if (fightPlayer) store.damage(6);
               else if (foe && hurtBot(foe, 18)) {
+                bot.kills++;
                 store.pushFeed(`${bot.name} (${aircraft.kind === "jet" ? "Jet" : "Heli"}) eliminated ${foe.name}`);
                 if (bot.target === foe.id) bot.target = -1;
               }
@@ -867,6 +869,7 @@ export function Bots() {
               for (const o of runtime.bots) {
                 if (o === bot || !o.alive || (teamMode && o.team === bot.team)) continue;
                 if (Math.hypot(o.pos.x - im.x, o.pos.y - im.y, o.pos.z - im.z) <= 22 && hurtBot(o, tickDmg)) {
+                  bot.kills++;
                   store.pushFeed(`${bot.name} (Iron Man Poison) eliminated ${o.name}`);
                 }
               }
@@ -1431,6 +1434,7 @@ export function Bots() {
                 foe.aware = true;
                 if (foe.target < 0) foe.target = bot.id;
                 if (hurtBot(foe, (9 + Math.random() * 8) * dmgScale)) {
+                  bot.kills++;
                   if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
                   store.pushFeed(`${bot.name} eliminated ${foe.name}`);
                   if (bot.target === foe.id) bot.target = -1;
@@ -1438,6 +1442,21 @@ export function Bots() {
               }
             }
           }
+        } else if (
+          runtime.titanMech.active &&
+          !runtime.titanMech.defeated &&
+          (friendlyToPlayer || bot.isLeader || bot.isBoss) &&
+          bot.fireCd <= 0 &&
+          Math.hypot(runtime.titanMech.x - bot.pos.x, runtime.titanMech.z - bot.pos.z) < 220
+        ) {
+          // Friendly Tribes, Leaders & Bosses focus-fire Cosmic Galactus!
+          const tm = runtime.titanMech;
+          bot.fireCd = 0.72 + Math.random() * 0.45;
+          bot.yaw = turnToward(bot.yaw, Math.atan2(tm.x - bot.pos.x, tm.z - bot.pos.z), 12, dt);
+          TARGET.set(tm.x + (Math.random() - 0.5) * 6, tm.y + 42 + (Math.random() - 0.5) * 14, tm.z + (Math.random() - 0.5) * 6);
+          addTracer(EYE, TARGET, !friendlyToPlayer, friendlyToPlayer ? "ally" : "rail");
+          sound.distantShot(toPlayer);
+          hurtTitanMech(18, friendlyToPlayer);
         }
       }
 
@@ -1640,6 +1659,7 @@ export function Bots() {
                 v.speed *= 0.45;
               }
               if (targetBot && targetDist < 5.5 && v.speed > 12 && hurtBot(targetBot, 85)) {
+                ally.kills++;
                 store.pushFeed(`✚ ${ally.name} ran over ${targetBot.name}!`);
                 useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
                 ally.targetBotId = -1;
@@ -1730,6 +1750,7 @@ export function Bots() {
                 TARGET.set(targetBot.pos.x, targetBot.pos.y + 1.2, targetBot.pos.z);
                 addTracer(EYE, TARGET, false, "ally");
                 if (hurtBot(targetBot, 28)) {
+                  ally.kills++;
                   store.pushFeed(`✚ ${ally.name} (${jet ? "Jet" : "Heli"}) eliminated ${targetBot.name}`);
                   useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
                   ally.targetBotId = -1;
@@ -1940,10 +1961,25 @@ export function Bots() {
           const dmg = targetDist < 26 ? 36 : 24;
           store.recordDamageDealt(dmg);
           if (hurtBot(targetBot, dmg)) {
+            ally.kills++;
             store.pushFeed(`✚ Squadmate ${ally.name} eliminated ${targetBot.name}`);
             useGameStore.setState({ kills: useGameStore.getState().kills + 1 });
             ally.targetBotId = -1;
           }
+        } else if (
+          runtime.titanMech.active &&
+          !runtime.titanMech.defeated &&
+          ally.fireCd <= 0 &&
+          Math.hypot(runtime.titanMech.x - ally.pos.x, runtime.titanMech.z - ally.pos.z) < 240
+        ) {
+          const tm = runtime.titanMech;
+          ally.fireCd = ally.burst > 0 ? 0.14 : 0.65;
+          ally.burst = ally.burst > 0 ? ally.burst - 1 : 3;
+          ally.yaw = turnToward(ally.yaw, Math.atan2(tm.x - ally.pos.x, tm.z - ally.pos.z), 12, dt);
+          TARGET.set(tm.x + (Math.random() - 0.5) * 5, tm.y + 42 + (Math.random() - 0.5) * 12, tm.z + (Math.random() - 0.5) * 5);
+          addTracer(EYE, TARGET, false, "ally");
+          sound.distantShot(distToPlayer);
+          hurtTitanMech(26, true);
         }
 
         const prevHud = store.allyStatus[ally.id];
@@ -1974,6 +2010,21 @@ export function Bots() {
       }
     }
     const enemyAliveCount = teamMode ? (aliveBots - teamAlive[playerTeam]) : aliveBots;
+    lbAccum.current += dt;
+    if (lbAccum.current >= 0.7 || (enemyAliveCount === 0 && store.phase === "playing")) {
+      lbAccum.current = 0;
+      const entries: TopKillerEntry[] = [
+        { id: "player", name: "YOU", kills: store.kills, isPlayer: true, team: teamMode ? playerTeam : null },
+      ];
+      for (const a of runtime.allies) {
+        if (a.kills > 0) entries.push({ id: `ally-${a.id}`, name: `${a.name} (Ally)`, kills: a.kills, team: teamMode ? playerTeam : null });
+      }
+      for (const b of runtime.bots) {
+        if (b.kills > 0) entries.push({ id: `bot-${b.id}`, name: b.name, kills: b.kills, isBoss: b.isBoss, isLeader: b.isLeader, team: b.team });
+      }
+      entries.sort((a, b) => b.kills - a.kills || Number(!!b.isPlayer) - Number(!!a.isPlayer));
+      useGameStore.setState({ topKillers: entries.slice(0, 5) });
+    }
     if (enemyAliveCount === 0 && store.phase === "playing") {
       sound.matchResult(true);
       useGameStore.setState({ phase: "won", alive: teamMode ? teamAlive[playerTeam] + 1 : 1 });

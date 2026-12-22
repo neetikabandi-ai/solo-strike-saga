@@ -30,6 +30,15 @@ export const TEAM_COLORS: Record<TeamColor, { name: string; hex: string; light: 
 export type FeedEntry = { id: number; text: string };
 export type AllyHudStatus = { id: number; name: string; health: number; maxHealth: number; alive: boolean; revivesLeft: number };
 export type AllyTpRequest = { allyId?: number; botId?: number; allyName: string; health: number; maxHealth: number; expiresAt: number };
+export type TopKillerEntry = {
+  id: string;
+  name: string;
+  kills: number;
+  isPlayer?: boolean;
+  isBoss?: boolean;
+  isLeader?: boolean;
+  team?: TeamColor | null;
+};
 
 export const JETPACK_MAX_FUEL = 300;
 export const TOTAL_BOTS = 119;
@@ -117,6 +126,8 @@ type Data = {
   overchargeLeft: number;
   grappleReadyIn: number;
   titanMechHud: null | { hp: number; maxHp: number; x: number; z: number };
+  teamZonesOwned: number;
+  topKillers: TopKillerEntry[];
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
@@ -135,6 +146,12 @@ type GameState = Data & {
   squadSize: SquadSize;
   battleMode: BattleMode;
   playerTeam: TeamColor;
+  customBotCount: number | null;
+  stormSpeedMul: number;
+  startingCredits: number;
+  infiniteAmmoMutator: boolean;
+  lowGravityMutator: boolean;
+  instantGalactus: boolean;
   volume: number;
   muted: boolean;
   toggleMute: () => void;
@@ -146,6 +163,12 @@ type GameState = Data & {
   setSquadSize: (size: SquadSize) => void;
   setBattleMode: (mode: BattleMode) => void;
   setPlayerTeam: (team: TeamColor) => void;
+  setCustomBotCount: (n: number | null) => void;
+  setStormSpeedMul: (m: number) => void;
+  setStartingCredits: (c: number) => void;
+  setInfiniteAmmoMutator: (v: boolean) => void;
+  setLowGravityMutator: (v: boolean) => void;
+  setInstantGalactus: (v: boolean) => void;
   setTribeOrder: (order: TribeOrder) => void;
   spendCredits: (amount: number) => boolean;
   addCredits: (amount: number) => void;
@@ -169,7 +192,8 @@ type GameState = Data & {
 let feedId = 0;
 let lastKillAt = 0;
 
-function initial(mapId: MapId = "city"): Data {
+function initial(mapId: MapId = "city", startingCredits = 100, botOverride: number | null = null): Data {
+  const totalBots = botOverride ?? getTotalBots(mapId);
   return {
     health: 100,
     shield: 0,
@@ -219,7 +243,7 @@ function initial(mapId: MapId = "city"): Data {
     vehicleHp: 0,
     vehicleMaxHp: 0,
     vehicleName: null,
-    alive: getTotalBots(mapId) + 1,
+    alive: totalBots + 1,
     zoneRadius: getStartZone(mapId),
     zoneNext: getStartZone(mapId),
     zoneX: 0,
@@ -241,12 +265,14 @@ function initial(mapId: MapId = "city"): Data {
     teamScores: { red: 0, blue: 0, green: 0, yellow: 0 },
     captureZones: [],
     tribeOrder: "follow",
-    credits: 100,
+    credits: startingCredits,
     overdriveLeft: 0,
     wingmanLeft: 0,
     overchargeLeft: 0,
     grappleReadyIn: 0,
     titanMechHud: null,
+    teamZonesOwned: 0,
+    topKillers: [],
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
@@ -309,6 +335,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   squadSize: 1,
   battleMode: "royale",
   playerTeam: "blue",
+  customBotCount: null,
+  stormSpeedMul: 1,
+  startingCredits: 100,
+  infiniteAmmoMutator: false,
+  lowGravityMutator: false,
+  instantGalactus: false,
   volume: sound.getVolume(),
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
@@ -320,7 +352,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setMap: (mapId) =>
     set((st) =>
       st.phase === "menu"
-        ? { mapId, alive: getTotalBots(mapId) + 1, zoneRadius: getStartZone(mapId), zoneNext: getStartZone(mapId) }
+        ? { mapId, alive: (st.customBotCount ?? getTotalBots(mapId)) + 1, zoneRadius: getStartZone(mapId), zoneNext: getStartZone(mapId) }
         : { mapId },
     ),
   setVehicleMode: (vehicleMode) =>
@@ -340,6 +372,18 @@ export const useGameStore = create<GameState>((set, get) => ({
   setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
   setBattleMode: (battleMode) => set({ battleMode, ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}) }),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
+  setCustomBotCount: (customBotCount) =>
+    set((st) =>
+      st.phase === "menu"
+        ? { customBotCount, alive: (customBotCount ?? getTotalBots(st.mapId)) + 1 }
+        : { customBotCount },
+    ),
+  setStormSpeedMul: (stormSpeedMul) => set({ stormSpeedMul }),
+  setStartingCredits: (startingCredits) =>
+    set((st) => (st.phase === "menu" ? { startingCredits, credits: startingCredits } : { startingCredits })),
+  setInfiniteAmmoMutator: (infiniteAmmoMutator) => set({ infiniteAmmoMutator }),
+  setLowGravityMutator: (lowGravityMutator) => set({ lowGravityMutator }),
+  setInstantGalactus: (instantGalactus) => set({ instantGalactus }),
   setTribeOrder: (tribeOrder) => {
     sound.uiClick();
     const label =
@@ -383,11 +427,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   ...initial("city"),
   start: () => {
     lastKillAt = 0;
-    set({ ...initial(get().mapId), phase: "bus", paused: false, runSeed: Date.now() });
+    const st = get();
+    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "bus", paused: false, runSeed: Date.now() });
   },
   reset: () => {
     lastKillAt = 0;
-    set({ ...initial(get().mapId), phase: "menu", paused: false });
+    const st = get();
+    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "menu", paused: false });
   },
   damage: (n) => {
     const s = get();

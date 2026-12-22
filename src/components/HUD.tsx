@@ -442,6 +442,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, tank };
     onClose();
   };
+  const goMech = (mech: number) => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, mech };
+    onClose();
+  };
   const goIronMan = (ironMan: number) => {
     sound.uiClick();
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, ironMan };
@@ -693,6 +698,31 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
                   <div className="text-[10px] opacity-80">
                     ({Math.round(im.x)}, {Math.round(im.z)}) · {im.locked ? "Occupied from start · Cannot remove pilot" : im.soloOnly ? "Player Reserved" : "Bot-Capable (2-9)"}
                   </div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {runtime.mechs.length > 0 && (
+          <>
+            <h3 className="mb-2 text-xs font-bold uppercase text-rose-400">Hulkbuster Mechs · Twin Gatlings &amp; Stomp Rockets</h3>
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {runtime.mechs.map((bm, i) => (
+                <button
+                  key={bm.id}
+                  disabled={bm.destroyed}
+                  onClick={() => goMech(i)}
+                  className={`rounded border border-border px-3 py-2 text-left text-sm transition-colors ${bm.destroyed ? "bg-muted opacity-40 cursor-not-allowed" : "bg-secondary hover:bg-primary hover:text-primary-foreground"}`}
+                >
+                  <div className="font-bold flex items-center justify-between">
+                    <span>🤖 {bm.name}</span>
+                    {bm.destroyed ? (
+                      <span className="text-[10px] bg-destructive text-destructive-foreground px-1.5 py-0.5 rounded">WRECKED</span>
+                    ) : runtime.mech === i ? (
+                      <span className="text-[10px] bg-amber-400 text-black px-1.5 py-0.5 rounded font-black">YOU</span>
+                    ) : null}
+                  </div>
+                  <div className="text-[10px] opacity-70">({Math.round(bm.x)}, {Math.round(bm.z)}) · HP {Math.round(bm.hp)}/{bm.maxHp}</div>
                 </button>
               ))}
             </div>
@@ -1395,7 +1425,7 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
-          <p className="mt-2 text-muted-foreground">Solo vs {getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
+          <p className="mt-2 text-muted-foreground">Solo vs {s.customBotCount ?? getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
 
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
@@ -1525,6 +1555,95 @@ export function HUD() {
               ))}
             </div>
           )}
+          <div className="mt-3 rounded-lg border border-amber-400/35 bg-secondary/45 p-3 text-left text-xs">
+            <div className="mb-2 flex items-center justify-between font-black uppercase tracking-wider text-amber-300">
+              <span>🎛️ Custom Match Mutators</span>
+              <span className="text-[10px] font-bold text-muted-foreground">Applies on Drop In</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div>
+                <div className="mb-1 text-[10px] font-bold text-muted-foreground">Bots ({s.customBotCount ?? getTotalBots(s.mapId)})</div>
+                <div className="flex flex-wrap gap-1">
+                  {([null, 40, 120, 250, 450, 600] as const).map((cnt) => (
+                    <button
+                      key={cnt ?? "def"}
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setCustomBotCount(cnt); }}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                        s.customBotCount === cnt ? "border-amber-400 bg-amber-400 text-black" : "border-border bg-card text-card-foreground"
+                      }`}
+                    >
+                      {cnt === null ? "Auto" : cnt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] font-bold text-muted-foreground">Storm Speed</div>
+                <div className="flex flex-wrap gap-1">
+                  {([0.5, 1, 2, 3] as const).map((mul) => (
+                    <button
+                      key={mul}
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setStormSpeedMul(mul); }}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                        s.stormSpeedMul === mul ? "border-purple-400 bg-purple-500 text-white" : "border-border bg-card text-card-foreground"
+                      }`}
+                    >
+                      {mul}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="mb-1 text-[10px] font-bold text-muted-foreground">Starting Credits</div>
+                <div className="flex flex-wrap gap-1">
+                  {([100, 300, 600, 1500, 3000] as const).map((cr) => (
+                    <button
+                      key={cr}
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setStartingCredits(cr); }}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                        s.startingCredits === cr ? "border-emerald-400 bg-emerald-500 text-black" : "border-border bg-card text-card-foreground"
+                      }`}
+                    >
+                      {cr}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setInfiniteAmmoMutator(!s.infiniteAmmoMutator); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.infiniteAmmoMutator ? "border-cyan-400 bg-cyan-500 text-black" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.infiniteAmmoMutator ? "✓ ∞ Infinite Mag" : "∞ Infinite Mag"}
+              </button>
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setLowGravityMutator(!s.lowGravityMutator); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.lowGravityMutator ? "border-indigo-400 bg-indigo-500 text-white" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.lowGravityMutator ? "✓ 🌙 Low Gravity (0.5g)" : "🌙 Low Gravity"}
+              </button>
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setInstantGalactus(!s.instantGalactus); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.instantGalactus ? "border-fuchsia-400 bg-fuchsia-500 text-white" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.instantGalactus ? "✓ 🌌 Instant Galactus" : "🌌 Instant Galactus"}
+              </button>
+            </div>
+          </div>
+
           <p className="mt-2 text-xs text-muted-foreground">
             {s.vehicleMode === "off"
               ? `${mapLabel} · Pure infantry vs ${getTotalBots(s.mapId)} bots (incl. ${getBossCount(s.mapId)} Gold Bosses!).`
@@ -1554,8 +1673,8 @@ export function HUD() {
             <li>1-3 weapons · 4 shield · 5 medkit · 6 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
             {(s.vehicleMode === "all" || s.vehicleMode === "only") && (
               <>
-                <li>E enter/exit 4 Iron Man suits (1-9 powers), buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
-                <li>E fly aircraft · Jets/Helis & bots drop nukes · Shoot enemy vehicles to blow them up!</li>
+                <li>E enter/exit Iron Man suits (1-9 powers), Hulkbuster Mechs, buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
+                <li>E fly aircraft · Jets/Helis &amp; bots drop nukes · Shoot enemy vehicles to blow them up!</li>
               </>
             )}
             {s.vehicleMode === "normal" && (
@@ -1668,6 +1787,26 @@ export function HUD() {
             Dynamites Detonated: {s.dynamiteDetonated}
             {s.battleMode === "team" ? ` · Enemy Leaders Slain: ${s.leaderKills} / 3` : ""}
           </div>
+          {s.topKillers.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-400/40 bg-secondary/50 p-3 text-left text-xs">
+              <div className="mb-1.5 font-black uppercase tracking-wider text-amber-300">🏆 Top Eliminators Podium</div>
+              <div className="space-y-1">
+                {s.topKillers.map((tk, idx) => (
+                  <div
+                    key={tk.id}
+                    className={`flex items-center justify-between rounded px-2 py-0.5 font-bold ${
+                      tk.isPlayer ? "bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/60" : "bg-black/25 text-card-foreground"
+                    }`}
+                  >
+                    <span className="truncate">
+                      {idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`} {tk.name}
+                    </span>
+                    <span className="ml-2 shrink-0 font-black">{tk.kills} K</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             onClick={returnToMenu}
             className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
@@ -1999,6 +2138,11 @@ export function HUD() {
                 })}
               </div>
             )}
+            {s.teamZonesOwned > 0 && (
+              <div className="rounded bg-emerald-950/85 px-1.5 py-0.5 text-center text-[9px] font-black text-emerald-300">
+                ⚡ {s.teamZonesOwned}/4 ZONES · {s.teamZonesOwned >= 2 ? "+20% DMG + Cr · " : ""}REGEN{s.teamZonesOwned >= 3 ? " + MYTHIC DROPS" : ""}
+              </div>
+            )}
           </div>
         )}
         {s.stormLabel && (
@@ -2070,6 +2214,17 @@ export function HUD() {
                     style={{ width: `${a.alive ? Math.max(0, Math.min(100, (a.health / a.maxHealth) * 100)) : 0}%` }}
                   />
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {s.topKillers.length > 0 && (
+          <div className="mt-1.5 hidden w-52 rounded border border-amber-400/40 bg-card/80 p-2 text-[10px] sm:block">
+            <div className="mb-1 font-black uppercase tracking-wider text-amber-300">🏆 Top Eliminators</div>
+            {s.topKillers.map((tk, idx) => (
+              <div key={tk.id} className={`flex items-center justify-between py-0.5 font-bold ${tk.isPlayer ? "text-amber-300" : "text-foreground/85"}`}>
+                <span className="truncate">{idx + 1}. {tk.name}</span>
+                <span className="ml-2 shrink-0">{tk.kills}K</span>
               </div>
             ))}
           </div>

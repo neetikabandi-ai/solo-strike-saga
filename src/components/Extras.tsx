@@ -1439,3 +1439,140 @@ export function BlackHoleVortexes() {
     </group>
   );
 }
+
+const EYE_BEAM_POOL = 8;
+const _beamA = new THREE.Vector3();
+const _beamB = new THREE.Vector3();
+const _beamMid = new THREE.Vector3();
+const _beamDir = new THREE.Vector3();
+const _beamUp = new THREE.Vector3(0, 1, 0);
+const _beamQuat = new THREE.Quaternion();
+
+/** Playable Heavy Hulkbuster Buster Mechs (Crimson + Gold Armor, Twin Gatlings & Shoulder Rockets). */
+export function BusterMechs() {
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  const runSeed = useGameStore((s) => s.runSeed);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    runtime.mechs.forEach((bm, i) => {
+      const g = refs.current[i];
+      if (!g) return;
+      g.visible = !bm.destroyed;
+      const walkBob = Math.abs(bm.speed) > 1 ? Math.abs(Math.sin(t * 7 + i)) * 0.22 : 0;
+      g.position.set(bm.x, bm.y + walkBob, bm.z);
+      g.rotation.y = bm.yaw;
+    });
+  });
+  return (
+    <group key={runSeed}>
+      {runtime.mechs.map((bm, i) => (
+        <group key={bm.id} ref={(el) => { refs.current[i] = el; }} position={[bm.x, bm.y, bm.z]}>
+          {[-0.85, 0.85].map((lx) => (
+            <group key={lx} position={[lx, 0, 0]}>
+              <mesh position={[0, 0.3, -0.15]} castShadow>
+                <boxGeometry args={[0.92, 0.6, 1.35]} />
+                <meshStandardMaterial color="#7f1d1d" metalness={0.78} roughness={0.28} />
+              </mesh>
+              <mesh position={[0, 1.25, 0]} castShadow>
+                <boxGeometry args={[0.78, 1.4, 0.88]} />
+                <meshStandardMaterial color="#b91c1c" metalness={0.75} roughness={0.26} />
+              </mesh>
+              <mesh position={[0, 1.2, -0.46]}>
+                <boxGeometry args={[0.45, 0.45, 0.1]} />
+                <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.22} />
+              </mesh>
+            </group>
+          ))}
+          <mesh position={[0, 2.75, 0]} castShadow>
+            <boxGeometry args={[2.5, 1.75, 1.65]} />
+            <meshStandardMaterial color="#991b1b" metalness={0.8} roughness={0.24} />
+          </mesh>
+          <mesh position={[0, 2.85, -0.85]}>
+            <boxGeometry args={[1.9, 1.15, 0.16]} />
+            <meshStandardMaterial color="#facc15" metalness={0.88} roughness={0.18} />
+          </mesh>
+          <mesh position={[0, 2.88, -0.96]} rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.34, 0.34, 0.1, 14]} />
+            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 3.85, -0.1]} castShadow>
+            <boxGeometry args={[1.05, 0.85, 1.05]} />
+            <meshStandardMaterial color="#b91c1c" metalness={0.84} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 3.88, -0.64]}>
+            <boxGeometry args={[0.7, 0.38, 0.08]} />
+            <meshStandardMaterial color="#facc15" metalness={0.9} roughness={0.18} />
+          </mesh>
+          <mesh position={[0, 3.92, -0.69]}>
+            <boxGeometry args={[0.52, 0.12, 0.04]} />
+            <meshBasicMaterial color="#67e8f9" toneMapped={false} />
+          </mesh>
+          {[-1.55, 1.55].map((ax) => (
+            <group key={ax} position={[ax, 2.9, 0]}>
+              <mesh position={[0, 0.72, 0]} castShadow>
+                <boxGeometry args={[0.92, 0.72, 1.25]} />
+                <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.22} />
+              </mesh>
+              <mesh position={[0, -0.45, -0.35]} castShadow>
+                <boxGeometry args={[0.72, 1.25, 0.95]} />
+                <meshStandardMaterial color="#991b1b" metalness={0.78} roughness={0.25} />
+              </mesh>
+              <mesh position={[0, -0.45, -1.25]} rotation-x={Math.PI / 2}>
+                <cylinderGeometry args={[0.18, 0.22, 1.1, 8]} />
+                <meshStandardMaterial color="#334155" metalness={0.9} roughness={0.2} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Visible Sweeping Cosmic Eye-Laser Beams fired by Galactus. */
+export function GalactusEyeLasers() {
+  const beamRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const ringRefs = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((_, dt) => {
+    for (let i = runtime.eyeLasers.length - 1; i >= 0; i--) {
+      runtime.eyeLasers[i]!.life -= dt;
+      if (runtime.eyeLasers[i]!.life <= 0) runtime.eyeLasers.splice(i, 1);
+    }
+    for (let i = 0; i < EYE_BEAM_POOL; i++) {
+      const l = runtime.eyeLasers[i];
+      const b = beamRefs.current[i];
+      const r = ringRefs.current[i];
+      if (!b || !r) continue;
+      b.visible = !!l;
+      r.visible = !!l;
+      if (!l) continue;
+      _beamA.set(l.fromX, l.fromY, l.fromZ);
+      _beamB.set(l.toX, l.toY, l.toZ);
+      const len = _beamA.distanceTo(_beamB);
+      _beamMid.copy(_beamA).add(_beamB).multiplyScalar(0.5);
+      _beamDir.subVectors(_beamB, _beamA).normalize();
+      _beamQuat.setFromUnitVectors(_beamUp, _beamDir);
+      b.position.copy(_beamMid);
+      b.quaternion.copy(_beamQuat);
+      b.scale.set(1, Math.max(1, len), 1);
+      r.position.set(l.toX, l.toY + 0.35, l.toZ);
+      r.scale.setScalar(3.5 + (1 - Math.max(0, l.life)) * 9);
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: EYE_BEAM_POOL }, (_, i) => (
+        <group key={i}>
+          <mesh ref={(el) => { beamRefs.current[i] = el; }} visible={false}>
+            <cylinderGeometry args={[0.85, 1.35, 1, 10]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <mesh ref={(el) => { ringRefs.current[i] = el; }} visible={false} rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.65, 1, 24]} />
+            <meshBasicMaterial color="#f0abfc" transparent opacity={0.78} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}

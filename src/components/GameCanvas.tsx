@@ -13,7 +13,7 @@ import { Ground, Structures } from "./Terrain";
 import { Tracers } from "./Tracers";
 import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
-import { AirportAircraft, BlackHoleVortexes, BreakableDebris, CaptureZones, Dynamites, EmpPulses, FuelStations, GliderAvatar, IronManSuitMesh, LaunchPads, MaglevTrain, OmegaChests, Rockets, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
+import { AirportAircraft, BlackHoleVortexes, BreakableDebris, BusterMechs, CaptureZones, Dynamites, EmpPulses, FuelStations, GalactusEyeLasers, GliderAvatar, IronManSuitMesh, LaunchPads, MaglevTrain, OmegaChests, Rockets, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
 import { Aircraft, Beacons, Nukes, TransitFleet } from "./Fleet";
 import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
@@ -217,6 +217,7 @@ export function GameCanvas() {
           <FuelStations key={`fuel-${mapId}`} />
           {vehiclesEnabled && <Vehicles key={`cars-${mapId}-${vehicleMode}`} />}
           {opVehiclesEnabled && <Tanks key={`tanks-${mapId}-${vehicleMode}`} />}
+          {opVehiclesEnabled && <BusterMechs key={`mechs-${mapId}-${vehicleMode}`} />}
           <Dynamites key={`dyn-${mapId}`} />
           <SupplyDrops key={`drops-${mapId}`} />
           <CaptureZones key={`cap-${mapId}`} />
@@ -234,6 +235,7 @@ export function GameCanvas() {
           <EmpPulses />
           <WingmanDrone />
           <TitanMechWorldEvent />
+          <GalactusEyeLasers />
           <OmegaChests />
           <BlackHoleVortexes />
           {!naval && <Beacons />}

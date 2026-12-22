@@ -1,135 +1,136 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { runtime, spawnSupplyDrop } from "../lib/runtime";
-import { sound } from "../lib/sound";
-import { getStartZone, useGameStore } from "../store/useGameStore";
+import { getStartZone, START_ZONE, STORM_DPS, useGameStore } from "../store/useGameStore";
 
+/** Minimum final safe-zone radius so the storm never finishes closing the entire map. */
 export const MIN_FINAL_ZONE_RADIUS = 38;
 
-// Each stage: wait (seconds) then shrink over `shrink` seconds to `radius`.
-// Final circle stops at MIN_FINAL_ZONE_RADIUS so the storm never closes off the whole map.
 const CLASSIC_STAGES = [
-  { wait: 70, shrink: 45, radius: 420 },
-  { wait: 40, shrink: 35, radius: 240 },
-  { wait: 30, shrink: 30, radius: 135 },
-  { wait: 25, shrink: 25, radius: 75 },
-  { wait: 20, shrink: 20, radius: 52 },
-  { wait: 15, shrink: 15, radius: MIN_FINAL_ZONE_RADIUS },
+  { wait: 25, shrink: 20, nextR: 520 },
+  { wait: 20, shrink: 18, nextR: 320 },
+  { wait: 18, shrink: 16, nextR: 180 },
+  { wait: 15, shrink: 14, nextR: 95 },
+  { wait: 14, shrink: 12, nextR: MIN_FINAL_ZONE_RADIUS },
 ];
 
 const MEGA_STAGES = [
-  { wait: 65, shrink: 50, radius: 1450 },
-  { wait: 40, shrink: 40, radius: 800 },
-  { wait: 35, shrink: 35, radius: 420 },
-  { wait: 25, shrink: 25, radius: 200 },
-  { wait: 20, shrink: 20, radius: 95 },
-  { wait: 15, shrink: 15, radius: MIN_FINAL_ZONE_RADIUS },
+  { wait: 24, shrink: 22, nextR: 1700 },
+  { wait: 20, shrink: 20, nextR: 1050 },
+  { wait: 18, shrink: 18, nextR: 580 },
+  { wait: 16, shrink: 16, nextR: 290 },
+  { wait: 15, shrink: 14, nextR: 130 },
+  { wait: 14, shrink: 14, nextR: MIN_FINAL_ZONE_RADIUS },
 ];
 
+function stagesFor() {
+  return useGameStore.getState().mapId === "mega" ? MEGA_STAGES : CLASSIC_STAGES;
+}
+
+function nextTarget(cx: number, cz: number, r: number, nextR: number) {
+  const maxShift = Math.max(0, r - nextR - 10);
+  const a = Math.random() * Math.PI * 2;
+  const d = Math.random() * maxShift * 0.65;
+  return { x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d };
+}
+
 export function ZoneController() {
-  const runSeed = useGameStore((s) => s.runSeed);
-  const mapId = useGameStore((s) => s.mapId);
-  const t = useRef(0);
+  const seed = useGameStore((s) => s.runSeed);
   const stage = useRef(0);
-  const from = useRef({ r: getStartZone(mapId), x: 0, z: 0 });
-  const to = useRef({ r: getStartZone(mapId), x: 0, z: 0 });
-  const lastLabel = useRef("");
-  const warnedShrink = useRef(false);
-  const dropCd = useRef(8);
-
-  const stagesFor = () => (useGameStore.getState().mapId === "mega" ? MEGA_STAGES : CLASSIC_STAGES);
-
-  const pickNext = () => {
-    const s = stagesFor()[stage.current];
-    if (!s) {
-      const label = `Final Zone (${MIN_FINAL_ZONE_RADIUS}m safe)`;
-      if (lastLabel.current !== label) {
-        lastLabel.current = label;
-        useGameStore.setState({
-          zoneRadius: from.current.r,
-          zoneNext: from.current.r,
-          nextX: from.current.x,
-          nextZ: from.current.z,
-          stormLabel: label,
-        });
-      }
-      return;
-    }
-    const cur = from.current;
-    const maxOff = Math.max(0, cur.r - s.radius);
-    const a = Math.random() * Math.PI * 2;
-    const d = Math.random() * maxOff * 0.8;
-    to.current = { r: s.radius, x: cur.x + Math.cos(a) * d, z: cur.z + Math.sin(a) * d };
-    useGameStore.setState({
-      zoneRadius: cur.r,
-      zoneX: cur.x,
-      zoneZ: cur.z,
-      zoneNext: s.radius,
-      nextX: to.current.x,
-      nextZ: to.current.z,
-      stormStage: stage.current,
-    });
-  };
+  const t = useRef(0);
+  const target = useRef({ x: 0, z: 0, fromX: 0, fromZ: 0, fromR: START_ZONE });
+  const dpsTick = useRef(0);
+  const dropCd = useRef(16);
 
   useEffect(() => {
     const startR = getStartZone(useGameStore.getState().mapId);
-    t.current = 0;
+    const stages = stagesFor();
     stage.current = 0;
-    dropCd.current = 8;
-    warnedShrink.current = false;
-    from.current = { r: startR, x: 0, z: 0 };
-    pickNext();
-  }, [runSeed, mapId]);
+    t.current = 0;
+    const nt = nextTarget(0, 0, startR, stages[0]!.nextR);
+    target.current = { x: nt.x, z: nt.z, fromX: 0, fromZ: 0, fromR: startR };
+    useGameStore.setState({ zoneNext: stages[0]!.nextR, nextX: nt.x, nextZ: nt.z, stormStage: 0, stormLabel: "" });
+    dropCd.current = 16;
+  }, [seed]);
 
-  useFrame((_, raw) => {
+  useFrame((_, dt) => {
     const store = useGameStore.getState();
-    if (store.paused) return;
-    if (store.phase !== "playing" && store.phase !== "bus" && store.phase !== "dive") return;
-    const dt = Math.min(raw, 0.05);
+    const { phase, paused } = store;
+    if (paused) return;
+    if (phase !== "playing" && phase !== "dive") return;
 
-    if (store.phase === "playing") {
+    if (phase === "playing") {
       dropCd.current -= dt;
       if (dropCd.current <= 0) {
-        dropCd.current = 28;
-        const activeDrops = runtime.supplyDrops.filter((d) => !d.opened).length;
-        if (activeDrops < 4) {
+        dropCd.current = store.mapId === "mega" ? 28 : 34;
+        if (runtime.supplyDrops.filter((d) => !d.opened).length < 4) {
           spawnSupplyDrop(store.zoneX, store.zoneZ, store.zoneRadius);
         }
       }
     }
 
-    const s = stagesFor()[stage.current];
-    if (!s) return;
-    t.current += dt;
-    const waiting = t.current <= s.wait;
-    const secs = Math.ceil(waiting ? s.wait - t.current : s.wait + s.shrink - t.current);
-    const label = `${waiting ? "Storm shrinks in" : "Storm closing"} ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-    if (label !== lastLabel.current) {
-      lastLabel.current = label;
-      useGameStore.setState({ stormLabel: label });
-    }
-    if (waiting) {
-      warnedShrink.current = false;
+    const stages = stagesFor();
+    const s = stages[stage.current];
+    if (!s) {
+      // Storm has reached final safe-zone radius; keep final zone active and deal steady perimeter damage outside.
+      const finalLabel = `Final Safe Zone · ${Math.round(store.zoneRadius)}m`;
+      if (store.stormLabel !== finalLabel) useGameStore.setState({ stormLabel: finalLabel });
+      if (phase === "playing" && !store.inZone) {
+        dpsTick.current += dt;
+        if (dpsTick.current >= 1) {
+          dpsTick.current -= 1;
+          store.stormDamage(STORM_DPS[stage.current] ?? 10);
+        }
+      } else {
+        dpsTick.current = 0;
+      }
       return;
     }
-    if (!warnedShrink.current) {
-      warnedShrink.current = true;
-      sound.stormWarning();
+
+    const spdMul = Math.max(0.25, store.stormSpeedMul || 1);
+    t.current += dt * spdMul;
+    const waiting = t.current <= s.wait;
+    const rawRem = waiting ? s.wait - t.current : s.wait + s.shrink - t.current;
+    const secs = Math.max(0, Math.ceil(rawRem / spdMul));
+    const speedTag = spdMul !== 1 ? ` (${spdMul}x)` : "";
+    const stormLabel = waiting
+      ? `Zone ${stage.current + 1} shrinks in ${secs}s${speedTag}`
+      : `Storm closing! ${secs}s${speedTag}`;
+
+    if (waiting) {
+      if (store.stormLabel !== stormLabel) useGameStore.setState({ stormLabel });
+    } else {
+      const k = Math.min(1, (t.current - s.wait) / s.shrink);
+      useGameStore.setState({
+        zoneRadius: Math.max(MIN_FINAL_ZONE_RADIUS, target.current.fromR + (s.nextR - target.current.fromR) * k),
+        zoneX: target.current.fromX + (target.current.x - target.current.fromX) * k,
+        zoneZ: target.current.fromZ + (target.current.z - target.current.fromZ) * k,
+        stormLabel,
+      });
+      if (k >= 1) {
+        stage.current++;
+        t.current = 0;
+        const ns = stages[stage.current];
+        if (ns) {
+          const nt = nextTarget(target.current.x, target.current.z, s.nextR, ns.nextR);
+          target.current = { x: nt.x, z: nt.z, fromX: target.current.x, fromZ: target.current.z, fromR: s.nextR };
+          useGameStore.setState({ zoneNext: ns.nextR, nextX: nt.x, nextZ: nt.z, stormStage: stage.current });
+        } else {
+          useGameStore.setState({ stormStage: stage.current });
+        }
+      }
     }
-    const k = Math.min(1, (t.current - s.wait) / s.shrink);
-    const f = from.current;
-    const n = to.current;
-    useGameStore.setState({
-      zoneRadius: f.r + (n.r - f.r) * k,
-      zoneX: f.x + (n.x - f.x) * k,
-      zoneZ: f.z + (n.z - f.z) * k,
-    });
-    if (k >= 1) {
-      from.current = { ...n };
-      stage.current++;
-      t.current = 0;
-      pickNext();
+
+    if (phase === "playing" && !store.inZone) {
+      dpsTick.current += dt;
+      if (dpsTick.current >= 1) {
+        dpsTick.current -= 1;
+        store.stormDamage(STORM_DPS[stage.current] ?? 10);
+      }
+    } else {
+      dpsTick.current = 0;
     }
   });
+
   return null;
 }

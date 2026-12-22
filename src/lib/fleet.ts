@@ -110,6 +110,23 @@ export type TankShell = {
   shooterBotId: number | null;
 };
 
+export type BusterMech = {
+  id: number;
+  name: string;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  fireCd: number;
+  rocketCd: number;
+  stompCd: number;
+  pilotBotId: number | null;
+};
+
 export const TANK_COUNT = 3;
 export const STARTING_TANK_BOTS = 1;
 
@@ -512,4 +529,77 @@ export function assignStartingIronManBots(suits: IronManSuit[], firstBotId: numb
       suit.speed = 28;
       return { botId, suitId: suit.id };
     });
+}
+
+const CITY_MECH_SPOTS: [number, number, number][] = [
+  [-52, 58, 0],
+  [485, -395, Math.PI * 0.75],
+  [-415, 395, -Math.PI * 0.4],
+];
+const NAVAL_MECH_SPOTS: [number, number, number][] = [
+  [-130, -370, 0],
+  [540, 125, Math.PI],
+  [-535, 470, Math.PI / 2],
+];
+const BACKROOMS_MECH_SPOTS: [number, number, number][] = [
+  [0, 60, 0],
+  [500, -390, Math.PI],
+  [-380, -140, Math.PI / 2],
+];
+const MEGA_MECH_SPOTS: [number, number, number][] = [
+  [65, 65, 0],
+  [-1420, -1410, Math.PI / 2],
+  [1410, 1410, -Math.PI / 2],
+];
+
+export function makeBusterMechs(mapId: MapId = "city", onlyVehicles = false): BusterMech[] {
+  const spots =
+    mapId === "naval"
+      ? NAVAL_MECH_SPOTS
+      : mapId === "backrooms"
+        ? BACKROOMS_MECH_SPOTS
+        : mapId === "mega"
+          ? MEGA_MECH_SPOTS
+          : CITY_MECH_SPOTS;
+  const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y : 0;
+  const mechs: BusterMech[] = spots.map(([x, z, yaw], id) => ({
+    id,
+    name: `Hulkbuster Mk-${id + 1}`,
+    hp: 1400,
+    maxHp: 1400,
+    destroyed: false,
+    x,
+    y: baseY,
+    z,
+    yaw,
+    speed: 0,
+    fireCd: 0,
+    rocketCd: 0,
+    stompCd: 0,
+    pilotBotId: null,
+  }));
+  if (onlyVehicles) {
+    const rMax = mapId === "mega" ? 1550 : 590;
+    for (let k = 0; k < 6; k++) {
+      const ang = k * 2.3999632 + 1.25;
+      const rad = 110 + Math.sqrt((k + 0.5) / 6) * (rMax - 110);
+      mechs.push({
+        id: mechs.length,
+        name: `Hulkbuster Mk-${mechs.length + 1}`,
+        hp: 1400,
+        maxHp: 1400,
+        destroyed: false,
+        x: Math.cos(ang) * rad,
+        y: baseY,
+        z: Math.sin(ang) * rad,
+        yaw: ang,
+        speed: 0,
+        fireCd: 0,
+        rocketCd: 0,
+        stompCd: 0,
+        pilotBotId: null,
+      });
+    }
+  }
+  return mechs;
 }

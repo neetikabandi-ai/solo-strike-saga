@@ -118,6 +118,12 @@ export function Player() {
               v.hp = Math.min(v.maxHp, v.hp + 38 * dt);
               syncVehicleHud("Sports Car", v.hp, v.maxHp);
             }
+          } else if (runtime.mech >= 0 && runtime.mechs[runtime.mech]) {
+            const bm = runtime.mechs[runtime.mech]!;
+            if (!bm.destroyed && bm.hp < bm.maxHp) {
+              bm.hp = Math.min(bm.maxHp, bm.hp + 55 * dt);
+              syncVehicleHud(bm.name, bm.hp, bm.maxHp);
+            }
           } else if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
             const tk = runtime.tanks[runtime.tank]!;
             if (!tk.destroyed && tk.hp < tk.maxHp) {
@@ -158,16 +164,22 @@ export function Player() {
       }
     };
     const tryOnlyVehicleHopOrStay = (
-      curKind: "car" | "tank" | "aircraft" | "hydrofoil" | "ironman" | "sub" | "vessel" | "moored" | "transit" | "train",
+      curKind: "car" | "tank" | "mech" | "aircraft" | "hydrofoil" | "ironman" | "sub" | "vessel" | "moored" | "transit" | "train",
       curId: number,
       cx: number,
       cy: number,
       cz: number,
     ): boolean => {
       if (!store.onlyVehiclesMode) return false;
-      let bestKind: "car" | "tank" | "aircraft" | "hydrofoil" | "ironman" | "sub" | "vessel" | null = null;
+      let bestKind: "car" | "tank" | "mech" | "aircraft" | "hydrofoil" | "ironman" | "sub" | "vessel" | null = null;
       let bestId = -1;
       let bestDist = 22;
+      for (const bm of runtime.mechs) {
+        if (bm.destroyed || bm.pilotBotId !== null || (curKind === "mech" && curId === bm.id)) continue;
+        if (Math.abs(bm.y - cy) > 18) continue;
+        const d = Math.hypot(bm.x - cx, bm.z - cz);
+        if (d < bestDist) { bestDist = d; bestKind = "mech"; bestId = bm.id; }
+      }
       for (const im of runtime.ironMen) {
         if (im.locked || im.mounted || im.pilotBotId !== null || (curKind === "ironman" && curId === im.id)) continue;
         if (Math.abs(im.y - cy) > 18) continue;
@@ -214,11 +226,16 @@ export function Player() {
         store.pushFeed("🚫 No on-foot in Only Vehicles! Drive near another ride & press E (or press M) to swap!");
         return true;
       }
-      runtime.driving = -1; runtime.tank = -1; runtime.piloting = -1; runtime.hydrofoil = -1;
+      runtime.driving = -1; runtime.tank = -1; runtime.mech = -1; runtime.piloting = -1; runtime.hydrofoil = -1;
       runtime.sub = -1; runtime.vessel = -1; runtime.mooredShip = -1; runtime.riding = -1; runtime.ridingTrain = -1;
       exitIronManState();
       clearVehicleHud();
-      if (bestKind === "ironman") {
+      if (bestKind === "mech") {
+        const bm = runtime.mechs[bestId]!;
+        runtime.mech = bestId; sound.vehicleMount("ironman");
+        pos.set(bm.x, bm.y, bm.z); height.current = bm.y; look.yaw = bm.yaw;
+        store.pushFeed(`Swapped to ${bm.name}!`);
+      } else if (bestKind === "ironman") {
         const im = runtime.ironMen[bestId]!;
         im.mounted = true; runtime.ironManIdx = bestId; runtime.ironMan = im; runtime.ironManMounted = true;
         sound.vehicleMount("ironman");
@@ -306,6 +323,9 @@ export function Player() {
     } else if (runtime.mooredShip >= 0 && ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]) {
       audioMode = "ship";
       audioSpeed = ARCHIPELAGO_WORLD.mooredShips[runtime.mooredShip]!.speed;
+    } else if (runtime.mech >= 0 && runtime.mechs[runtime.mech]) {
+      audioMode = "ironman";
+      audioSpeed = runtime.mechs[runtime.mech]!.speed;
     } else if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
       audioMode = "tank";
       audioSpeed = runtime.tanks[runtime.tank]!.speed;
@@ -616,6 +636,19 @@ export function Player() {
           height.current = ac.y;
           return;
         }
+        if (runtime.mech >= 0 && runtime.mechs[runtime.mech]) {
+          const bm = runtime.mechs[runtime.mech]!;
+          const spot = findFree(destX, destZ, 2.8, destY);
+          const gy = Math.max(groundAt(spot.x, spot.z, destY + 6), 0);
+          bm.x = spot.x;
+          bm.z = spot.z;
+          bm.y = gy;
+          bm.speed = 0;
+          if (refuel) bm.hp = bm.maxHp;
+          pos.set(bm.x, bm.y, bm.z);
+          height.current = bm.y;
+          return;
+        }
         if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
           const tk = runtime.tanks[runtime.tank]!;
           const spot = findFree(destX, destZ, 2.8, destY);
@@ -756,6 +789,18 @@ export function Player() {
             ironManShield: im.unlimitedShield,
             dynamiteSelected: false,
           });
+        }
+      } else if (t.mech !== undefined && runtime.mechs[t.mech]) {
+        const bm = runtime.mechs[t.mech]!;
+        if (!bm.destroyed) {
+          clearDriverOccupant(bm.pilotBotId);
+          bm.pilotBotId = null;
+          runtime.ridingTrain = -1;
+          sound.vehicleMount("ironman");
+          runtime.mech = t.mech;
+          look.yaw = bm.yaw;
+          pos.set(bm.x, bm.y, bm.z);
+          height.current = bm.y;
         }
       } else if (t.tank !== undefined && runtime.tanks[t.tank]) {
         const tk = runtime.tanks[t.tank]!;
@@ -1122,11 +1167,12 @@ export function Player() {
     // ---- Titan Mech World Event & Black-Hole Vortexes ------------
     if (store.phase === "playing") {
       const tm = runtime.titanMech;
-      if (!tm.active && !tm.defeated && runtime.clock >= 20) {
+      if (!tm.active && !tm.defeated && runtime.clock >= (store.instantGalactus ? 1.5 : 20)) {
         spawnTitanMech(store.zoneX, store.zoneZ);
       } else if (tm.active && !tm.defeated) {
         tm.fireCd -= dt;
         tm.stompCd -= dt;
+        tm.eyeLaserCd -= dt;
         let tgtX = pos.x;
         let tgtY = height.current + 1.4;
         let tgtZ = pos.z;
@@ -1185,6 +1231,33 @@ export function Player() {
               life: 4.5,
               shooterBotId: -1,
             });
+          }
+        }
+        if (tm.eyeLaserCd <= 0 && tgtDist < 260) {
+          tm.eyeLaserCd = 5.2;
+          sound.gunshot("omegaLaser");
+          const sweepX = tgtX + (Math.random() - 0.5) * 8;
+          const sweepZ = tgtZ + (Math.random() - 0.5) * 8;
+          const sweepY = groundAt(sweepX, sweepZ, tgtY + 4);
+          for (const ex of [-2.1, 2.1]) {
+            runtime.eyeLasers.push({
+              id: Date.now() + Math.random() + ex,
+              fromX: tm.x + Math.cos(tm.yaw) * ex,
+              fromY: tm.y + 61.2,
+              fromZ: tm.z - Math.sin(tm.yaw) * ex,
+              toX: sweepX,
+              toY: sweepY,
+              toZ: sweepZ,
+              life: 0.65,
+            });
+          }
+          if (runtime.eyeLasers.length > 8) runtime.eyeLasers.splice(0, runtime.eyeLasers.length - 8);
+          runtime.dynamiteBlasts.push({ x: sweepX, y: sweepY + 0.5, z: sweepZ, life: 0.75 });
+          if (Math.hypot(pos.x - sweepX, pos.z - sweepZ) < 11 && !(runtime.ironManMounted && runtime.ironMan.unlimitedShield)) {
+            store.damage(runtime.mech >= 0 ? 10 : 24);
+          }
+          for (const b of runtime.bots) {
+            if (b.alive && Math.hypot(b.pos.x - sweepX, b.pos.z - sweepZ) < 12) hurtBot(b, 65);
           }
         }
         const curHud = useGameStore.getState().titanMechHud;
@@ -2159,6 +2232,118 @@ export function Player() {
       return;
     }
 
+    // ---- Hulkbuster Mech Suit ------------------------------------
+    if (runtime.mech >= 0 && runtime.mechs[runtime.mech]) {
+      const bm = runtime.mechs[runtime.mech]!;
+      bm.fireCd = Math.max(0, bm.fireCd - dt);
+      bm.rocketCd = Math.max(0, bm.rocketCd - dt);
+      bm.stompCd = Math.max(0, bm.stompCd - dt);
+      bm.yaw = look.yaw;
+      const topSpd = k.has("ShiftLeft") ? 42 : 24;
+      const moveX = -Math.sin(bm.yaw) * fwd + Math.cos(bm.yaw) * strafe;
+      const moveZ = -Math.cos(bm.yaw) * fwd - Math.sin(bm.yaw) * strafe;
+      const mag = Math.hypot(moveX, moveZ);
+      bm.speed = mag > 0 ? topSpd : bm.speed * Math.exp(-8 * dt);
+      if (mag > 0) {
+        const mx = clampMap(bm.x + (moveX / mag) * topSpd * dt);
+        const mz = clampMap(bm.z + (moveZ / mag) * topSpd * dt);
+        if (!collides(mx, mz, 1.5, bm.y + 1)) {
+          bm.x = mx;
+          bm.z = mz;
+        }
+      }
+      const nextY = groundAt(bm.x, bm.z, bm.y + 5);
+      bm.y = nextY > bm.y ? Math.min(nextY, bm.y + 18 * dt) : Math.max(nextY, bm.y - 24 * dt);
+      pos.set(bm.x, bm.y, bm.z);
+      height.current = bm.y;
+      runtime.altitude = bm.y;
+      runtime.view.ads = false;
+      cam.position.set(bm.x + Math.sin(look.yaw) * 10, bm.y + 5.6 - Math.sin(look.pitch) * 3.5, bm.z + Math.cos(look.yaw) * 10);
+      cam.lookAt(bm.x - Math.sin(look.yaw) * 12, bm.y + 3.4 + Math.sin(look.pitch) * 8, bm.z - Math.cos(look.yaw) * 12);
+      setFov(82 + (k.has("ShiftLeft") && mag > 0 ? 10 : 0));
+      syncVehicleHud(bm.name, bm.hp, bm.maxHp);
+      store.updateMaxSpeed(bm.speed * 3.6);
+      const pr = "W/S/A/D stride (Shift boost) · Click Twin Gatlings · Space Rocket+Stomp · E exit";
+      if (store.prompt !== pr) set({ prompt: pr });
+      if ((mouse.firing || mouse.clicked) && bm.fireCd <= 0) {
+        bm.fireCd = 0.095;
+        sound.gunshot("smg", 0.9);
+        const side = Math.sin(runtime.clock * 30) >= 0 ? -1.55 : 1.55;
+        MUZ.set(bm.x + Math.cos(bm.yaw) * side, bm.y + 2.55, bm.z - Math.sin(bm.yaw) * side).addScaledVector(AIM, 1.4);
+        DIR.copy(AIM).normalize();
+        let bestT = 180;
+        let bestBot = -1;
+        let hitTitanT: number | null = null;
+        const tmHit = hitGalactusRay(MUZ, DIR);
+        if (tmHit !== null && tmHit < bestT) { bestT = tmHit; hitTitanT = tmHit; }
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
+          const t = raySphere(MUZ, DIR, BODY.set(bot.pos.x, bot.pos.y + 1.1, bot.pos.z), 1.05);
+          if (t !== null && t < bestT) { bestT = t; bestBot = bot.id; }
+        }
+        HIT.copy(MUZ).addScaledVector(DIR, bestT);
+        addTracer(MUZ, HIT, false, "rail");
+        const zoneMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+        const dyn = hitDynamiteAlongRay(MUZ, DIR, bestT + 2, 1.2);
+        if (dyn) {
+          detonateDynamite(dyn.dynamite, null, pos, height.current, true, true);
+        } else if (hitTitanT !== null && bestBot < 0) {
+          hurtTitanMech(85 * zoneMul, true);
+          sound.hitmarker(true);
+          store.markHit();
+        } else if (bestBot >= 0) {
+          const b = runtime.bots[bestBot]!;
+          const d = 48 * zoneMul;
+          store.recordShot(true, d);
+          sound.hitmarker(false);
+          store.markHit();
+          if (hurtBot(b, d)) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+        }
+      }
+      if (pressed.has("Space") && bm.rocketCd <= 0) {
+        bm.rocketCd = 1.8;
+        sound.missileLaunch();
+        sound.explosion("dynamite", 0);
+        runtime.blasts.push({ x: bm.x, y: bm.y + 0.5, z: bm.z, life: 0.75, radius: 16 });
+        for (const sx of [-1.4, 1.4]) {
+          runtime.rockets.push({
+            id: Date.now() + Math.random() + sx,
+            x: bm.x + Math.cos(bm.yaw) * sx,
+            y: bm.y + 3.6,
+            z: bm.z - Math.sin(bm.yaw) * sx,
+            vx: AIM.x * 105,
+            vy: AIM.y * 105 + 2,
+            vz: AIM.z * 105,
+            life: 3.4,
+            shooterBotId: null,
+            shooterAllyId: null,
+          });
+        }
+        for (const b of runtime.bots) {
+          if (!b.alive || !isHostileToBot(b, store.playerTeam)) continue;
+          if (Math.hypot(b.pos.x - bm.x, b.pos.z - bm.z) < 16 && hurtBot(b, 140)) {
+            store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+          }
+        }
+        if (runtime.titanMech.active && !runtime.titanMech.defeated && distToGalactus(bm.x, bm.y, bm.z) < 22) {
+          hurtTitanMech(220, true);
+        }
+      }
+      if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("mech", bm.id, bm.x, bm.y, bm.z)) {
+        bm.speed = 0;
+        runtime.mech = -1;
+        clearVehicleHud();
+        exitIronManState();
+        const spot = findFree(bm.x + Math.cos(bm.yaw) * 3.2, bm.z - Math.sin(bm.yaw) * 3.2, 0.6, bm.y);
+        pos.set(spot.x, bm.y, spot.z);
+        height.current = bm.y;
+        set({ prompt: null });
+      }
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
     // ---- vehicles ------------------------------------------------
     if (runtime.driving >= 0) {
       const v = runtime.vehicles[runtime.driving]!;
@@ -2524,7 +2709,7 @@ export function Player() {
       if (jetFlying) store.updateMaxSpeed(overdriveActive ? 240 : 180);
     }
     const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
-    const inMoonLowG = mega && bInfo?.id === "moon";
+    const inMoonLowG = (mega && bInfo?.id === "moon") || store.lowGravityMutator;
     const effGravity = inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
     if (mega && bInfo) {
       const lavaNow = isInMegaLava(pos.x, height.current, pos.z);
@@ -2778,6 +2963,9 @@ export function Player() {
       }
     }
 
+    let nearMech = -1;
+    for (const bm of runtime.mechs) if (!bm.destroyed && bm.pilotBotId === null && Math.hypot(bm.x - pos.x, bm.z - pos.z) < 5.5 && Math.abs(bm.y - height.current) < 5) nearMech = bm.id;
+
     let nearTank = -1;
     for (const tk of runtime.tanks) if (!tk.destroyed && tk.driverBotId === null && Math.hypot(tk.x - pos.x, tk.z - pos.z) < 5.5 && Math.abs(tk.y - height.current) < 5) nearTank = tk.id;
 
@@ -2851,6 +3039,8 @@ export function Player() {
         ? `Press E to ride ${ARCHIPELAGO_WORLD.mooredShips[nearMoored]!.name}`
       : nearTrainCar >= 0 
         ? "Press E to board train" 
+        : nearMech >= 0
+          ? `Press E to pilot ${runtime.mechs[nearMech]!.name} (Hulkbuster Mech)`
         : nearTank >= 0
           ? `Press E to drive ${runtime.tanks[nearTank]!.name}`
         : nearAir >= 0
@@ -2929,6 +3119,12 @@ export function Player() {
       sound.vehicleMount("train");
       runtime.ridingTrain = nearTrainCar;
       look.yaw = trainCars[nearTrainCar]!.yaw;
+      set({ prompt: null });
+    } else if (nearMech >= 0 && pressed.has("KeyE")) {
+      cancelActions();
+      sound.vehicleMount("ironman");
+      runtime.mech = nearMech;
+      look.yaw = runtime.mechs[nearMech]!.yaw;
       set({ prompt: null });
     } else if (nearTank >= 0 && pressed.has("KeyE")) {
       cancelActions();
@@ -3043,9 +3239,11 @@ export function Player() {
           fireCd.current = burstLeft.current > 0 ? 0.07 : spec.interval;
         } else fireCd.current = spec.interval;
         sound.gunshot(w.kind);
-        const slots = [...store.slots];
-        slots[store.slot] = { ...w, mag: w.mag - 1 };
-        set({ slots });
+        if (!store.infiniteAmmoMutator) {
+          const slots = [...store.slots];
+          slots[store.slot] = { ...w, mag: w.mag - 1 };
+          set({ slots });
+        }
         runtime.muzzle = 0.06;
         MUZ.copy(EYE).addScaledVector(RIGHT, 0.22).addScaledVector(AIM, 0.6);
         MUZ.y -= 0.18;
@@ -3090,7 +3288,8 @@ export function Player() {
           const rangeMax = spec.range;
           HIT.copy(EYE).addScaledVector(AIM, rangeMax);
           addTracer(MUZ, HIT, false, "omega");
-          const ocMul = ocActiveNow ? 1.35 : 1;
+          const zoneDmgMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+          const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           const beamDmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul;
           for (const bot of runtime.bots) {
             if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
@@ -3198,7 +3397,8 @@ export function Player() {
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
-          const ocMul = ocActiveNow ? 1.35 : 1;
+          const zoneDmgMul = store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1;
+          const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           if (dynCloser && !blocked) {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);
             hitAny = true;
