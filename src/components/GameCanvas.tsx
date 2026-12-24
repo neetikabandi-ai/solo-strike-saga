@@ -124,8 +124,8 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
         ref={dirRef}
         target={targetObj}
         position={[offset.x, offset.y, offset.z]}
-        intensity={naval ? 1.55 : backrooms ? 1.35 : mega ? 1.45 : sky ? 1.65 : 0.95}
-        color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : mega ? "#ffe4d6" : sky ? "#e0f2fe" : "#a5b4fc"}
+        intensity={naval ? 1.55 : backrooms ? 1.35 : mega ? 1.45 : sky ? 1.85 : 0.95}
+        color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : mega ? "#ffe4d6" : sky ? "#fff4e6" : "#a5b4fc"}
         castShadow={!mega}
         shadow-bias={-0.0004}
         shadow-normalBias={0.035}
@@ -199,10 +199,10 @@ export function GameCanvas() {
     return installInput(wrap.current);
   }, []);
 
-  const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : mega ? "#181426" : sky ? "#060e24" : "#070a14";
-  const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : sky ? "#0f172a" : "#1c1236";
-  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 240 : sky ? 210 : 45;
-  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : sky ? 1180 : 300;
+  const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : mega ? "#181426" : sky ? "#0c1d42" : "#070a14";
+  const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : sky ? "#1b3668" : "#1c1236";
+  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 240 : sky ? 280 : 45;
+  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : sky ? 1380 : 300;
 
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0 touch-none select-none">
@@ -223,14 +223,14 @@ export function GameCanvas() {
         {(city || mega || sky) && <Stars radius={mega ? 1200 : sky ? 950 : 440} depth={90} count={mega ? 1400 : sky ? 2200 : 2400} factor={4.5} saturation={0.35} fade speed={0.3} />}
         <hemisphereLight
           args={[
-            naval ? "#e0f2fe" : backrooms ? "#fffbeb" : mega ? "#cbd5e1" : sky ? "#93c5fd" : "#7c6ae6",
-            naval ? "#38bdf8" : backrooms ? "#b8a762" : mega ? "#2b1d19" : sky ? "#1e3a8a" : "#0e132b",
-            naval ? 1.4 : backrooms ? 1.35 : mega ? 1.25 : sky ? 1.42 : 0.98,
+            naval ? "#e0f2fe" : backrooms ? "#fffbeb" : mega ? "#cbd5e1" : sky ? "#bae6fd" : "#7c6ae6",
+            naval ? "#38bdf8" : backrooms ? "#b8a762" : mega ? "#2b1d19" : sky ? "#3b82f6" : "#0e132b",
+            naval ? 1.4 : backrooms ? 1.35 : mega ? 1.25 : sky ? 1.65 : 0.98,
           ]}
         />
         <ambientLight
-          intensity={naval ? 0.55 : backrooms ? 0.78 : mega ? 0.6 : sky ? 0.62 : 0.38}
-          color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : sky ? "#bae6fd" : "#9cb2ff"}
+          intensity={naval ? 0.55 : backrooms ? 0.78 : mega ? 0.6 : sky ? 0.72 : 0.38}
+          color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : sky ? "#dbeafe" : "#9cb2ff"}
         />
         <SceneLightRig mapId={mapId} />
         <Environment>

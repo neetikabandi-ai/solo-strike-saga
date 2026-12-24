@@ -5,6 +5,7 @@ import { MEGA_WORLD, type MegaTerrain } from "../lib/mega";
 import { BACKROOMS_WORLD } from "../lib/backrooms";
 import { runtime } from "../lib/runtime";
 import type { MapId } from "../lib/naval";
+import { SKY_DECK_Y } from "../lib/sky";
 import { LAMPS, MAP_SIZE, NEON, OBSTACLES, TREES, type Box } from "../lib/world";
 import {
   makeBackroomsCarpetTexture,
@@ -166,18 +167,11 @@ export function Ground() {
 
   if (mapId === "sky") {
     return (
-      <group>
-        {/* Lower storm-cloud sea — thermal updraft zone below y = 1.5 */}
-        <mesh rotation-x={-Math.PI / 2} position-y={-2.2} receiveShadow>
-          <planeGeometry args={[6400, 6400]} />
-          <meshStandardMaterial color="#cbd5e1" emissive="#1e3a8a" emissiveIntensity={0.28} roughness={0.95} metalness={0.04} />
-        </mesh>
-        {/* Shimmering translucent upper cloud veil */}
-        <mesh rotation-x={-Math.PI / 2} position-y={0.6}>
-          <planeGeometry args={[5200, 5200]} />
-          <meshBasicMaterial color="#7dd3fc" transparent opacity={0.14} depthWrite={false} />
-        </mesh>
-      </group>
+      <AssetBoundary fallback={<SkyGroundPlain />}>
+        <Suspense fallback={<SkyGroundPlain />}>
+          <SkyGroundTextured />
+        </Suspense>
+      </AssetBoundary>
     );
   }
 
@@ -438,8 +432,147 @@ function prepStaticTex(src: THREE.Texture, repeat: number, srgb = true) {
   return c;
 }
 
-/** Realistic static-textured instanced world geometry for the Archipelago map. */
-function NavalTexturedStructures() {
+/** Lightweight volumetric 3D cloud banks + orbiting space shards under/around Orbital Sky Citadel. */
+function SkyCloudsAndShards() {
+  const cloudRef = useRef<THREE.InstancedMesh>(null);
+  const shardRef = useRef<THREE.InstancedMesh>(null);
+  const seeds = useMemo(() => {
+    const clouds: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number }[] = [];
+    for (let i = 0; i < 84; i++) {
+      const ang = i * 2.3999632;
+      const rad = 110 + ((i * 197) % 1050);
+      clouds.push({
+        x: Math.cos(ang) * rad,
+        y: -1.8 + ((i * 17) % 8),
+        z: Math.sin(ang) * rad,
+        sx: 38 + ((i * 23) % 55),
+        sy: 5 + ((i * 7) % 8),
+        sz: 28 + ((i * 31) % 46),
+        ry: (i * 0.7) % Math.PI,
+      });
+    }
+    const shards: { x: number; y: number; z: number; s: number; rx: number; ry: number; col: string }[] = [];
+    const cols = ["#475569", "#64748b", "#38bdf8", "#818cf8"];
+    for (let i = 0; i < 44; i++) {
+      const ang = i * 2.3999632 + 0.5;
+      const rad = 260 + ((i * 173) % 620);
+      shards.push({
+        x: Math.cos(ang) * rad,
+        y: 8 + ((i * 13) % 34),
+        z: Math.sin(ang) * rad,
+        s: 3.5 + (i % 5) * 1.4,
+        rx: (i * 0.5) % 3,
+        ry: (i * 0.9) % 6,
+        col: cols[i % cols.length]!,
+      });
+    }
+    return { clouds, shards };
+  }, []);
+
+  useLayoutEffect(() => {
+    seeds.clouds.forEach((c, i) => {
+      Q.setFromAxisAngle(UP, c.ry);
+      M.compose(P.set(c.x, c.y, c.z), Q, S.set(c.sx, c.sy, c.sz));
+      cloudRef.current?.setMatrixAt(i, M);
+    });
+    if (cloudRef.current) {
+      cloudRef.current.instanceMatrix.needsUpdate = true;
+      cloudRef.current.computeBoundingSphere();
+    }
+    seeds.shards.forEach((sh, i) => {
+      MEGA_EULER.set(sh.rx, sh.ry, 0.2);
+      Q.setFromEuler(MEGA_EULER);
+      M.compose(P.set(sh.x, sh.y, sh.z), Q, S.set(sh.s, sh.s * 1.4, sh.s));
+      shardRef.current?.setMatrixAt(i, M);
+      shardRef.current?.setColorAt(i, C.set(sh.col));
+    });
+    if (shardRef.current) {
+      shardRef.current.instanceMatrix.needsUpdate = true;
+      if (shardRef.current.instanceColor) shardRef.current.instanceColor.needsUpdate = true;
+      shardRef.current.computeBoundingSphere();
+    }
+  }, [seeds]);
+
+  return (
+    <group>
+      <instancedMesh ref={cloudRef} args={[undefined, undefined, seeds.clouds.length]} frustumCulled={false}>
+        <sphereGeometry args={[1, 10, 8]} />
+        <meshStandardMaterial color="#cbd5e1" emissive="#1e3a8a" emissiveIntensity={0.22} roughness={0.95} transparent opacity={0.78} />
+      </instancedMesh>
+      <instancedMesh ref={shardRef} args={[undefined, undefined, seeds.shards.length]} frustumCulled={false}>
+        <dodecahedronGeometry args={[1, 0]} />
+        <meshStandardMaterial roughness={0.45} metalness={0.4} flatShading />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function SkyGroundPlain() {
+  return (
+    <group>
+      <mesh rotation-x={-Math.PI / 2} position-y={-2.8} receiveShadow>
+        <planeGeometry args={[6400, 6400]} />
+        <meshStandardMaterial color="#cbd5e1" emissive="#1e3a8a" emissiveIntensity={0.3} roughness={0.92} metalness={0.05} />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.6}>
+        <planeGeometry args={[5200, 5200]} />
+        <meshBasicMaterial color="#93c5fd" transparent opacity={0.16} depthWrite={false} />
+      </mesh>
+      <SkyCloudsAndShards />
+    </group>
+  );
+}
+
+function SkyGroundTextured() {
+  const rawNormals = useLoader(THREE.TextureLoader, "/textures/waternormals.jpg");
+  const cloudColor = useMemo(() => makeWaterColorTexture(), []);
+  const cloudNormals = useMemo(() => {
+    const n = rawNormals.clone();
+    n.wrapS = THREE.RepeatWrapping;
+    n.wrapT = THREE.RepeatWrapping;
+    n.repeat.set(90, 90);
+    n.needsUpdate = true;
+    return n;
+  }, [rawNormals]);
+
+  useEffect(() => () => {
+    cloudNormals.dispose();
+    cloudColor.dispose();
+  }, [cloudNormals, cloudColor]);
+
+  useFrame((_, dt) => {
+    cloudNormals.offset.x = (cloudNormals.offset.x + dt * 0.012) % 1;
+    cloudNormals.offset.y = (cloudNormals.offset.y + dt * 0.008) % 1;
+    cloudColor.offset.x = (cloudColor.offset.x - dt * 0.006) % 1;
+  });
+
+  return (
+    <group>
+      <mesh rotation-x={-Math.PI / 2} position-y={-2.8} receiveShadow>
+        <planeGeometry args={[6400, 6400]} />
+        <meshStandardMaterial
+          map={cloudColor}
+          normalMap={cloudNormals}
+          normalScale={new THREE.Vector2(0.45, 0.45)}
+          color="#e2e8f0"
+          emissive="#1e40af"
+          emissiveIntensity={0.32}
+          roughness={0.86}
+          metalness={0.06}
+        />
+      </mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.6}>
+        <planeGeometry args={[5200, 5200]} />
+        <meshBasicMaterial color="#7dd3fc" transparent opacity={0.14} depthWrite={false} />
+      </mesh>
+      <SkyCloudsAndShards />
+    </group>
+  );
+}
+
+/** Realistic static-textured instanced world geometry for Archipelago and Orbital Sky Citadel. */
+function NavalTexturedStructures({ mapId = "naval" }: { mapId?: "naval" | "sky" }) {
+  const isSky = mapId === "sky";
   const [rawSand, rawGrass, rawRock, rawWood, rawWoodBump, rawMetal, rawConcrete] = useLoader(THREE.TextureLoader, [
     "/textures/sand.jpg",
     "/textures/grass.jpg",
@@ -495,9 +628,23 @@ function NavalTexturedStructures() {
   const concreteRef = useRef<THREE.InstancedMesh>(null);
   const rockRef = useRef<THREE.InstancedMesh>(null);
   const towerRef = useRef<THREE.InstancedMesh>(null);
+  const neonRef = useRef<THREE.InstancedMesh>(null);
+  const treeTrunkRef = useRef<THREE.InstancedMesh>(null);
+  const treeCrownRef = useRef<THREE.InstancedMesh>(null);
   const lampRef = useRef<THREE.InstancedMesh>(null);
   const bulbRef = useRef<THREE.InstancedMesh>(null);
   const syncedVersion = useRef(-1);
+
+  const skyTrees = useMemo(() => {
+    if (!isSky) return [];
+    const pts: [number, number, number][] = [
+      [-165, -205, 1.1], [-205, -165, 1.25], [-165, -165, 0.95], [-205, -205, 1.15],
+      [-165, 205, 1.1], [-205, 165, 1.2], [-165, 165, 0.9], [-205, 205, 1.05],
+      [332, -332, 1.2], [388, -332, 1.1], [332, -388, 1.15], [388, -388, 1.25],
+      [250, -515, 1.1], [545, -230, 1.15],
+    ];
+    return pts;
+  }, [isSky]);
 
   const syncNavalInstances = () => {
     const sand: Box[] = [];
@@ -543,9 +690,9 @@ function NavalTexturedStructures() {
     populateBoxInstances(towerRef, groups.tower, true);
 
     LAMPS.forEach((l, i) => {
-      M.compose(P.set(l.x, 6.5, l.z), Q.identity(), S.set(1, 1, 1));
+      M.compose(P.set(l.x, (isSky ? SKY_DECK_Y : 3) + 3.5, l.z), Q.identity(), S.set(1, 1, 1));
       lampRef.current?.setMatrixAt(i, M);
-      M.compose(P.set(l.x, 10.1, l.z), Q.identity(), S.set(1, 1, 1));
+      M.compose(P.set(l.x, (isSky ? SKY_DECK_Y : 3) + 7.1, l.z), Q.identity(), S.set(1, 1, 1));
       bulbRef.current?.setMatrixAt(i, M);
     });
     for (const r of [lampRef, bulbRef]) {
@@ -553,7 +700,33 @@ function NavalTexturedStructures() {
       r.current.instanceMatrix.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [groups]);
+    if (isSky && neonRef.current) {
+      NEON.forEach((n, i) => {
+        M.compose(P.set(n.x, n.y, n.z), Q.identity(), S.set(n.w, n.h, n.d));
+        neonRef.current?.setMatrixAt(i, M);
+        neonRef.current?.setColorAt(i, C.set(n.color).multiplyScalar(2.4));
+      });
+      neonRef.current.instanceMatrix.needsUpdate = true;
+      if (neonRef.current.instanceColor) neonRef.current.instanceColor.needsUpdate = true;
+      neonRef.current.computeBoundingSphere();
+    }
+    if (isSky && skyTrees.length > 0) {
+      skyTrees.forEach(([x, z, s], i) => {
+        const ty = SKY_DECK_Y + (Math.abs(x) === 250 || Math.abs(x) === 545 ? 6 : 0.7);
+        M.compose(P.set(x, ty + 1.7 * s, z), Q.identity(), S.set(s, s, s));
+        treeTrunkRef.current?.setMatrixAt(i, M);
+        M.compose(P.set(x, ty + 4.5 * s, z), Q.setFromAxisAngle(UP, i), S.set(s, s, s));
+        treeCrownRef.current?.setMatrixAt(i, M);
+        treeCrownRef.current?.setColorAt(i, C.set(i % 2 === 0 ? "#10b981" : "#34d399"));
+      });
+      for (const r of [treeTrunkRef, treeCrownRef]) {
+        if (!r.current) continue;
+        r.current.instanceMatrix.needsUpdate = true;
+        if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+        r.current.computeBoundingSphere();
+      }
+    }
+  }, [groups, isSky, skyTrees]);
 
   return (
     <group>
@@ -566,31 +739,31 @@ function NavalTexturedStructures() {
       {groups.grass.length > 0 && (
         <instancedMesh ref={grassRef} args={[undefined, undefined, groups.grass.length + 256]} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={mats.grass} roughness={0.88} metalness={0.02} />
+          <meshStandardMaterial map={mats.grass} roughness={0.86} metalness={0.04} />
         </instancedMesh>
       )}
       {groups.wood.length > 0 && (
         <instancedMesh ref={woodRef} args={[undefined, undefined, groups.wood.length + 256]} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={mats.wood} bumpMap={mats.woodBump} bumpScale={0.06} roughness={0.82} />
+          <meshStandardMaterial map={mats.wood} bumpMap={mats.woodBump} bumpScale={0.06} roughness={0.8} />
         </instancedMesh>
       )}
       {groups.metal.length > 0 && (
         <instancedMesh ref={metalRef} args={[undefined, undefined, groups.metal.length + 256]} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={mats.metal} roughness={0.48} metalness={0.35} />
+          <meshStandardMaterial map={mats.metal} roughness={isSky ? 0.36 : 0.48} metalness={isSky ? 0.52 : 0.35} />
         </instancedMesh>
       )}
       {groups.concrete.length > 0 && (
         <instancedMesh ref={concreteRef} args={[undefined, undefined, groups.concrete.length + 256]} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={mats.concrete} roughness={0.85} />
+          <meshStandardMaterial map={mats.concrete} roughness={isSky ? 0.65 : 0.85} metalness={isSky ? 0.14 : 0.02} />
         </instancedMesh>
       )}
       {groups.rock.length > 0 && (
         <instancedMesh ref={rockRef} args={[undefined, undefined, groups.rock.length + 128]} frustumCulled={false}>
-          <boxGeometry />
-          <meshStandardMaterial map={mats.rock} roughness={0.95} />
+          {isSky ? <dodecahedronGeometry args={[0.7, 0]} /> : <boxGeometry />}
+          <meshStandardMaterial map={mats.rock} roughness={isSky ? 0.35 : 0.95} metalness={isSky ? 0.35 : 0} />
         </instancedMesh>
       )}
       {groups.tower.length > 0 && (
@@ -599,12 +772,30 @@ function NavalTexturedStructures() {
           <meshStandardMaterial
             map={windows}
             emissiveMap={windows}
-            emissive="#b7d5e8"
-            emissiveIntensity={0.2}
-            roughness={0.4}
-            metalness={0.4}
+            emissive={isSky ? "#38bdf8" : "#b7d5e8"}
+            emissiveIntensity={isSky ? 0.72 : 0.2}
+            roughness={0.34}
+            metalness={0.48}
           />
         </instancedMesh>
+      )}
+      {isSky && NEON.length > 0 && (
+        <instancedMesh ref={neonRef} args={[undefined, undefined, NEON.length]}>
+          <boxGeometry />
+          <meshBasicMaterial toneMapped={false} />
+        </instancedMesh>
+      )}
+      {isSky && skyTrees.length > 0 && (
+        <group>
+          <instancedMesh ref={treeTrunkRef} args={[undefined, undefined, skyTrees.length]}>
+            <cylinderGeometry args={[0.24, 0.36, 3.4, 6]} />
+            <meshStandardMaterial color="#78502e" roughness={0.95} />
+          </instancedMesh>
+          <instancedMesh ref={treeCrownRef} args={[undefined, undefined, skyTrees.length]}>
+            <coneGeometry args={[2.0, 4.6, 6]} />
+            <meshStandardMaterial roughness={0.85} flatShading />
+          </instancedMesh>
+        </group>
       )}
       {LAMPS.length > 0 && (
         <>
@@ -809,11 +1000,11 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
 export function Structures() {
   const mapId = useGameStore((s) => s.mapId);
-  if (mapId === "naval") {
+  if (mapId === "naval" || mapId === "sky") {
     return (
-      <AssetBoundary fallback={<ProceduralStructures mapId="naval" />}>
-        <Suspense fallback={<ProceduralStructures mapId="naval" />}>
-          <NavalTexturedStructures />
+      <AssetBoundary fallback={<ProceduralStructures mapId={mapId} />}>
+        <Suspense fallback={<ProceduralStructures mapId={mapId} />}>
+          <NavalTexturedStructures mapId={mapId} />
         </Suspense>
       </AssetBoundary>
     );

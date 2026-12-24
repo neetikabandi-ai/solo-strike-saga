@@ -1022,8 +1022,9 @@ export function breakWorldAt(bx: number, by: number, bz: number, radius: number)
 
   const half = mapHalf();
   for (const b of candidates) {
-    // Keep outer perimeter boundary walls intact so players never fall off the world edge
+    // Keep outer perimeter boundary walls & primary Sky Citadel island foundations intact so players/chests never fall through
     if ((b.w > 900 || b.d > 900) && (Math.abs(b.x) > half - 120 || Math.abs(b.z) > half - 120)) continue;
+    if (currentMap === "sky" && b.kind === "floor" && b.w >= 48 && b.d >= 48) continue;
 
     const hx = b.w / 2;
     const hz = b.d / 2;

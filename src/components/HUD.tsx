@@ -198,7 +198,7 @@ function Minimap() {
     cctx.fillRect(0, 0, S, S);
     for (const b of SKY_WORLD.boxes) {
       if (b.kind !== "floor" && b.kind !== "step") continue;
-      cctx.fillStyle = b.y0 + b.h >= SKY_HANGAR_Y - 1 ? "#38bdf8" : "#334155";
+      cctx.fillStyle = b.y0 + b.h >= SKY_HANGAR_Y - 1 ? "#38bdf8" : b.mat === "grass" ? "#22c55e" : "#475569";
       cctx.fillRect(toPx(b.x - b.w / 2), toPx(b.z - b.d / 2), Math.max(1, b.w * sc), Math.max(1, b.d * sc));
     }
     return canvas;

@@ -2812,11 +2812,41 @@ export function hurtTitanMech(dmg: number, byPlayer = true): boolean {
     tm.defeated = true;
     applyMapExplosion(tm.x, tm.y + 4, tm.z, 36, "nuke");
     sound.explosion("nuke", 0);
+    let chestX = tm.x;
+    let chestZ = tm.z;
+    let chestY = groundAt(chestX, chestZ, Math.max(tm.y + 10, 60));
+    if (currentMap === "sky" && chestY < 6) {
+      let bestPoi = POIS[0] ?? { x: 0, z: 0 };
+      let bestD = Infinity;
+      for (const p of POIS) {
+        const d = Math.hypot(p.x - tm.x, p.z - tm.z);
+        if (d < bestD) { bestD = d; bestPoi = p; }
+      }
+      const safe = findFree(bestPoi.x, bestPoi.z, 2.2, SKY_DECK_Y + 6);
+      chestX = safe.x;
+      chestZ = safe.z;
+      chestY = Math.max(SKY_DECK_Y, groundAt(chestX, chestZ, SKY_HANGAR_Y + 6));
+      if (groundAt(chestX, chestZ, chestY + 2) < 6) {
+        addDynamicBox({
+          x: chestX,
+          z: chestZ,
+          w: 10,
+          d: 10,
+          h: 1.2,
+          y0: SKY_DECK_Y - 1.2,
+          kind: "floor",
+          color: "#fbbf24",
+          g: 0,
+          mat: "metal",
+        });
+        chestY = SKY_DECK_Y;
+      }
+    }
     runtime.omegaChests.push({
       id: Date.now() + Math.random(),
-      x: tm.x,
-      y: groundAt(tm.x, tm.z, tm.y + 6),
-      z: tm.z,
+      x: chestX,
+      y: chestY,
+      z: chestZ,
       opened: false,
     });
     runtime.omegaChestVersion++;

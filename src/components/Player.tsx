@@ -874,8 +874,12 @@ export function Player() {
         height.current = TRAIN_ROOF;
         look.yaw = lead.yaw;
       } else {
-        const gy = Math.max(groundAt(t.x, t.z, 400), 0);
-        teleportActiveVehicleTo(t.x, gy, t.z);
+        const nearOc = runtime.omegaChests.find((oc) => !oc.opened && Math.hypot(oc.x - t.x, oc.z - t.z) < 8);
+        const destX = nearOc ? clampMap(nearOc.x + 2.5) : t.x;
+        const destZ = nearOc ? clampMap(nearOc.z) : t.z;
+        const gRaw = Math.max(groundAt(destX, destZ, 400), nearOc?.y ?? 0);
+        const gy = sky && gRaw < 6 ? SKY_DECK_Y : gRaw;
+        teleportActiveVehicleTo(destX, gy, destZ);
       }
 
       vy.current = 0;
@@ -1012,7 +1016,8 @@ export function Player() {
       }
       height.current -= fall * dt;
       const floorY = groundAt(pos.x, pos.z, height.current + 200);
-      if (sky && floorY < 6 && height.current <= 2.2) {
+      const nearOcDive = runtime.omegaChests.some((oc) => !oc.opened && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 7);
+      if (sky && floorY < 6 && !nearOcDive && height.current <= 2.2) {
         sound.launchPad();
         height.current = 86;
         vy.current = 0;
@@ -1021,7 +1026,7 @@ export function Player() {
         store.pushFeed("☁ Thermal Cloud Updraft! Redeploying above Orbital Citadel!");
       }
       runtime.altitude = Math.max(0, height.current);
-      if (height.current <= floorY && !(sky && floorY < 6)) {
+      if (height.current <= floorY && !(sky && floorY < 6 && !nearOcDive)) {
         height.current = floorY;
         vy.current = 0;
         if (floorY <= 0) {
@@ -1303,11 +1308,17 @@ export function Player() {
         if (tgtDist > 26 && tgtDist < 420) {
           const mx = clampMap(tm.x - Math.sin(tm.yaw) * 8.5 * dt);
           const mz = clampMap(tm.z - Math.cos(tm.yaw) * 8.5 * dt);
-          if (!collides(mx, mz, 7.5, tm.y + 2)) {
+          const nextTmY = groundAt(mx, mz, tm.y + 8);
+          if (!collides(mx, mz, 7.5, tm.y + 2) && !(sky && nextTmY < 6)) {
             tm.x = mx;
             tm.z = mz;
-            tm.y = groundAt(mx, mz, tm.y + 6);
+            tm.y = nextTmY;
           }
+        }
+        if (sky && tm.y < 6) {
+          tm.x = 0;
+          tm.z = 0;
+          tm.y = SKY_DECK_Y;
         }
         if (tm.stompCd <= 0 && tgtDist < 42) {
           tm.stompCd = 6.5;
@@ -2632,7 +2643,8 @@ export function Player() {
           }
         }
       }
-      if (!bounced && sky && height.current <= 1.5 && groundAt(pos.x, pos.z, 6) < 6) {
+      const nearOcFoot = runtime.omegaChests.some((oc) => !oc.opened && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 7);
+      if (!bounced && sky && !nearOcFoot && height.current <= 1.5 && groundAt(pos.x, pos.z, 6) < 6) {
         bounced = true;
         store.pushFeed("☁ Thermal Cloud Updraft! Boosting back to the Citadel!");
       }
