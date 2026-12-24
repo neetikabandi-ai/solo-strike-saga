@@ -277,6 +277,133 @@ export function Player() {
       return true;
     };
 
+    const cancelActions = () => {
+      reloadT.current = 0;
+      useT.current = 0;
+      set({ reloading: false, using: null });
+    };
+
+    const collectStarCoresNear = (px: number, py: number, pz: number, range = 3.6) => {
+      for (const sc of runtime.starCores) {
+        if (sc.collected) continue;
+        if (Math.hypot(sc.x - px, sc.z - pz) < range && Math.abs(sc.y - py) < 5.5) {
+          sc.collected = true;
+          runtime.starVersion++;
+          sound.chestOpen();
+          sound.supplyDropSignal();
+          const cur = useGameStore.getState();
+          cur.addCredits(100);
+          set({
+            shield: Math.min(100, cur.shield + 50),
+            ammo: {
+              ...cur.ammo,
+              swarm: cur.ammo.swarm + 12,
+              railgun: cur.ammo.railgun + 6,
+              rpg: cur.ammo.rpg + 4,
+            },
+          });
+          cur.pushFeed("⭐ Collected Star-Core Crater (+100 Cr, +50 Shield & Heavy Ammo)!");
+        }
+      }
+    };
+
+    const findNearbyLoot = (px: number, py: number, pz: number, rangeBoost = 0) => {
+      const yTol = 4.5 + rangeBoost;
+      const nearOmega = runtime.omegaChests.find(
+        (oc) => !oc.opened && Math.abs(oc.y - py) <= yTol && Math.hypot(oc.x - px, oc.z - pz) < 4.5 + rangeBoost,
+      ) ?? null;
+
+      let nearDrop: SupplyDrop | null = null;
+      let ndDrop = 3.4 + rangeBoost;
+      for (const sd of runtime.supplyDrops) {
+        if (sd.opened || !sd.landed || Math.abs(sd.y - py) > 3.2 + rangeBoost) continue;
+        const d = Math.hypot(sd.x - px, sd.z - pz);
+        if (d < ndDrop) {
+          ndDrop = d;
+          nearDrop = sd;
+        }
+      }
+
+      let near: Chest | null = null;
+      let nd = 2.8 + rangeBoost;
+      for (const c of runtime.chests) {
+        if (c.opened || Math.abs(c.y - py) > 2 + rangeBoost) continue;
+        const d = Math.hypot(c.x - px, c.z - pz);
+        if (d < nd) {
+          nd = d;
+          near = c;
+        }
+      }
+      return { nearOmega, nearDrop, near };
+    };
+
+    const openLootTarget = (loot: { nearOmega: (typeof runtime.omegaChests)[number] | null; nearDrop: SupplyDrop | null; near: Chest | null }) => {
+      if (loot.nearOmega) {
+        sound.chestOpen();
+        sound.supplyDropSignal();
+        loot.nearOmega.opened = true;
+        runtime.omegaChestVersion++;
+        cancelActions();
+        const cur = useGameStore.getState();
+        cur.grantSpecialWeapon("blackhole", "Omega Chest");
+        cur.grantSpecialWeapon("omegaLaser", "Omega Chest");
+        cur.grantSpecialWeapon("katana", "Omega Chest");
+        cur.addCredits(200);
+        runtime.jetpackFuel = JETPACK_MAX_FUEL;
+        set({ health: 100, shield: 100, jetpackFuel: JETPACK_MAX_FUEL });
+      } else if (loot.nearDrop) {
+        sound.chestOpen();
+        sound.supplyDropSignal();
+        loot.nearDrop.opened = true;
+        runtime.supplyDrops = runtime.supplyDrops.filter((d) => !d.opened);
+        runtime.supplyDropVersion++;
+        cancelActions();
+        const cur = useGameStore.getState();
+        cur.grantSpecialWeapon(loot.nearDrop.reward, `Supply Drop #${loot.nearDrop.id}`);
+        const curAfter = useGameStore.getState();
+        runtime.jetpackFuel = JETPACK_MAX_FUEL;
+        set({
+          shield: Math.min(100, curAfter.shield + 50),
+          potions: { shield: curAfter.potions.shield + 2, med: curAfter.potions.med + 1 },
+          jetpackFuel: JETPACK_MAX_FUEL,
+          supplyDropsActive: runtime.supplyDrops.length,
+        });
+      } else if (loot.near) {
+        sound.chestOpen();
+        loot.near.opened = true;
+        runtime.chestVersion++;
+        const cur = useGameStore.getState();
+        const res = chestLoot(cur.slots, cur.slot);
+        if (res.slots[cur.slot] !== cur.slots[cur.slot]) cancelActions();
+        const ammo = { ...cur.ammo };
+        if (res.ammoKind) ammo[res.ammoKind] += WEAPONS[res.ammoKind].mag * 2;
+        const potions = { ...cur.potions };
+        const extras: string[] = [];
+        const maxed = res.text.startsWith("Loadout maxed");
+        if (maxed || Math.random() < 0.6) { potions.shield++; extras.push("Shield Potion"); }
+        if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
+        set({ slots: res.slots, ammo, potions });
+        cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""}`);
+      }
+    };
+
+    const applyVehicleLoot = (basePrompt: string | null, rangeBoost = 4.5) => {
+      collectStarCoresNear(pos.x, height.current, pos.z, 3.6 + rangeBoost);
+      const loot = findNearbyLoot(pos.x, height.current, pos.z, rangeBoost);
+      if (pressed.has("KeyF") && (loot.nearOmega || loot.nearDrop || loot.near)) {
+        openLootTarget(loot);
+      }
+      const lootHint = loot.nearOmega
+        ? " · Press F to open OMEGA CHEST!"
+        : loot.nearDrop
+          ? " · Press F to open Supply Drop!"
+          : loot.near
+            ? " · Press F to open chest!"
+            : "";
+      const nextPrompt = basePrompt ? `${basePrompt}${lootHint}` : lootHint ? lootHint.slice(3) : null;
+      if (store.prompt !== nextPrompt) set({ prompt: nextPrompt });
+    };
+
     if (phase === "bus" || phase === "dive" || phase === "playing") runtime.clock += dt;
     const prevCars = trainCars.map((c) => ({ ...c }));
     updateTrain(phase === "menu" ? clock.elapsedTime : runtime.clock);
@@ -918,7 +1045,7 @@ export function Player() {
       setFov(85);
 
       const promptText = "Press E to exit train";
-      if (store.prompt !== promptText) set({ prompt: promptText });
+      applyVehicleLoot(promptText, 4.5);
 
       if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("train", carIdx, nc.x, TRAIN_Y + 0.5, nc.z)) {
         runtime.ridingTrain = -1;
@@ -1629,7 +1756,7 @@ export function Player() {
       cam.lookAt(sb.x - Math.sin(sb.yaw) * 20, 2 + AIM.y * 20, sb.z - Math.cos(sb.yaw) * 20);
       setFov(78 + Math.min(sb.speed, 300) * 0.06);
       const pr = `${sb.name} · ${Math.round(sb.speed)} m/s${sb.speed >= 343 ? " · SUPERSONIC" : ""} · W/S throttle · A/D turn · Shift super-cavitation (${NAVAL_SUBSONIC_SPEED} m/s) · SPACE/click fire missile · E exit`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.6;
         sound.missileLaunch();
@@ -1679,7 +1806,7 @@ export function Player() {
       cam.lookAt(v.x - Math.sin(v.yaw) * 20, v.deckY + 2 + AIM.y * 16, v.z - Math.cos(v.yaw) * 20);
       setFov(78 + Math.min(Math.abs(v.speed), 70) * 0.12);
       const pr = `${v.name} · ${Math.round(v.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
@@ -1723,7 +1850,7 @@ export function Player() {
       cam.lookAt(ms.x - Math.sin(ms.yaw) * 18, ms.deckY + 2 + AIM.y * 14, ms.z - Math.cos(ms.yaw) * 18);
       setFov(78 + Math.min(Math.abs(ms.speed), 70) * 0.12);
       const pr = `${ms.name} · ${Math.round(ms.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
@@ -1830,7 +1957,7 @@ export function Player() {
       setFov(hf.speed > 180 ? Math.min(118, 86 + mach * 1.1) : 78 + Math.min(Math.abs(hf.speed), 140) * 0.06);
       const modeLabel = hf.airborne ? (mach >= 1 ? `JET FLIGHT · MACH ${mach.toFixed(1)}` : "AIRBORNE") : "HOVER";
       const pr = `${hf.name} (${modeLabel}) · ${Math.round(hf.speed)}/${HYDROFOIL_MACH30_SPEED} m/s · Shift afterburn Mach 30 flight · SPACE/click fire · E exit`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
         runtime.missileCd = 0.35;
         sound.missileLaunch();
@@ -2093,7 +2220,7 @@ export function Player() {
       const pr = ironManWm
         ? `IRON MAN WEAPONS · ${speedBadge} · Keys 1-3 / 🧨 · Click fire · Tab/V Suit Powers · E exit`
         : `IRON MAN · ${speedBadge} · Keys 1-9 suit powers · Tab/V Weapons · E exit`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
 
       // Exit suit cleanly with E
       let exitedSuit = false;
@@ -2167,7 +2294,7 @@ export function Player() {
       const pr = jet
         ? `W/S throttle · A/D turn · mouse pitch · Shift afterburner${a.speed >= SPEED_OF_SOUND ? " · SUPERSONIC" : ""} · Click fire guns · SPACE nuke · E eject`
         : "W/S forward · A/D strafe · mouse turn · Shift rise · C descend · Click fire guns · SPACE nuke · E eject";
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       vehFireCd.current -= dt;
       if ((mouse.firing || mouse.clicked) && vehFireCd.current <= 0) {
         vehFireCd.current = 0.13;
@@ -2286,7 +2413,7 @@ export function Player() {
       cam.lookAt(v.x + AIM.x * 6, ty + 2, v.z + AIM.z * 6);
       setFov(78);
       const pr = `Riding ${v.kind} · Press E to get off`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("transit", v.id, v.x, ty, v.z)) {
         runtime.riding = -1;
         const spot = findFree(v.x + Math.cos(v.yaw) * 3, v.z - Math.sin(v.yaw) * 3, 0.6, ty);
@@ -2343,7 +2470,7 @@ export function Player() {
       setFov(78 + Math.abs(tk.speed) * 0.28);
 
       const pr = `${tk.name} · W/S drive · A/D turn · Mouse aim turret · SPACE/click fire 120mm cannon · E exit`;
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if ((pressed.has("Space") || mouse.clicked) && tk.fireCd <= 0) {
         tk.fireCd = 1.05;
         sound.tankFire();
@@ -2418,7 +2545,7 @@ export function Player() {
       syncVehicleHud(bm.name, bm.hp, bm.maxHp);
       store.updateMaxSpeed(bm.speed * 3.6);
       const pr = "W/S/A/D stride (Shift boost) · Click Twin Gatlings · Space Rocket+Stomp · E exit";
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       if ((mouse.firing || mouse.clicked) && bm.fireCd <= 0) {
         bm.fireCd = 0.095;
         sound.gunshot("smg", 0.9);
@@ -2531,7 +2658,7 @@ export function Player() {
       syncVehicleHud(`Car ${v.id + 1}`, v.hp, v.maxHp);
       store.updateMaxSpeed(Math.abs(v.speed) * 3.6);
       const pr = "W/S/A/D drive · Left click fire · E exit";
-      if (store.prompt !== pr) set({ prompt: pr });
+      applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
       vehFireCd.current -= dt;
       if ((mouse.firing || mouse.clicked) && vehFireCd.current <= 0) {
         vehFireCd.current = 0.16;
@@ -3073,11 +3200,6 @@ export function Player() {
     }
 
     // ---- weapon slots & consumables ------------------------------
-    const cancelActions = () => {
-      reloadT.current = 0;
-      useT.current = 0;
-      set({ reloading: false, using: null });
-    };
     (["Digit1", "Digit2", "Digit3", "Digit6", "Digit7", "Digit8", "Digit9"] as const).forEach((code, idx) => {
       if (pressed.has(code) && (store.slot !== idx || store.dynamiteSelected)) {
         cancelActions();
@@ -3120,53 +3242,8 @@ export function Player() {
 
     // ---- chests, supply drops & vehicle mounts --------------------
     if (!inSuitWeapons) {
-    let nearOmega = runtime.omegaChests.find(
-      (oc) => !oc.opened && Math.abs(oc.y - height.current) <= 4.5 && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 4.5,
-    ) ?? null;
-
-    for (const sc of runtime.starCores) {
-      if (sc.collected) continue;
-      if (Math.hypot(sc.x - pos.x, sc.z - pos.z) < 3.6 && Math.abs(sc.y - height.current) < 4.5) {
-        sc.collected = true;
-        runtime.starVersion++;
-        sound.chestOpen();
-        sound.supplyDropSignal();
-        const cur = useGameStore.getState();
-        cur.addCredits(100);
-        set({
-          shield: Math.min(100, cur.shield + 50),
-          ammo: {
-            ...cur.ammo,
-            swarm: cur.ammo.swarm + 12,
-            railgun: cur.ammo.railgun + 6,
-            rpg: cur.ammo.rpg + 4,
-          },
-        });
-        cur.pushFeed("⭐ Collected Star-Core Crater (+100 Cr, +50 Shield & Heavy Ammo)!");
-      }
-    }
-
-    let nearDrop: SupplyDrop | null = null;
-    let ndDrop = 3.4;
-    for (const sd of runtime.supplyDrops) {
-      if (sd.opened || !sd.landed || Math.abs(sd.y - height.current) > 3.2) continue;
-      const d = Math.hypot(sd.x - pos.x, sd.z - pos.z);
-      if (d < ndDrop) {
-        ndDrop = d;
-        nearDrop = sd;
-      }
-    }
-
-    let near: Chest | null = null;
-    let nd = 2.8;
-    for (const c of runtime.chests) {
-      if (c.opened || Math.abs(c.y - height.current) > 2) continue;
-      const d = Math.hypot(c.x - pos.x, c.z - pos.z);
-      if (d < nd) {
-        nd = d;
-        near = c;
-      }
-    }
+    collectStarCoresNear(pos.x, height.current, pos.z);
+    const { nearOmega, nearDrop, near } = findNearbyLoot(pos.x, height.current, pos.z);
 
     let nearIronMan = -1;
     if (store.opVehiclesEnabled) {
@@ -3355,56 +3432,8 @@ export function Player() {
       set({ prompt: null });
     }
 
-    if (nearOmega && pressed.has("KeyF")) {
-      sound.chestOpen();
-      sound.supplyDropSignal();
-      nearOmega.opened = true;
-      runtime.omegaChestVersion++;
-      cancelActions();
-      const cur = useGameStore.getState();
-      cur.grantSpecialWeapon("blackhole", "Omega Chest");
-      cur.grantSpecialWeapon("omegaLaser", "Omega Chest");
-      cur.grantSpecialWeapon("katana", "Omega Chest");
-      cur.addCredits(200);
-      runtime.jetpackFuel = JETPACK_MAX_FUEL;
-      set({
-        health: 100,
-        shield: 100,
-        jetpackFuel: JETPACK_MAX_FUEL,
-      });
-    } else if (nearDrop && pressed.has("KeyF")) {
-      sound.chestOpen();
-      sound.supplyDropSignal();
-      nearDrop.opened = true;
-      runtime.supplyDrops = runtime.supplyDrops.filter((d) => !d.opened);
-      runtime.supplyDropVersion++;
-      cancelActions();
-      const cur = useGameStore.getState();
-      cur.grantSpecialWeapon(nearDrop.reward, `Supply Drop #${nearDrop.id}`);
-      const curAfter = useGameStore.getState();
-      runtime.jetpackFuel = JETPACK_MAX_FUEL;
-      set({
-        shield: Math.min(100, curAfter.shield + 50),
-        potions: { shield: curAfter.potions.shield + 2, med: curAfter.potions.med + 1 },
-        jetpackFuel: JETPACK_MAX_FUEL,
-        supplyDropsActive: runtime.supplyDrops.length,
-      });
-    } else if (near && pressed.has("KeyF")) {
-      sound.chestOpen();
-      near.opened = true;
-      runtime.chestVersion++;
-      const cur = useGameStore.getState();
-      const res = chestLoot(cur.slots, cur.slot);
-      if (res.slots[cur.slot] !== cur.slots[cur.slot]) cancelActions();
-      const ammo = { ...cur.ammo };
-      if (res.ammoKind) ammo[res.ammoKind] += WEAPONS[res.ammoKind].mag * 2;
-      const potions = { ...cur.potions };
-      const extras: string[] = [];
-      const maxed = res.text.startsWith("Loadout maxed");
-      if (maxed || Math.random() < 0.6) { potions.shield++; extras.push("Shield Potion"); }
-      if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
-      set({ slots: res.slots, ammo, potions });
-      cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""}`);
+    if (pressed.has("KeyF") && (nearOmega || nearDrop || near)) {
+      openLootTarget({ nearOmega, nearDrop, near });
     }
     }
 
