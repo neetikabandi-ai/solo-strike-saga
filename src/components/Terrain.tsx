@@ -164,6 +164,23 @@ export function Ground() {
     );
   }
 
+  if (mapId === "sky") {
+    return (
+      <group>
+        {/* Lower storm-cloud sea — thermal updraft zone below y = 1.5 */}
+        <mesh rotation-x={-Math.PI / 2} position-y={-2.2} receiveShadow>
+          <planeGeometry args={[6400, 6400]} />
+          <meshStandardMaterial color="#cbd5e1" emissive="#1e3a8a" emissiveIntensity={0.28} roughness={0.95} metalness={0.04} />
+        </mesh>
+        {/* Shimmering translucent upper cloud veil */}
+        <mesh rotation-x={-Math.PI / 2} position-y={0.6}>
+          <planeGeometry args={[5200, 5200]} />
+          <meshBasicMaterial color="#7dd3fc" transparent opacity={0.14} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
+
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
@@ -621,7 +638,8 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
   }, [concrete, concreteBump, windows, backroomsWall, backroomsWallBump]);
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
-  const useDecks = backrooms || mega;
+  const sky = mapId === "sky";
+  const useDecks = backrooms || mega || sky;
   const solids = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind !== "rock" && b.kind !== "tower" && (!useDecks || (b.kind !== "floor" && b.kind !== "step"))), [mapId, useDecks]);
   const decks = useMemo(() => (useDecks ? OBSTACLES.filter((b) => b.visual !== false && (b.kind === "floor" || b.kind === "step")) : []), [mapId, useDecks]);
   const towers = useMemo(() => OBSTACLES.filter((b) => b.visual !== false && b.kind === "tower"), [mapId]);
@@ -648,7 +666,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
           M.compose(P.set(b.x, b.y0 + b.h / 2, b.z), Q.identity(), S.set(b.w, b.h, b.d));
           rockRef.current.setMatrixAt(i, M);
           rockRef.current.setColorAt(i, C.set(b.color));
-        } else if (mega) {
+        } else if (mega || sky) {
           MEGA_EULER.set((i * 0.71) % 3.14, (i * 1.13) % 6.28, (i * 0.43) % 3.14);
           Q.setFromEuler(MEGA_EULER);
           M.compose(P.set(b.x, b.y0 + b.h * 0.42, b.z), Q, S.set(b.w * 0.56, b.h * 0.62, b.d * 0.56));
@@ -707,7 +725,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       neonRef.current?.setColorAt(i, C.set(n.color).multiplyScalar(2.2));
     });
     LAMPS.forEach((l, i) => {
-      const baseY = mapId === "naval" ? 3 : 0;
+      const baseY = mapId === "naval" ? 3 : sky ? 18 : 0;
       M.compose(P.set(l.x, baseY + 3.5, l.z), Q.identity(), S.set(1, 1, 1));
       lampRef.current?.setMatrixAt(i, M);
       M.compose(P.set(l.x, baseY + 7.1, l.z), Q.identity(), S.set(1, 1, 1));
@@ -719,24 +737,24 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
       r.current.computeBoundingSphere();
     }
-  }, [solids, decks, towers, rocks, mapId, backrooms, useDecks]);
+  }, [solids, decks, towers, rocks, mapId, backrooms, sky, useDecks]);
 
   return (
     <group>
       <instancedMesh ref={solidRef} args={[undefined, undefined, Math.max(1, solids.length + 640)]} castShadow={mapId === "city"} receiveShadow={mapId === "city" || backrooms} frustumCulled={false}>
         <boxGeometry />
         <meshStandardMaterial
-          map={backrooms ? backroomsWall : mega ? undefined : concrete}
-          bumpMap={backrooms ? backroomsWallBump : mega ? undefined : concreteBump}
+          map={backrooms ? backroomsWall : (mega || sky) ? undefined : concrete}
+          bumpMap={backrooms ? backroomsWallBump : (mega || sky) ? undefined : concreteBump}
           bumpScale={backrooms ? 0.06 : 0.045}
-          roughness={backrooms ? 0.84 : 0.78}
-          metalness={backrooms ? 0.04 : 0.1}
+          roughness={backrooms ? 0.84 : sky ? 0.42 : 0.78}
+          metalness={backrooms ? 0.04 : sky ? 0.35 : 0.1}
         />
       </instancedMesh>
       {useDecks && decks.length > 0 && (
         <instancedMesh ref={deckRef} args={[undefined, undefined, Math.max(1, decks.length + 640)]} receiveShadow={backrooms} frustumCulled={false}>
           <boxGeometry />
-          <meshStandardMaterial map={mega ? undefined : concrete} bumpMap={mega ? undefined : concreteBump} bumpScale={0.04} roughness={0.82} />
+          <meshStandardMaterial map={(mega || sky) ? undefined : concrete} bumpMap={(mega || sky) ? undefined : concreteBump} bumpScale={0.04} roughness={sky ? 0.45 : 0.82} metalness={sky ? 0.28 : 0.04} />
         </instancedMesh>
       )}
       {backrooms && BACKROOMS_WORLD.hatches.length > 0 && (
@@ -780,7 +798,7 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
       )}
       <instancedMesh ref={rockRef} args={[undefined, undefined, Math.max(1, rocks.length + 128)]} castShadow={mapId === "city"} receiveShadow={mapId === "city"}>
         {mapId === "naval" ? <boxGeometry /> : <dodecahedronGeometry args={[1, 0]} />}
-        <meshStandardMaterial color={mapId === "naval" || mega ? "#ffffff" : "#565b66"} roughness={0.92} flatShading={mapId !== "naval"} />
+        <meshStandardMaterial color={mapId === "naval" || mega || sky ? "#ffffff" : "#565b66"} roughness={sky ? 0.28 : 0.92} metalness={sky ? 0.45 : 0} flatShading={mapId !== "naval"} />
       </instancedMesh>
       {mapId === "city" && <Trees />}
       {mega && <MegaTrees />}

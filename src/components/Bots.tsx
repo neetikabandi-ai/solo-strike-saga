@@ -3,10 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
 import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
-import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, rayBlocked } from "../lib/world";
+import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
 import { isInMegaLava } from "../lib/mega";
+import { SKY_DECK_Y } from "../lib/sky";
 import { sound } from "../lib/sound";
 import { makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, updateHydrofoilSpeed, updateShipSpeed, updateSubmarineSpeed } from "../lib/naval";
 import { STORM_DPS, TEAM_COLORS, useGameStore, type TeamColor, type TopKillerEntry } from "../store/useGameStore";
@@ -143,9 +144,9 @@ function runEnemyLeaderAbilities(
     const tz = wantFlagJump && targetZone ? targetZone.z + (Math.random() - 0.5) * 14 : store.zoneZ + (Math.random() - 0.5) * Math.min(80, store.zoneRadius * 0.4);
     const spot = findFree(clampMap(tx), clampMap(tz), 0.9, Math.max(25, bot.pos.y + 6));
     let gy = groundAt(spot.x, spot.z, Math.max(30, bot.pos.y + 8));
-    if (currentMap === "mega" && isInMegaLava(spot.x, gy, spot.z)) {
-      spot.x = store.zoneX;
-      spot.z = store.zoneZ;
+    if ((currentMap === "mega" && isInMegaLava(spot.x, gy, spot.z)) || (currentMap === "sky" && gy < 6)) {
+      spot.x = currentMap === "sky" ? 0 : store.zoneX;
+      spot.z = currentMap === "sky" ? 0 : store.zoneZ;
       gy = groundAt(spot.x, spot.z, 40);
     }
     moveVehicleWithBotTo(bot, spot.x, gy, spot.z);
@@ -1089,7 +1090,7 @@ export function Bots() {
           const nx = clampMap(bm.x - Math.sin(bm.yaw) * bm.speed * dt);
           const nz = clampMap(bm.z - Math.cos(bm.yaw) * bm.speed * dt);
           const ng = groundAt(nx, nz, bm.y + 4);
-          if (!collides(nx, nz, 1.5, bm.y + 1)) {
+          if (!collides(nx, nz, 1.5, bm.y + 1) && !(currentMap === "sky" && ng < 6)) {
             bm.x = nx; bm.z = nz; bm.y = ng;
           } else {
             bm.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.9;
@@ -1112,8 +1113,8 @@ export function Bots() {
             const rdx = enemyX - bm.x, rdz = enemyZ - bm.z;
             const d = Math.max(1, Math.hypot(rdx, rdz));
             runtime.rockets.push({
-              id: Date.now() + Math.random(), x: bm.x, y: bm.y + 3.4, z: bm.z,
-              vx: (rdx / d) * 78, vy: 3, vz: (rdz / d) * 78, life: 3.0, shooterBotId: bot.id, shooterAllyId: null,
+              id: Date.now() + Math.random(), x: bm.x + (rdx / d) * 3.2, y: bm.y + 3.6, z: bm.z + (rdz / d) * 3.2,
+              vx: (rdx / d) * 78, vy: 3.5, vz: (rdz / d) * 78, life: 3.0, shooterBotId: bot.id, shooterAllyId: null, shooterMechId: bm.id,
             });
           } else if (runtime.titanMech.active && !runtime.titanMech.defeated && (bot.isLeader || bot.isBoss || friendlyToPlayer) && bm.fireCd <= 0 && Math.hypot(runtime.titanMech.x - bm.x, runtime.titanMech.z - bm.z) < 180) {
             bm.fireCd = 0.26;
@@ -1147,8 +1148,8 @@ export function Bots() {
           tk.speed += ((empTk ? 0 : 16) - tk.speed) * (1 - Math.exp(-(empTk ? 5 : 1.8) * dt));
           const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
           const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
-          const nextGround = currentMap === "naval" ? groundAt(nx, nz, tk.y + 4) : 0;
-          const waterBlocked = currentMap === "naval" && nextGround < 0.65;
+          const nextGround = (currentMap === "naval" || currentMap === "mega" || currentMap === "sky") ? groundAt(nx, nz, tk.y + 4) : 0;
+          const waterBlocked = (currentMap === "naval" && nextGround < 0.65) || (currentMap === "sky" && nextGround < 6);
           if (!waterBlocked && !collides(nx, nz, 2.3, tk.y)) {
             tk.x = nx;
             tk.z = nz;
@@ -1205,8 +1206,8 @@ export function Bots() {
           vehicle.speed += ((empCar ? 0 : 22) - vehicle.speed) * (1 - Math.exp(-(empCar ? 5 : 1.6) * dt));
           const nx = clampMap(vehicle.x - Math.sin(vehicle.yaw) * vehicle.speed * dt);
           const nz = clampMap(vehicle.z - Math.cos(vehicle.yaw) * vehicle.speed * dt);
-          const nextGround = currentMap === "naval" ? groundAt(nx, nz, vehicle.y + 4) : 0;
-          const waterBlocked = currentMap === "naval" && nextGround < 0.7;
+          const nextGround = (currentMap === "naval" || currentMap === "mega" || currentMap === "sky") ? groundAt(nx, nz, vehicle.y + 4) : 0;
+          const waterBlocked = (currentMap === "naval" && nextGround < 0.7) || (currentMap === "sky" && nextGround < 6);
           if (!waterBlocked && !collides(nx, nz, 1.5, vehicle.y)) {
             vehicle.x = nx;
             vehicle.z = nz;
@@ -1250,13 +1251,24 @@ export function Bots() {
           bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.2);
         } else {
           const nextFloor = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 1.0);
-          if (nextFloor >= bot.pos.y - 1.4) bot.pos.y = nextFloor;
+          if (currentMap === "sky" && nextFloor < 6 && bot.pos.y >= 12) {
+            bot.pos.x = bx;
+            bot.pos.z = bz;
+          } else if (nextFloor >= bot.pos.y - 1.4) bot.pos.y = nextFloor;
           else bot.pos.y = Math.max(nextFloor, bot.pos.y - 18 * dt);
+          if (currentMap === "sky" && bot.pos.y < 3.5) {
+            const rescue = POIS[bot.id % POIS.length] ?? { x: 0, z: 0 };
+            bot.pos.set(rescue.x, SKY_DECK_Y + 0.5, rescue.z);
+          }
         }
       } else if (!bot.vehicle && currentMap !== "naval" && bot.pos.y > 0.05) {
         const nextFloor = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 0.6);
         if (nextFloor < bot.pos.y - 0.1) {
           bot.pos.y = Math.max(nextFloor, bot.pos.y - 18 * dt);
+        }
+        if (currentMap === "sky" && bot.pos.y < 3.5) {
+          const rescue = POIS[bot.id % POIS.length] ?? { x: 0, z: 0 };
+          bot.pos.set(rescue.x, SKY_DECK_Y + 0.5, rescue.z);
         }
       }
 
@@ -1673,6 +1685,10 @@ export function Bots() {
         if (currentMap === "mega" && isInMegaLava(ally.pos.x, ally.pos.y, ally.pos.z)) {
           if (hurtAlly(ally, 22 * dt, "Molten Lava")) continue;
         }
+        if (currentMap === "sky" && ally.pos.y < 3.5 && !ally.vehicle) {
+          const rescue = findFree(0, 0, 1.5, SKY_DECK_Y + 4);
+          ally.pos.set(rescue.x, SKY_DECK_Y + 0.5, rescue.z);
+        }
 
         // Send low-health TP request alert ([Y] Accept / [X] Decline)
         if (ally.health <= 105 && ally.shield <= 25 && (ally.tpRequestCd ?? 0) <= 0 && !useGameStore.getState().tpRequest) {
@@ -1769,7 +1785,7 @@ export function Bots() {
               const nx = clampMap(v.x - Math.sin(v.yaw) * v.speed * dt);
               const nz = clampMap(v.z - Math.cos(v.yaw) * v.speed * dt);
               const ng = groundAt(nx, nz, v.y + 1.5, 1.5);
-              if (!(currentMap === "naval" && ng < 0.7) && !(currentMap === "mega" && isInMegaLava(nx, ng, nz)) && !collides(nx, nz, 1.5, v.y)) {
+              if (!(currentMap === "naval" && ng < 0.7) && !(currentMap === "sky" && ng < 6) && !(currentMap === "mega" && isInMegaLava(nx, ng, nz)) && !collides(nx, nz, 1.5, v.y)) {
                 v.x = nx; v.z = nz; v.y = ng;
               } else {
                 v.yaw += (ally.id % 2 === 0 ? 1 : -1) * 1.25;
@@ -1800,7 +1816,7 @@ export function Bots() {
               const nx = clampMap(bm.x - Math.sin(bm.yaw) * bm.speed * dt);
               const nz = clampMap(bm.z - Math.cos(bm.yaw) * bm.speed * dt);
               const ng = groundAt(nx, nz, bm.y + 4);
-              if (!collides(nx, nz, 1.5, bm.y + 1)) {
+              if (!collides(nx, nz, 1.5, bm.y + 1) && !(currentMap === "sky" && ng < 6)) {
                 bm.x = nx; bm.z = nz; bm.y = ng;
               } else {
                 bm.yaw += (ally.id % 2 === 0 ? 1 : -1) * 0.9;
@@ -1841,7 +1857,7 @@ export function Bots() {
               const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
               const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
               const ng = groundAt(nx, nz, tk.y + 1.5, 2.2);
-              if (!(currentMap === "naval" && ng < 0.7) && !collides(nx, nz, 2.2, tk.y)) {
+              if (!(currentMap === "naval" && ng < 0.7) && !(currentMap === "sky" && ng < 6) && !collides(nx, nz, 2.2, tk.y)) {
                 tk.x = nx; tk.z = nz; tk.y = ng;
               } else {
                 tk.yaw += (ally.id % 2 === 0 ? 1 : -1) * 0.9;

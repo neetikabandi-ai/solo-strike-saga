@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { BACKROOMS_WORLD, breakBackroomsNavAt, resetBackroomsNav } from "./backrooms";
 import { MEGA_HALF, megaSurfaceAt, megaTerrainHeightAt, MEGA_WORLD } from "./mega";
 import { ARCHIPELAGO_WORLD, terrainHeightAt, type MapId, type NavalMat } from "./naval";
+import { SKY_WORLD } from "./sky";
 
 export type Box = {
   x: number;
@@ -939,12 +940,26 @@ const MEGA_DATA = {
   chests: MEGA_WORLD.chests, pads: MEGA_WORLD.pads, vehicles: MEGA_WORLD.vehicleSpots,
   tops: MEGA_WORLD.tops, pois: MEGA_WORLD.pois, neon: MEGA_WORLD.neon, lamps: MEGA_WORLD.lamps,
 };
+const SKY_DATA = {
+  obstacles: SKY_WORLD.boxes,
+  chests: SKY_WORLD.chests, pads: SKY_WORLD.pads, vehicles: SKY_WORLD.vehicleSpots,
+  tops: SKY_WORLD.tops, pois: SKY_WORLD.pois, neon: SKY_WORLD.neon, lamps: SKY_WORLD.lamps,
+};
 const swap = <T,>(arr: T[], next: T[]) => { arr.splice(0, arr.length, ...next); };
 /** Swap every shared world table in place so all importers see the chosen map. */
 export function setWorldMap(id: MapId, force = false) {
   if (id === currentMap && !force) return;
   currentMap = id;
-  const d = id === "naval" ? NAVAL_DATA : id === "backrooms" ? BACKROOMS_DATA : id === "mega" ? MEGA_DATA : CITY_DATA;
+  const d =
+    id === "naval"
+      ? NAVAL_DATA
+      : id === "backrooms"
+        ? BACKROOMS_DATA
+        : id === "mega"
+          ? MEGA_DATA
+          : id === "sky"
+            ? SKY_DATA
+            : CITY_DATA;
   swap(OBSTACLES, d.obstacles.map((b) => ({ ...b })));
   swap(CHEST_SPOTS, d.chests);
   swap(PADS, d.pads);

@@ -1,14 +1,14 @@
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { IRON_MAN_COUNT, TANK_COUNT } from "../lib/fleet";
 import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
-import { TRAIN_Y } from "../lib/world";
-import { PADS, VEHICLE_SPOTS } from "../lib/world";
+import { groundAt, PADS, TRAIN_Y, VEHICLE_SPOTS } from "../lib/world";
 import { SUIT_STYLES, TEAM_COLORS, useGameStore } from "../store/useGameStore";
 
 export function LaunchPads() {
   const ring = useRef<THREE.Group>(null);
+  const placed = useMemo(() => PADS.map((p) => ({ x: p.x, z: p.z, y: Math.max(0, groundAt(p.x, p.z, 65)) })), []);
   useFrame(({ clock }) => {
     if (!ring.current) return;
     const s = 1 + Math.sin(clock.elapsedTime * 4) * 0.08;
@@ -16,8 +16,8 @@ export function LaunchPads() {
   });
   return (
     <group ref={ring}>
-      {PADS.map((p, i) => (
-        <group key={i} position={[p.x, 0, p.z]}>
+      {placed.map((p, i) => (
+        <group key={i} position={[p.x, p.y, p.z]}>
           <mesh position={[0, 0.15, 0]} receiveShadow>
             <cylinderGeometry args={[1.6, 1.8, 0.3, 20]} />
             <meshStandardMaterial color="#2b2b2b" />

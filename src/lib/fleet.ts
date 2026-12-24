@@ -1,5 +1,6 @@
 import { BACKROOMS_TOP_Y, BACKROOMS_TRANSIT_LANES } from "./backrooms";
 import { MEGA_TRANSIT_LANES } from "./mega";
+import { SKY_DECK_Y, SKY_IRONMAN_SPOTS, SKY_JET_SPOTS, SKY_MECH_SPOTS, SKY_TANK_SPOTS, SKY_TRANSIT_LANES } from "./sky";
 import { CELL_W, mulberry32, TOWER_TOPS } from "./world";
 import type { MapId } from "./naval";
 
@@ -35,6 +36,7 @@ export type Transit = {
   dir: 1 | -1;
   color: string;
   x: number;
+  y?: number;
   z: number;
   yaw: number;
 };
@@ -205,8 +207,19 @@ export function makeAircraft(mapId: MapId = "city", onlyVehicles = false): Aircr
         ? BACKROOMS_JET_SPOTS
         : mapId === "mega"
           ? MEGA_JET_SPOTS
-          : JET_SPOTS;
-  const jetY = mapId === "naval" ? 16.8 : mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : mapId === "mega" ? 0.6 : 0.4;
+          : mapId === "sky"
+            ? SKY_JET_SPOTS
+            : JET_SPOTS;
+  const jetY =
+    mapId === "naval"
+      ? 16.8
+      : mapId === "backrooms"
+        ? BACKROOMS_TOP_Y + 0.6
+        : mapId === "mega"
+          ? 0.6
+          : mapId === "sky"
+            ? SKY_DECK_Y + 0.6
+            : 0.4;
   const jetYaw = mapId === "city" ? Math.PI / 2 : -Math.PI / 2;
   jets.forEach(([x, z], i) => {
     const home = { x, y: jetY, z, yaw: jetYaw };
@@ -229,7 +242,7 @@ export function makeAircraft(mapId: MapId = "city", onlyVehicles = false): Aircr
   });
   if (onlyVehicles) {
     const rMax = mapId === "mega" ? 1650 : 600;
-    const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : mapId === "naval" ? 26 : 0.4;
+    const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y + 0.6 : mapId === "naval" ? 26 : mapId === "sky" ? SKY_DECK_Y + 0.6 : 0.4;
     for (let h = 0; h < 14; h++) {
       const ang = h * 2.3999632 + 1.1;
       const rad = 140 + Math.sqrt((h + 0.5) / 14) * (rMax - 140);
@@ -297,7 +310,9 @@ export function makeTanks(mapId: MapId = "city", onlyVehicles = false): Tank[] {
         ? BACKROOMS_TANK_SPOTS
         : mapId === "mega"
           ? MEGA_TANK_SPOTS
-          : CITY_TANK_SPOTS;
+          : mapId === "sky"
+            ? SKY_TANK_SPOTS
+            : CITY_TANK_SPOTS;
   const base = spots.slice(0, TANK_COUNT).map(([x, z, yaw], id) => ({
     id,
     name: `Tank ${id + 1}`,
@@ -305,7 +320,7 @@ export function makeTanks(mapId: MapId = "city", onlyVehicles = false): Tank[] {
     maxHp: 850,
     destroyed: false,
     x,
-    y: 0,
+    y: mapId === "sky" ? SKY_DECK_Y : 0,
     z,
     yaw,
     turretYaw: yaw,
@@ -327,7 +342,7 @@ export function makeTanks(mapId: MapId = "city", onlyVehicles = false): Tank[] {
         maxHp: 850,
         destroyed: false,
         x,
-        y: 0,
+        y: mapId === "sky" ? SKY_DECK_Y : 0,
         z,
         yaw: ang,
         turretYaw: ang,
@@ -362,8 +377,8 @@ export function makeTransit(mapId: MapId = "city"): Transit[] {
     let cz: number;
     let hx: number;
     let hz: number;
-    if (mapId === "backrooms" || mapId === "mega") {
-      const mLanes = mapId === "mega" ? MEGA_TRANSIT_LANES : lanes;
+    if (mapId === "backrooms" || mapId === "mega" || mapId === "sky") {
+      const mLanes = mapId === "mega" ? MEGA_TRANSIT_LANES : mapId === "sky" ? SKY_TRANSIT_LANES : lanes;
       const ix0 = Math.floor(rnd() * (mLanes.length - 1));
       const ix1 = ix0 + 1 + Math.floor(rnd() * (mLanes.length - 1 - ix0));
       const iz0 = Math.floor(rnd() * (mLanes.length - 1));
@@ -396,6 +411,7 @@ export function makeTransit(mapId: MapId = "city"): Transit[] {
       dir: rnd() < 0.5 ? 1 : -1,
       color: bus ? BUS_COLORS[i % BUS_COLORS.length]! : "#f2c230",
       x: 0,
+      y: mapId === "sky" ? SKY_DECK_Y : 0,
       z: 0,
       yaw: 0,
     });
@@ -459,7 +475,9 @@ export function makeIronManSuits(mapId: MapId = "city", onlyVehicles = false): I
         ? BACKROOMS_IRONMAN_SPOTS
         : mapId === "mega"
           ? MEGA_IRONMAN_SPOTS
-          : CITY_IRONMAN_SPOTS;
+          : mapId === "sky"
+            ? SKY_IRONMAN_SPOTS
+            : CITY_IRONMAN_SPOTS;
   const suits = spots.slice(0, IRON_MAN_COUNT).map(([x, y, z], id) => ({
     id,
     name: id === 0 ? "Iron Man 1 (Solo)" : id === 3 ? "Iron Man 4 (Locked Bot)" : `Iron Man ${id + 1}`,
@@ -485,7 +503,7 @@ export function makeIronManSuits(mapId: MapId = "city", onlyVehicles = false): I
   }));
   if (onlyVehicles) {
     const rMax = mapId === "mega" ? 1600 : 610;
-    const defY = mapId === "backrooms" ? BACKROOMS_TOP_Y : 4;
+    const defY = mapId === "backrooms" ? BACKROOMS_TOP_Y : mapId === "sky" ? SKY_DECK_Y : 4;
     for (let k = 0; k < 12; k++) {
       const ang = k * 2.3999632 + 2.1;
       const rad = 120 + Math.sqrt((k + 0.5) / 12) * (rMax - 120);
@@ -560,8 +578,10 @@ export function makeBusterMechs(mapId: MapId = "city", onlyVehicles = false): Bu
         ? BACKROOMS_MECH_SPOTS
         : mapId === "mega"
           ? MEGA_MECH_SPOTS
-          : CITY_MECH_SPOTS;
-  const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y : 0;
+          : mapId === "sky"
+            ? SKY_MECH_SPOTS
+            : CITY_MECH_SPOTS;
+  const baseY = mapId === "backrooms" ? BACKROOMS_TOP_Y : mapId === "sky" ? SKY_DECK_Y : 0;
   const mechs: BusterMech[] = spots.map(([x, z, yaw], id) => ({
     id,
     name: `Hulkbuster Mk-${id + 1}`,

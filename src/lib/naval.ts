@@ -1,4 +1,6 @@
-export type MapId = "city" | "naval" | "backrooms" | "mega";
+import { SKY_DECK_Y, SKY_HYDROFOIL_SPOTS } from "./sky";
+
+export type MapId = "city" | "naval" | "backrooms" | "mega" | "sky";
 
 export type NavalMat = "sand" | "grass" | "wood" | "metal" | "concrete" | "rock";
 
@@ -806,7 +808,9 @@ export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "
         ? BACKROOMS_HYDROFOIL_SPOTS
         : mapId === "mega"
           ? MEGA_HYDROFOIL_SPOTS
-          : HYDROFOIL_SPOTS;
+          : mapId === "sky"
+            ? SKY_HYDROFOIL_SPOTS
+            : HYDROFOIL_SPOTS;
   if (includeOp) {
     const baseHydro = spots.map(([x, z, yaw], id) => ({
       id,
@@ -819,7 +823,7 @@ export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "
       homeZ: z,
       homeYaw: yaw,
       x,
-      y: mapId === "backrooms" ? 36.85 : 0.85,
+      y: mapId === "backrooms" ? 36.85 : mapId === "sky" ? SKY_DECK_Y + 0.85 : 0.85,
       z,
       yaw,
       pitch: 0,
@@ -845,7 +849,7 @@ export function resetNavalFleet(mapId: MapId = "naval", vehicleMode: boolean | "
           homeZ: hz,
           homeYaw: ang,
           x: hx,
-          y: mapId === "backrooms" ? 36.85 : 0.85,
+          y: mapId === "backrooms" ? 36.85 : mapId === "sky" ? SKY_DECK_Y + 0.85 : 0.85,
           z: hz,
           yaw: ang,
           pitch: 0,

@@ -10,6 +10,7 @@ import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { IRON_MAN_MACH40_SPEED, IRON_MAN_NORMAL_SPEED, MEGA_NUKE_RADIUS, NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
 import { ARCHIPELAGO_WORLD, HYDROFOIL_MACH30_SPEED, makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, SPEED_OF_SOUND_NAVAL, updateHydrofoilSpeed, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
 import { isInMegaLava, megaBiomeAt } from "../lib/mega";
+import { isInSkyLowGravity, SKY_DECK_Y } from "../lib/sky";
 import { currentMap } from "../lib/world";
 import { STORM_DPS, useGameStore } from "../store/useGameStore";
 
@@ -284,6 +285,7 @@ export function Player() {
 
     const naval = currentMap === "naval";
     const mega = currentMap === "mega";
+    const sky = currentMap === "sky";
     const audioActive = phase === "bus" || phase === "dive" || phase === "playing";
     let audioMode: ContinuousAudioState["mode"] = "foot";
     let audioSpeed = 0;
@@ -745,8 +747,9 @@ export function Player() {
         runtime.ridingTrain = -1;
         runtime.riding = best;
         const v = runtime.transit[best]!;
-        pos.set(v.x, 0, v.z);
-        height.current = 0;
+        const ty = v.y ?? 0;
+        pos.set(v.x, ty, v.z);
+        height.current = ty;
         look.yaw = v.yaw;
       } else if (t.aircraft !== undefined) {
         const aircraft = runtime.aircraft[t.aircraft];
@@ -1009,8 +1012,16 @@ export function Player() {
       }
       height.current -= fall * dt;
       const floorY = groundAt(pos.x, pos.z, height.current + 200);
+      if (sky && floorY < 6 && height.current <= 2.2) {
+        sound.launchPad();
+        height.current = 86;
+        vy.current = 0;
+        wasGliding.current = false;
+        runtime.gliding = false;
+        store.pushFeed("☁ Thermal Cloud Updraft! Redeploying above Orbital Citadel!");
+      }
       runtime.altitude = Math.max(0, height.current);
-      if (height.current <= floorY) {
+      if (height.current <= floorY && !(sky && floorY < 6)) {
         height.current = floorY;
         vy.current = 0;
         if (floorY <= 0) {
@@ -1585,7 +1596,7 @@ export function Player() {
         if (runtime.titanMech.active && !runtime.titanMech.defeated && r.shooterBotId !== -1 && distToGalactus(r.x, r.y, r.z) < 18) {
           hurtTitanMech(320, r.shooterBotId === null);
         }
-        detonateRocket(r.x, Math.max(rg, r.y), r.z, r.shooterBotId, r.shooterAllyId ?? null, pos, height.current, inAnyVehicle, true);
+        detonateRocket(r.x, Math.max(rg, r.y), r.z, r.shooterBotId, r.shooterAllyId ?? null, pos, height.current, inAnyVehicle, true, r.shooterMechId ?? null);
       }
     }
 
@@ -2255,19 +2266,20 @@ export function Player() {
     // ---- riding a bus / taxi -------------------------------------
     if (runtime.riding >= 0) {
       const v = runtime.transit[runtime.riding]!;
-      pos.set(v.x, 0, v.z);
-      height.current = 0;
+      const ty = v.y ?? 0;
+      pos.set(v.x, ty, v.z);
+      height.current = ty;
       runtime.view.ads = false;
       const back = v.kind === "bus" ? 14 : 9;
-      cam.position.set(v.x - AIM.x * back, 5 - AIM.y * back * 0.5, v.z - AIM.z * back);
-      cam.lookAt(v.x + AIM.x * 6, 2, v.z + AIM.z * 6);
+      cam.position.set(v.x - AIM.x * back, ty + 5 - AIM.y * back * 0.5, v.z - AIM.z * back);
+      cam.lookAt(v.x + AIM.x * 6, ty + 2, v.z + AIM.z * 6);
       setFov(78);
       const pr = `Riding ${v.kind} · Press E to get off`;
       if (store.prompt !== pr) set({ prompt: pr });
-      if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("transit", v.id, v.x, 0, v.z)) {
+      if (pressed.has("KeyE") && !tryOnlyVehicleHopOrStay("transit", v.id, v.x, ty, v.z)) {
         runtime.riding = -1;
-        const spot = findFree(v.x + Math.cos(v.yaw) * 3, v.z - Math.sin(v.yaw) * 3, 0.6);
-        pos.set(spot.x, 0, spot.z);
+        const spot = findFree(v.x + Math.cos(v.yaw) * 3, v.z - Math.sin(v.yaw) * 3, 0.6, ty);
+        pos.set(spot.x, ty, spot.z);
         set({ prompt: null });
       }
       pressed.clear();
@@ -2292,8 +2304,8 @@ export function Player() {
 
       const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
       const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
-      const nextGround = naval ? groundAt(nx, nz, tk.y + 4) : 0;
-      if (collides(nx, nz, 2.3, tk.y) || (naval && nextGround < 0.65)) tk.speed *= -0.25;
+      const nextGround = (naval || mega || sky) ? groundAt(nx, nz, tk.y + 4) : 0;
+      if (collides(nx, nz, 2.3, tk.y) || (naval && nextGround < 0.65) || (sky && nextGround < 6)) tk.speed *= -0.25;
       else {
         tk.x = nx;
         tk.z = nz;
@@ -2379,6 +2391,12 @@ export function Player() {
       }
       const nextY = groundAt(bm.x, bm.z, bm.y + 5);
       bm.y = nextY > bm.y ? Math.min(nextY, bm.y + 18 * dt) : Math.max(nextY, bm.y - 24 * dt);
+      if (sky && bm.y < 3.5) {
+        const rescue = findFree(0, 0, 2.8, SKY_DECK_Y + 4);
+        bm.x = rescue.x; bm.z = rescue.z; bm.y = SKY_DECK_Y + 2;
+        sound.launchPad();
+        store.pushFeed("☁ Hulkbuster Thrusters triggered Thermal Cloud Updraft!");
+      }
       pos.set(bm.x, bm.y, bm.z);
       height.current = bm.y;
       runtime.altitude = bm.y;
@@ -2434,15 +2452,16 @@ export function Player() {
         for (const sx of [-1.4, 1.4]) {
           runtime.rockets.push({
             id: Date.now() + Math.random() + sx,
-            x: bm.x + Math.cos(bm.yaw) * sx,
-            y: bm.y + 3.6,
-            z: bm.z - Math.sin(bm.yaw) * sx,
+            x: bm.x + Math.cos(bm.yaw) * sx + AIM.x * 3.4,
+            y: bm.y + 3.8 + Math.max(0, AIM.y) * 1.6,
+            z: bm.z - Math.sin(bm.yaw) * sx + AIM.z * 3.4,
             vx: AIM.x * 105,
-            vy: AIM.y * 105 + 2,
+            vy: AIM.y * 105 + 4,
             vz: AIM.z * 105,
             life: 3.4,
             shooterBotId: null,
             shooterAllyId: null,
+            shooterMechId: bm.id,
           });
         }
         for (const b of runtime.bots) {
@@ -2482,8 +2501,8 @@ export function Player() {
       v.yaw -= strafe * 1.9 * steer * dt;
       const nx = clampMap(v.x - Math.sin(v.yaw) * v.speed * dt);
       const nz = clampMap(v.z - Math.cos(v.yaw) * v.speed * dt);
-      const nextGround = naval ? groundAt(nx, nz, v.y + 4) : 0;
-      if (collides(nx, nz, 1.6, v.y) || (naval && nextGround < 0.7)) v.speed *= -0.3;
+      const nextGround = (naval || mega || sky) ? groundAt(nx, nz, v.y + 4) : 0;
+      if (collides(nx, nz, 1.6, v.y) || (naval && nextGround < 0.7) || (sky && nextGround < 6)) v.speed *= -0.3;
       else {
         v.x = nx;
         v.z = nz;
@@ -2593,12 +2612,13 @@ export function Player() {
       return;
     }
 
-    // ---- launch pads (static + portable) ------------------------
+    // ---- launch pads (static + portable) & sky thermal updrafts ----
     if (!inSuitWeapons) {
       let bounced = false;
-      if (height.current < 0.5) {
-        for (const pad of PADS) {
-          if (Math.abs(pad.x - pos.x) < 1.6 && Math.abs(pad.z - pos.z) < 1.6) {
+      for (const pad of PADS) {
+        if (Math.abs(pad.x - pos.x) < 1.8 && Math.abs(pad.z - pos.z) < 1.8) {
+          const padY = groundAt(pad.x, pad.z, height.current + 3);
+          if (Math.abs(height.current - padY) < 1.8) {
             bounced = true;
             break;
           }
@@ -2612,9 +2632,13 @@ export function Player() {
           }
         }
       }
+      if (!bounced && sky && height.current <= 1.5 && groundAt(pos.x, pos.z, 6) < 6) {
+        bounced = true;
+        store.pushFeed("☁ Thermal Cloud Updraft! Boosting back to the Citadel!");
+      }
       if (bounced) {
         sound.launchPad();
-        height.current = Math.max(height.current + 72, 72);
+        height.current = Math.max(height.current + 72, 82);
         vy.current = 0;
         set({ phase: "dive", prompt: null, reloading: false, using: null });
         reloadT.current = 0;
@@ -2860,8 +2884,9 @@ export function Player() {
       if (jetFlying) store.updateMaxSpeed(overdriveActive ? 240 : 180);
     }
     const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
+    const inSkyLowG = sky && isInSkyLowGravity(pos.x, height.current, pos.z);
     const inMoonLowG = (mega && bInfo?.id === "moon") || store.lowGravityMutator;
-    const effGravity = inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
+    const effGravity = inSkyLowG ? GRAVITY * 0.55 : inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
     if (mega && bInfo) {
       const lavaNow = isInMegaLava(pos.x, height.current, pos.z);
       if (store.biomeLabel !== bInfo.label || store.lowGravity !== inMoonLowG || store.inLava !== lavaNow) {
@@ -2875,6 +2900,11 @@ export function Player() {
         }
       } else {
         lavaTick.current = 0;
+      }
+    } else if (sky) {
+      const skyLabel = inSkyLowG ? "Orbital Starfighter Ring (0.55g)" : "Aether Sky Citadel";
+      if (store.biomeLabel !== skyLabel || store.lowGravity !== inSkyLowG || store.inLava) {
+        set({ biomeLabel: skyLabel, lowGravity: inSkyLowG, inLava: false });
       }
     } else if (store.biomeLabel !== "" || store.inLava || store.lowGravity) {
       set({ biomeLabel: "", inLava: false, lowGravity: false });
@@ -2900,7 +2930,7 @@ export function Player() {
           store.pushFeed("Jetpack fuel depleted! Find a ⛽ Refuel Station.");
         }
       } else if (k.has("Space") && onGround && vy.current <= 0) {
-        vy.current = inMoonLowG ? 9.8 : 7.2;
+        vy.current = inSkyLowG ? 10.6 : inMoonLowG ? 9.8 : 7.2;
         sound.jump();
       }
       lastVy.current = vy.current;
@@ -3148,7 +3178,7 @@ export function Player() {
     let nearAir = -1;
     for (const a of runtime.aircraft) if (!a.destroyed && a.pilotBotId === null && Math.hypot(a.x - pos.x, a.z - pos.z) < (a.kind === "jet" ? 7 : 6) && Math.abs(a.y - height.current) < 3.5) nearAir = a.id;
     let nearRide = -1;
-    if (height.current < 2) for (const v of runtime.transit) if (Math.hypot(v.x - pos.x, v.z - pos.z) < (v.kind === "bus" ? 6 : 4)) nearRide = v.id;
+    for (const v of runtime.transit) if (Math.abs(height.current - (v.y ?? 0)) < 2.5 && Math.hypot(v.x - pos.x, v.z - pos.z) < (v.kind === "bus" ? 6 : 4)) nearRide = v.id;
 
     let nearTrainCar = -1;
     if (currentMap === "city" && store.vehiclesEnabled) for (let i = 0; i < trainCars.length; i++) {

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { navalFleet, resetNavalFleet } from "./naval";
 import { BACKROOMS_LAYER_H, BACKROOMS_TOP_Y, updateBackroomsFlow } from "./backrooms";
+import { SKY_DECK_Y, SKY_DYNAMITE_SEEDS, SKY_FUEL_SEEDS, SKY_HANGAR_Y } from "./sky";
 import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFree, groundAt, LOOP, mapHalf, POIS, raySphere, removeDynamicBox, setWorldMap, TRAIN_Y, VEHICLE_SPOTS, type Box } from "./world";
 import { makeAircraft, makeBusterMechs, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type BusterMech, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
@@ -162,6 +163,7 @@ export type Rocket = {
   life: number;
   shooterBotId: number | null;
   shooterAllyId?: number | null;
+  shooterMechId?: number | null;
   homing?: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech"; id: number };
 };
 export type CosmicMeteor = {
@@ -507,6 +509,8 @@ export function initRun() {
               { name: "Cyber-Venice Fuel", x: 1450, z: 1450, baseY: 2.8 },
               { name: "East Highway Fuel", x: 1450, z: 0, baseY: 0 },
             ]
+          : currentMap === "sky"
+            ? SKY_FUEL_SEEDS
           : [
             { name: "Central Plaza Fuel", x: 0, z: 32, baseY: 0 },
             { name: "Station Fuel Depot", x: -470, z: 35, baseY: 0 },
@@ -520,7 +524,7 @@ export function initRun() {
   runtime.fuelStations = fuelSeeds.map((fs, id) => {
     const base = currentMap === "mega" ? Math.max(fs.baseY, groundAt(fs.x, fs.z, 60)) : fs.baseY;
     const spot = findFree(fs.x, fs.z, 3.2, base);
-    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 3);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 8);
     return { id, name: fs.name, x: spot.x, y, z: spot.z };
   });
   const a = Math.random() * Math.PI * 2;
@@ -548,7 +552,7 @@ export function initRun() {
     ? VEHICLE_SPOTS.map((v, i) => ({
         id: i,
         x: v.x,
-        y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : currentMap === "mega" ? groundAt(v.x, v.z, 60) : 0,
+        y: currentMap === "naval" ? groundAt(v.x, v.z, 25) : currentMap === "mega" ? groundAt(v.x, v.z, 60) : currentMap === "sky" ? Math.max(SKY_DECK_Y, groundAt(v.x, v.z, SKY_DECK_Y + 20)) : 0,
         z: v.z,
         yaw: v.yaw,
         speed: 0,
@@ -564,7 +568,7 @@ export function initRun() {
     for (let k = runtime.vehicles.length; k < targetCars; k++) {
       let cx = 0;
       let cz = 0;
-      if (currentMap === "naval" && POIS.length > 0) {
+      if ((currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
         const hub = POIS[k % POIS.length]!;
         const ang = k * 2.3999632;
         cx = clampMap(hub.x + Math.cos(ang) * (12 + (k % 5) * 14));
@@ -575,11 +579,12 @@ export function initRun() {
         cx = clampMap(Math.cos(ang) * rad);
         cz = clampMap(Math.sin(ang) * rad);
       }
-      const baseH = currentMap === "backrooms" ? ((k % 3 === 0) ? BACKROOMS_TOP_Y : 0) : currentMap === "mega" ? 45 : 25;
+      const baseH = currentMap === "backrooms" ? ((k % 3 === 0) ? BACKROOMS_TOP_Y : 0) : currentMap === "mega" ? 45 : currentMap === "sky" ? SKY_DECK_Y + 18 : 25;
       const spot = findFree(cx, cz, 2.5, baseH);
-      const gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, baseH + 3) : 0;
+      const gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, baseH + 3) : currentMap === "sky" ? groundAt(spot.x, spot.z, baseH + 4) : 0;
       if (currentMap === "mega" && isInMegaLava(spot.x, gy, spot.z)) continue;
       if (currentMap === "naval" && gy < 0.7) continue;
+      if (currentMap === "sky" && gy < 6) continue;
       runtime.vehicles.push({
         id: runtime.vehicles.length,
         x: spot.x,
@@ -625,7 +630,8 @@ export function initRun() {
     const imSpot = findFree(im.x, im.z, 2.2, imBase);
     im.x = imSpot.x;
     im.z = imSpot.z;
-    im.y = currentMap === "naval" ? groundAt(imSpot.x, imSpot.z, 25) : groundAt(imSpot.x, imSpot.z, imBase + 2);
+    const groundY = currentMap === "naval" ? groundAt(imSpot.x, imSpot.z, 25) : groundAt(imSpot.x, imSpot.z, imBase + 2);
+    im.y = currentMap === "sky" ? Math.max(SKY_DECK_Y, groundY) : groundY;
   }
   runtime.ironMan = runtime.ironMen[0] ?? makeIronManSuits(currentMap, onlyVehiclesMode)[0]!;
   runtime.shells = [];
@@ -657,6 +663,8 @@ export function initRun() {
               [1450, 1450], [1200, 1180], [1720, 1180], [1200, 1740],
               [-950, 0], [950, 0], [0, -950], [0, 950], [-1450, 0], [1450, 0],
             ]
+          : currentMap === "sky"
+            ? SKY_DYNAMITE_SEEDS
           : [
             [0, 18], [0, -18], [-32, 0], [32, 0], [-470, 25], [-470, -25],
             [600, -480], [545, -430], [645, -430], [600, 510], [-300, -300],
@@ -670,10 +678,12 @@ export function initRun() {
         ? id % 3 === 0
           ? BACKROOMS_TOP_Y
           : ((id * 2) % 6) * BACKROOMS_LAYER_H
-        : 0;
+        : currentMap === "sky"
+          ? SKY_DECK_Y
+          : 0;
     const base = currentMap === "naval" ? groundAt(dx, dz, 25) : currentMap === "mega" ? groundAt(dx, dz, 60) : layerY;
     const spot = findFree(dx, dz, 0.8, base);
-    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 2);
+    const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 4);
     return { id, x: spot.x, y, z: spot.z, rot: (id * 1.1) % (Math.PI * 2), exploded: false };
   });
   runtime.dynamiteBlasts = [];
@@ -682,35 +692,45 @@ export function initRun() {
   runtime.transit = vehiclesEnabled && currentMap !== "naval" ? makeTransit(currentMap) : [];
   runtime.tanks = opVehiclesEnabled ? makeTanks(currentMap, onlyVehiclesMode) : [];
   for (const tk of runtime.tanks) {
-    if (onlyVehiclesMode && currentMap === "naval" && tk.id >= 3 && POIS.length > 0) {
+    if (onlyVehiclesMode && (currentMap === "naval" || currentMap === "sky") && tk.id >= 3 && POIS.length > 0) {
       const hub = POIS[tk.id % POIS.length]!;
       tk.x = clampMap(hub.x + Math.cos(tk.id) * 18);
       tk.z = clampMap(hub.z + Math.sin(tk.id) * 18);
     }
-    const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : currentMap === "mega" ? groundAt(tk.x, tk.z, 60) : 0;
+    const baseH = currentMap === "naval" ? groundAt(tk.x, tk.z, 25) : currentMap === "mega" ? groundAt(tk.x, tk.z, 60) : currentMap === "sky" ? SKY_DECK_Y + 18 : 0;
     const spot = findFree(tk.x, tk.z, 3.2, baseH);
     tk.x = spot.x;
     tk.z = spot.z;
-    tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : 0;
+    tk.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : currentMap === "sky" ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, 60)) : 0;
   }
   runtime.mechs = opVehiclesEnabled ? makeBusterMechs(currentMap, onlyVehiclesMode) : [];
   for (const bm of runtime.mechs) {
-    const baseH = currentMap === "naval" ? groundAt(bm.x, bm.z, 25) : currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "mega" ? groundAt(bm.x, bm.z, 60) : 0;
+    if (onlyVehiclesMode && currentMap === "sky" && POIS.length > 0) {
+      const hub = POIS[bm.id % POIS.length]!;
+      bm.x = clampMap(hub.x + Math.cos(bm.id * 1.4) * 20);
+      bm.z = clampMap(hub.z + Math.sin(bm.id * 1.4) * 20);
+    }
+    const baseH = currentMap === "naval" ? groundAt(bm.x, bm.z, 25) : currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "mega" ? groundAt(bm.x, bm.z, 60) : currentMap === "sky" ? SKY_DECK_Y + 18 : 0;
     const spot = findFree(bm.x, bm.z, 2.8, baseH);
     bm.x = spot.x;
     bm.z = spot.z;
-    bm.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, BACKROOMS_TOP_Y + 2) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : 0;
+    bm.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, BACKROOMS_TOP_Y + 2) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : currentMap === "sky" ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, 60)) : 0;
   }
   resetNavalFleet(currentMap, vehicleMode);
   for (const hf of navalFleet.hydrofoils) {
     if (currentMap !== "naval") {
-      const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "mega" ? 40 : 0;
+      if (onlyVehiclesMode && currentMap === "sky" && hf.id >= 6 && POIS.length > 0) {
+        const hub = POIS[hf.id % POIS.length]!;
+        hf.homeX = clampMap(hub.x + Math.cos(hf.id) * 22);
+        hf.homeZ = clampMap(hub.z + Math.sin(hf.id) * 22);
+      }
+      const hfBase = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "mega" ? 40 : currentMap === "sky" ? SKY_DECK_Y + 18 : 0;
       const spot = findFree(hf.homeX, hf.homeZ, 3, hfBase);
       hf.homeX = spot.x;
       hf.homeZ = spot.z;
       hf.x = spot.x;
       hf.z = spot.z;
-      hf.y = groundAt(hf.x, hf.z, hfBase + 4) + 0.85;
+      hf.y = (currentMap === "sky" ? Math.max(SKY_DECK_Y, groundAt(hf.x, hf.z, 60)) : groundAt(hf.x, hf.z, hfBase + 4)) + 0.85;
     } else {
       hf.y = groundAt(hf.x, hf.z, 25) + 0.85;
     }
@@ -770,10 +790,16 @@ export function initRun() {
       tx = Math.cos(outAng) * 430;
       tz = Math.sin(outAng) * 430;
     }
-    const cx = clampMap(tx);
-    const cz = clampMap(tz);
+    let cx = clampMap(tx);
+    let cz = clampMap(tz);
+    if (currentMap === "sky" && groundAt(cx, cz, 60) < 6 && POIS.length > 0) {
+      const hub = POIS[i % POIS.length]!;
+      const ang = i * 2.3999632;
+      cx = clampMap(hub.x + Math.cos(ang) * (10 + (i % 4) * 12));
+      cz = clampMap(hub.z + Math.sin(ang) * (10 + (i % 4) * 12));
+    }
     const brLayer = i % 3 === 0 ? BACKROOMS_TOP_Y : (i % 6) * BACKROOMS_LAYER_H;
-    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : currentMap === "mega" ? 18 : 0;
+    const floorHint = currentMap === "naval" ? groundAt(cx, cz, 40) : currentMap === "backrooms" ? brLayer : currentMap === "mega" ? 18 : currentMap === "sky" ? (i % 4 === 0 ? SKY_HANGAR_Y + 2 : SKY_DECK_Y + 2) : 0;
     const spot = findFree(cx, cz, 0.8, floorHint);
     const dropY = currentMap === "naval"
       ? groundAt(spot.x, spot.z, 40)
@@ -781,7 +807,9 @@ export function initRun() {
         ? groundAt(spot.x, spot.z, floorHint + 1.5)
         : currentMap === "mega"
           ? groundAt(spot.x, spot.z, 45)
-          : 0;
+          : currentMap === "sky"
+            ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, floorHint + 4))
+            : 0;
     const projT = THREE.MathUtils.clamp(((spot.x - b.sx) * busDx + (spot.z - b.sz) * busDz) / busLen2, 0.04, 0.9);
     const jumpT = THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
     const jumpAt = jumpT * b.dur;
@@ -852,7 +880,12 @@ export function initRun() {
       ax = clampMap(Math.cos(spreadAng) * 430);
       az = clampMap(Math.sin(spreadAng) * 430);
     }
-    const freeDrop = findFree(ax, az, 0.8, 35);
+    if (currentMap === "sky" && groundAt(ax, az, 60) < 6 && POIS.length > 0) {
+      const hub = POIS[i % POIS.length]!;
+      ax = clampMap(hub.x + Math.cos(spreadAng) * 18);
+      az = clampMap(hub.z + Math.sin(spreadAng) * 18);
+    }
+    const freeDrop = findFree(ax, az, 0.8, currentMap === "sky" ? SKY_DECK_Y + 4 : 35);
     return {
       id: i,
       name: ALLY_NAMES[i] ?? `Ally ${i + 1}`,
@@ -994,15 +1027,15 @@ export function initRun() {
 
   if (isTeamBattle) {
     const capNames = ["ALPHA", "BRAVO", "CHARLIE", "DELTA"];
-    const capDist = currentMap === "mega" ? 390 : currentMap === "backrooms" ? 115 : currentMap === "naval" ? 245 : 195;
+    const capDist = currentMap === "mega" ? 390 : currentMap === "backrooms" ? 115 : currentMap === "naval" ? 245 : currentMap === "sky" ? 360 : 195;
     const capR = currentMap === "mega" ? 32 : 22;
-    const capHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 24 : 38;
+    const capHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 24 : currentMap === "sky" ? SKY_HANGAR_Y + 4 : 38;
     runtime.captureZones = capNames.map((name, idx) => {
-      const ang = idx * (Math.PI / 2) + 0.45;
+      const ang = idx * (Math.PI / 2) + (currentMap === "sky" ? 0 : 0.45);
       const sx = clampMap(Math.cos(ang) * capDist);
       const sz = clampMap(Math.sin(ang) * capDist);
       const free = findFree(sx, sz, 2.2, capHint);
-      const gy = Math.max(0, groundAt(free.x, free.z, capHint + 4));
+      const gy = Math.max(currentMap === "sky" ? SKY_DECK_Y : 0, groundAt(free.x, free.z, capHint + 4));
       return {
         id: idx,
         name,
@@ -1046,11 +1079,18 @@ let nextSupplyDropId = 1;
 export function spawnSupplyDrop(zoneX: number, zoneZ: number, zoneRadius: number): SupplyDrop {
   const ang = Math.random() * Math.PI * 2;
   const dist = Math.random() * Math.max(12, zoneRadius * 0.72);
-  const rx = clampMap(zoneX + Math.cos(ang) * dist);
-  const rz = clampMap(zoneZ + Math.sin(ang) * dist);
-  const baseHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 25 : 40;
-  const free = findFree(rx, rz, 2.4, baseHint);
-  const landY = Math.max(0, groundAt(free.x, free.z, currentMap === "backrooms" ? BACKROOMS_TOP_Y + 4 : 60));
+  let rx = clampMap(zoneX + Math.cos(ang) * dist);
+  let rz = clampMap(zoneZ + Math.sin(ang) * dist);
+  const baseHint = currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : currentMap === "naval" ? 25 : currentMap === "sky" ? SKY_HANGAR_Y + 4 : 40;
+  let free = findFree(rx, rz, 2.4, baseHint);
+  let landY = Math.max(0, groundAt(free.x, free.z, currentMap === "backrooms" ? BACKROOMS_TOP_Y + 4 : 60));
+  if (currentMap === "sky" && landY < 6 && POIS.length > 0) {
+    const hub = POIS[nextSupplyDropId % POIS.length]!;
+    rx = clampMap(hub.x + Math.cos(ang) * 14);
+    rz = clampMap(hub.z + Math.sin(ang) * 14);
+    free = findFree(rx, rz, 2.4, baseHint);
+    landY = Math.max(SKY_DECK_Y, groundAt(free.x, free.z, 60));
+  }
   const reward = SPECIAL_WEAPON_KINDS[nextSupplyDropId % SPECIAL_WEAPON_KINDS.length]!;
   const drop: SupplyDrop = {
     id: nextSupplyDropId++,
@@ -1670,8 +1710,9 @@ export function releaseBotVehicle(bot: Bot) {
 
 export function spawnOrRecycleCar(x: number, y: number, z: number, yaw = 0, markDirty = true): Vehicle {
   const spot = findFree(clampMap(x), clampMap(z), 2.3, y);
-  let gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, y + 3);
+  let gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, y + 4);
   if (currentMap === "naval" && gy < 0.7) gy = Math.max(0.85, y);
+  if (currentMap === "sky" && gy < 6) gy = Math.max(SKY_DECK_Y, y);
   const reused = runtime.vehicles.find((v) => v.destroyed);
   if (reused) {
     reused.destroyed = false;
@@ -1724,7 +1765,8 @@ export function summonRandomVehicleForBot(bot: Bot, atX = bot.pos.x, atY = bot.p
   }
 
   const spot = findFree(clampMap(atX), clampMap(atZ), 2.5, atY);
-  const gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, atY + 3);
+  let gy = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, atY + 4);
+  if (currentMap === "sky" && gy < 6) gy = Math.max(SKY_DECK_Y, atY);
   const inWater = currentMap === "naval" && gy < 0.7;
   const roll = Math.random();
 
@@ -1888,7 +1930,7 @@ export function teleportTeamBotNear(bot: Bot, px: number, py: number, pz: number
   const baseHint = Math.max(groundAt(px, pz, py + 3), py);
   const free = findFree(bx, bz, 2.0, baseHint);
   let gy = groundAt(free.x, free.z, baseHint + 3);
-  if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
+  if ((currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) || (currentMap === "sky" && gy < 6)) {
     free.x = px;
     free.z = pz;
     gy = Math.max(groundAt(px, pz, py + 3), py);
@@ -1938,7 +1980,7 @@ export function teleportAllyNear(ally: AllyBot, px: number, py: number, pz: numb
   const baseHint = Math.max(groundAt(px, pz, py + 3), py);
   const free = findFree(ax, az, 1.8, baseHint);
   let gy = groundAt(free.x, free.z, baseHint + 3);
-  if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
+  if ((currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) || (currentMap === "sky" && gy < 6)) {
     free.x = px;
     free.z = pz;
     gy = Math.max(groundAt(px, pz, py + 3), py);
@@ -2017,6 +2059,7 @@ export function detonateRocket(
   playerHeight: number,
   inVehicle: boolean,
   playing: boolean,
+  shooterMechId: number | null = null,
 ) {
   const ROCKET_RADIUS = 18;
   const store = useGameStore.getState();
@@ -2059,10 +2102,14 @@ export function detonateRocket(
     if (!c.destroyed && Math.hypot(c.x - x, c.y - y, c.z - z) <= ROCKET_RADIUS) damageVehicle("car", c.id, 260, byPlayerOrAlly);
   }
   for (const tk of runtime.tanks) {
-    if (!tk.destroyed && Math.hypot(tk.x - x, tk.y - y, tk.z - z) <= ROCKET_RADIUS) damageVehicle("tank", tk.id, 260, byPlayerOrAlly);
+    if (tk.destroyed) continue;
+    if ((shooterBotId === null && runtime.tank === tk.id) || (shooterBotId !== null && tk.driverBotId === shooterBotId)) continue;
+    if (Math.hypot(tk.x - x, tk.y - y, tk.z - z) <= ROCKET_RADIUS) damageVehicle("tank", tk.id, 260, byPlayerOrAlly);
   }
   for (const bm of runtime.mechs) {
-    if (!bm.destroyed && Math.hypot(bm.x - x, bm.y - y, bm.z - z) <= ROCKET_RADIUS) damageVehicle("mech", bm.id, 260, byPlayerOrAlly);
+    if (bm.destroyed) continue;
+    if (bm.id === shooterMechId || (shooterBotId === null && runtime.mech === bm.id) || (shooterBotId !== null && bm.pilotBotId === shooterBotId)) continue;
+    if (Math.hypot(bm.x - x, bm.y - y, bm.z - z) <= ROCKET_RADIUS) damageVehicle("mech", bm.id, 260, byPlayerOrAlly);
   }
   for (const hf of navalFleet.hydrofoils) {
     if (!hf.destroyed && Math.hypot(hf.x - x, hf.y - y, hf.z - z) <= ROCKET_RADIUS) damageVehicle("hydrofoil", hf.id, 260, byPlayerOrAlly);
@@ -2082,7 +2129,7 @@ export function detonateRocket(
     }
   }
   damageAlliesInRadius(x, y, z, ROCKET_RADIUS, 120, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : shooterAllyId === null ? "you" : undefined);
-  if (playing && shooterAllyId === null) {
+  if (playing && shooterAllyId === null && !(shooterBotId === null && runtime.mech >= 0)) {
     const dp = Math.hypot(playerPos.x - x, playerHeight + 1 - y, playerPos.z - z);
     if (dp <= ROCKET_RADIUS) {
       const raw = Math.round(95 * (1 - dp / (ROCKET_RADIUS + 4)));
@@ -2194,9 +2241,10 @@ export function mountPlayerInBestVehicle(
     : candidates.sort((a, b) => a.d - b.d).find((c) => c.d <= 280);
 
   if (!chosen) {
-    const safeHint = Math.max(py, currentMap === "naval" ? 25 : currentMap === "mega" ? 45 : 0);
+    const safeHint = Math.max(py, currentMap === "naval" ? 25 : currentMap === "mega" ? 45 : currentMap === "sky" ? SKY_DECK_Y + 4 : 0);
     const spot = findFree(clampMap(px + 2), clampMap(pz + 2), 2.5, safeHint);
-    const gy = currentMap === "naval" ? Math.max(0.8, groundAt(spot.x, spot.z, 25)) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, safeHint + 3);
+    let gy = currentMap === "naval" ? Math.max(0.8, groundAt(spot.x, spot.z, 25)) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, safeHint + 4);
+    if (currentMap === "sky" && gy < 6) gy = SKY_DECK_Y;
     const destroyedSlot = runtime.vehicles.find((v) => v.destroyed);
     if (destroyedSlot) {
       destroyedSlot.destroyed = false;
@@ -2460,7 +2508,7 @@ export function applyMapExplosion(
   bumpVersion = true,
 ) {
   const { broken, craterY } = breakWorldAt(x, y, z, radius);
-  const defaultColor = currentMap === "backrooms" ? "#c2b36e" : currentMap === "naval" ? "#7a7f85" : "#4b5563";
+  const defaultColor = currentMap === "backrooms" ? "#c2b36e" : currentMap === "naval" ? "#7a7f85" : currentMap === "sky" ? "#64748b" : "#4b5563";
 
   runtime.cracks.push({
     x: clampMap(x),
@@ -2721,7 +2769,7 @@ export function spawnTitanMech(zoneX: number, zoneZ: number) {
   if (tm.active || tm.defeated) return;
   let sx = clampMap(zoneX + (Math.random() - 0.5) * 90);
   let sz = clampMap(zoneZ + (Math.random() - 0.5) * 90);
-  if (currentMap === "naval" && POIS.length > 0) {
+  if ((currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
     let bestPoi = POIS[0]!;
     let bestD = Infinity;
     for (const p of POIS) {
@@ -2731,9 +2779,10 @@ export function spawnTitanMech(zoneX: number, zoneZ: number) {
     sx = bestPoi.x;
     sz = bestPoi.z;
   }
-  const baseH = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "naval" ? 28 : 40;
+  const baseH = currentMap === "backrooms" ? BACKROOMS_TOP_Y : currentMap === "naval" ? 28 : currentMap === "sky" ? SKY_HANGAR_Y + 4 : 40;
   const free = findFree(sx, sz, 6, baseH);
   let gy = groundAt(free.x, free.z, baseH + 5);
+  if (currentMap === "sky" && gy < 6) gy = SKY_DECK_Y;
   if (currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) {
     free.x = 0; free.z = -36; gy = groundAt(0, -36, 40);
   }

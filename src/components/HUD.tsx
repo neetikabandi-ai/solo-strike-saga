@@ -3,6 +3,7 @@ import { holdKey, isTouchDevice, mouse, setMenuKeyHandler, setPauseHandlers, set
 import { DIFFICULTY_TUNING, type Difficulty } from "../lib/botActions";
 import { MEGA_HALF, megaSurfaceAt, MEGA_WORLD } from "../lib/mega";
 import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
+import { SKY_HANGAR_Y, SKY_WORLD } from "../lib/sky";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
 import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
@@ -182,6 +183,27 @@ function Minimap() {
     return canvas;
   }, []);
 
+  const skyMapCanvas = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const S = 160;
+    const canvas = document.createElement("canvas");
+    canvas.width = S;
+    canvas.height = S;
+    const cctx = canvas.getContext("2d");
+    if (!cctx) return null;
+    const half = MAP_HALF;
+    const toPx = (v: number) => ((v + half) / (half * 2)) * S;
+    const sc = S / (half * 2);
+    cctx.fillStyle = "#0b1633";
+    cctx.fillRect(0, 0, S, S);
+    for (const b of SKY_WORLD.boxes) {
+      if (b.kind !== "floor" && b.kind !== "step") continue;
+      cctx.fillStyle = b.y0 + b.h >= SKY_HANGAR_Y - 1 ? "#38bdf8" : "#334155";
+      cctx.fillRect(toPx(b.x - b.w / 2), toPx(b.z - b.d / 2), Math.max(1, b.w * sc), Math.max(1, b.d * sc));
+    }
+    return canvas;
+  }, []);
+
   useEffect(() => {
     let id = 0;
     const draw = () => {
@@ -193,16 +215,20 @@ function Minimap() {
         const naval = st.mapId === "naval";
         const backrooms = st.mapId === "backrooms";
         const mega = st.mapId === "mega";
+        const sky = st.mapId === "sky";
         const half = naval ? ARCHIPELAGO_WORLD.size / 2 : mega ? MEGA_HALF : MAP_HALF;
         const m = (v: number) => ((v + half) / (half * 2)) * S;
         const sc = S / (half * 2);
-        ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : mega ? "#272c38" : "#141827";
+        ctx.fillStyle = naval ? "#38bdf8" : backrooms ? "#cbbd78" : mega ? "#272c38" : sky ? "#0b1633" : "#141827";
         ctx.fillRect(0, 0, S, S);
         if (mega && megaMapCanvas) {
           ctx.drawImage(megaMapCanvas, 0, 0);
         }
         if (backrooms && backroomsMapCanvas) {
           ctx.drawImage(backroomsMapCanvas, 0, 0);
+        }
+        if (sky && skyMapCanvas) {
+          ctx.drawImage(skyMapCanvas, 0, 0);
         }
         if (naval) {
           if (terrainMapCanvas) ctx.drawImage(terrainMapCanvas, 0, 0);
@@ -388,7 +414,7 @@ function Minimap() {
     };
     draw();
     return () => cancelAnimationFrame(id);
-  }, [terrainMapCanvas, backroomsMapCanvas]);
+  }, [terrainMapCanvas, backroomsMapCanvas, megaMapCanvas, skyMapCanvas]);
   return <canvas ref={ref} width={160} height={160} className="h-24 w-24 sm:h-40 sm:w-40 rounded border-2 border-foreground/40" />;
 }
 
@@ -409,6 +435,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
   const city = mapId === "city";
+  const sky = mapId === "sky";
   const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
   const opVehiclesEnabled = useGameStore((s) => s.opVehiclesEnabled);
   const volume = useGameStore((s) => s.volume);
@@ -523,7 +550,7 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
       <div className="max-h-[90vh] w-[min(720px,94vw)] overflow-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-black tracking-widest">
-            TELEPORT · {naval ? "ARCHIPELAGO" : backrooms ? "THE BACKROOMS" : mega ? "5×5 KM MEGA (5 BIOMES)" : "NEON CITY"}
+            TELEPORT · {naval ? "ARCHIPELAGO" : backrooms ? "THE BACKROOMS" : mega ? "5×5 KM MEGA (5 BIOMES)" : sky ? "ORBITAL SKY CITADEL" : "NEON CITY"}
           </h2>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2 text-xs font-bold">
@@ -1454,20 +1481,22 @@ export function HUD() {
     const naval = s.mapId === "naval";
     const backrooms = s.mapId === "backrooms";
     const mega = s.mapId === "mega";
-    const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : mega ? "5×5 km Mega" : "Neon City";
+    const sky = s.mapId === "sky";
+    const mapLabel = naval ? "Archipelago" : backrooms ? "The Backrooms" : mega ? "5×5 km Mega" : sky ? "Orbital Sky Citadel" : "Neon City";
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
           <p className="mt-2 text-muted-foreground">Solo vs {s.customBotCount ?? getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
 
-          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {(
               [
                 ["city", "Neon City"],
                 ["naval", "Archipelago"],
                 ["backrooms", "The Backrooms"],
                 ["mega", "5×5 km Mega"],
+                ["sky", "☁️ Sky Citadel"],
               ] as const
             ).map(([id, label]) => (
               <button

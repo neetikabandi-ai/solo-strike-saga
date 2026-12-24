@@ -130,7 +130,7 @@ export function TransitFleet() {
         if (dx * dx + dz * dz > 520 * 520) { g.visible = false; return; }
       }
       g.visible = true;
-      g.position.set(t.x, 0, t.z);
+      g.position.set(t.x, t.y ?? 0, t.z);
       g.rotation.y = t.yaw;
     });
   });
@@ -235,7 +235,7 @@ export function Beacons() {
   });
   return (
     <>
-      {POIS.map((p, i) => <Beam key={p.name} x={p.x} y={0} z={p.z} color={DISTRICT_COLORS[i % DISTRICT_COLORS.length]!} width={3} />)}
+      {POIS.map((p, i) => <Beam key={p.name} x={p.x} y={mapId === "sky" ? 18 : 0} z={p.z} color={DISTRICT_COLORS[i % DISTRICT_COLORS.length]!} width={3} />)}
       {TOWER_TOPS.map((t, i) => <Beam key={i} x={t.x} y={t.y} z={t.z} color="#fde68a" width={1.4} />)}
       {mapId === "city" && (
         <group ref={train}>

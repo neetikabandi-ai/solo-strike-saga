@@ -30,7 +30,9 @@ function SkyDome({ mapId }: { mapId: MapId }) {
           ? new THREE.Color("#efe5b2")
           : mapId === "mega"
             ? new THREE.Color("#081026")
-            : new THREE.Color("#040610");
+            : mapId === "sky"
+              ? new THREE.Color("#020617")
+              : new THREE.Color("#040610");
     const horizon =
       mapId === "naval"
         ? new THREE.Color("#bae6fd")
@@ -38,13 +40,17 @@ function SkyDome({ mapId }: { mapId: MapId }) {
           ? new THREE.Color("#d8ca82")
           : mapId === "mega"
             ? new THREE.Color("#45222a")
-            : new THREE.Color("#2a1647");
+            : mapId === "sky"
+              ? new THREE.Color("#1e3a8a")
+              : new THREE.Color("#2a1647");
     const nadir =
       mapId === "naval"
         ? new THREE.Color("#7dd3fc")
         : mapId === "backrooms"
           ? new THREE.Color("#8d7f46")
-          : new THREE.Color("#070914");
+          : mapId === "sky"
+            ? new THREE.Color("#60a5fa")
+            : new THREE.Color("#070914");
 
     return new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -93,17 +99,18 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
+  const sky = mapId === "sky";
   const dirRef = useRef<THREE.DirectionalLight>(null);
   const targetObj = useMemo(() => new THREE.Object3D(), []);
   const offset = useMemo(
-    () => (naval ? new THREE.Vector3(160, 220, 120) : backrooms ? new THREE.Vector3(95, 180, 75) : mega ? new THREE.Vector3(180, 240, 140) : new THREE.Vector3(60, 95, 45)),
-    [naval, backrooms, mega],
+    () => (naval ? new THREE.Vector3(160, 220, 120) : backrooms ? new THREE.Vector3(95, 180, 75) : mega ? new THREE.Vector3(180, 240, 140) : sky ? new THREE.Vector3(150, 230, 110) : new THREE.Vector3(60, 95, 45)),
+    [naval, backrooms, mega, sky],
   );
 
   useFrame(() => {
     const px = Math.round(runtime.player.x / 4) * 4;
     const pz = Math.round(runtime.player.z / 4) * 4;
-    targetObj.position.set(px, backrooms ? 24 : 0, pz);
+    targetObj.position.set(px, backrooms ? 24 : sky ? 18 : 0, pz);
     targetObj.updateMatrixWorld();
     if (dirRef.current) {
       dirRef.current.position.set(px + offset.x, offset.y, pz + offset.z);
@@ -117,8 +124,8 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
         ref={dirRef}
         target={targetObj}
         position={[offset.x, offset.y, offset.z]}
-        intensity={naval ? 1.55 : backrooms ? 1.35 : mega ? 1.45 : 0.95}
-        color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : mega ? "#ffe4d6" : "#a5b4fc"}
+        intensity={naval ? 1.55 : backrooms ? 1.35 : mega ? 1.45 : sky ? 1.65 : 0.95}
+        color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : mega ? "#ffe4d6" : sky ? "#e0f2fe" : "#a5b4fc"}
         castShadow={!mega}
         shadow-bias={-0.0004}
         shadow-normalBias={0.035}
@@ -144,13 +151,14 @@ function DynamicAtmosphere({ mapId }: { mapId: MapId }) {
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
+  const sky = mapId === "sky";
   const baseColor = useMemo(
-    () => new THREE.Color(naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : "#1c1236"),
-    [naval, backrooms, mega],
+    () => new THREE.Color(naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : sky ? "#0f172a" : "#1c1236"),
+    [naval, backrooms, mega, sky],
   );
   const duskColor = useMemo(
-    () => new THREE.Color(naval ? "#7dd3fc" : backrooms ? "#b8a762" : "#3b1742"),
-    [naval, backrooms],
+    () => new THREE.Color(naval ? "#7dd3fc" : backrooms ? "#b8a762" : sky ? "#1d4ed8" : "#3b1742"),
+    [naval, backrooms, sky],
   );
   const stormColor = useMemo(() => new THREE.Color("#e0f2fe"), []);
   const tmpColor = useMemo(() => new THREE.Color(), []);
@@ -184,44 +192,45 @@ export function GameCanvas() {
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
   const city = mapId === "city";
+  const sky = mapId === "sky";
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!wrap.current) return;
     return installInput(wrap.current);
   }, []);
 
-  const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : mega ? "#181426" : "#070a14";
-  const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : "#1c1236";
-  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 240 : 45;
-  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : 300;
+  const bgColor = naval ? "#8ecae6" : backrooms ? "#dfd49d" : mega ? "#181426" : sky ? "#060e24" : "#070a14";
+  const fogColor = naval ? "#b8dce8" : backrooms ? "#dad098" : mega ? "#2e1f2d" : sky ? "#0f172a" : "#1c1236";
+  const fogNear = naval ? 220 : backrooms ? 55 : mega ? 240 : sky ? 210 : 45;
+  const fogFar = naval ? 1150 : backrooms ? 560 : mega ? 1080 : sky ? 1180 : 300;
 
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0 touch-none select-none">
       <Canvas
         shadows="soft"
-        dpr={naval || mega ? [1, 1.25] : [1, 1.75]}
+        dpr={naval || mega || sky ? [1, 1.25] : [1, 1.75]}
         gl={{
           antialias: !mega,
           powerPreference: "high-performance",
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: naval ? 1.05 : backrooms ? 1.08 : mega ? 1.15 : 1.22,
+          toneMappingExposure: naval ? 1.05 : backrooms ? 1.08 : mega ? 1.15 : sky ? 1.18 : 1.22,
         }}
         camera={{ position: [0, 10, 14], fov: 70, far: naval ? 1700 : mega ? 1750 : 2500, near: mega ? 0.18 : 0.05 }}
       >
         <color attach="background" args={[bgColor]} />
         <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
         <SkyDome mapId={mapId} />
-        {(city || mega) && <Stars radius={mega ? 1200 : 440} depth={90} count={mega ? 1400 : 2400} factor={4.5} saturation={0.35} fade speed={0.3} />}
+        {(city || mega || sky) && <Stars radius={mega ? 1200 : sky ? 950 : 440} depth={90} count={mega ? 1400 : sky ? 2200 : 2400} factor={4.5} saturation={0.35} fade speed={0.3} />}
         <hemisphereLight
           args={[
-            naval ? "#e0f2fe" : backrooms ? "#fffbeb" : mega ? "#cbd5e1" : "#7c6ae6",
-            naval ? "#38bdf8" : backrooms ? "#b8a762" : mega ? "#2b1d19" : "#0e132b",
-            naval ? 1.4 : backrooms ? 1.35 : mega ? 1.25 : 0.98,
+            naval ? "#e0f2fe" : backrooms ? "#fffbeb" : mega ? "#cbd5e1" : sky ? "#93c5fd" : "#7c6ae6",
+            naval ? "#38bdf8" : backrooms ? "#b8a762" : mega ? "#2b1d19" : sky ? "#1e3a8a" : "#0e132b",
+            naval ? 1.4 : backrooms ? 1.35 : mega ? 1.25 : sky ? 1.42 : 0.98,
           ]}
         />
         <ambientLight
-          intensity={naval ? 0.55 : backrooms ? 0.78 : mega ? 0.6 : 0.38}
-          color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : "#9cb2ff"}
+          intensity={naval ? 0.55 : backrooms ? 0.78 : mega ? 0.6 : sky ? 0.62 : 0.38}
+          color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : sky ? "#bae6fd" : "#9cb2ff"}
         />
         <SceneLightRig mapId={mapId} />
         <Environment>
@@ -229,7 +238,7 @@ export function GameCanvas() {
           {backrooms && <color attach="background" args={["#e8dfaa"]} />}
           <Lightformer
             intensity={1.15}
-            color={naval ? "#ffffff" : backrooms ? "#fef9c3" : "#f0abfc"}
+            color={naval ? "#ffffff" : backrooms ? "#fef9c3" : sky ? "#bae6fd" : "#f0abfc"}
             position={[0, 5, 0]}
             scale={[10, 10, 1]}
           />
