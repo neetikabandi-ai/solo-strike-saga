@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -2252,10 +2252,41 @@ export function Bots() {
       entries.sort((a, b) => b.kills - a.kills || Number(!!b.isPlayer) - Number(!!a.isPlayer));
       useGameStore.setState({ topKillers: entries.slice(0, 5) });
     }
+    // Automated Sky-Dreadnought AA laser defense turrets
+    const sc = runtime.skyCarrier;
+    if (sc.active && store.phase === "playing") {
+      sc.fireCd -= dt;
+      if (sc.fireCd <= 0) {
+        sc.fireCd = 0.85;
+        let aaBot: Bot | null = null;
+        let bestAa = 195;
+        for (const b of runtime.bots) {
+          if (!b.alive || (teamMode && b.team === playerTeam)) continue;
+          const d = Math.hypot(b.pos.x - sc.x, b.pos.z - sc.z);
+          if (d < bestAa) { bestAa = d; aaBot = b; }
+        }
+        if (aaBot) {
+          EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
+          TARGET.set(aaBot.pos.x, aaBot.pos.y + 1.2, aaBot.pos.z);
+          addTracer(EYE, TARGET, false, "omega");
+          if (hurtBot(aaBot, 95)) store.addKill(aaBot.name, { isBoss: aaBot.isBoss, isLeader: aaBot.isLeader });
+        } else if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - sc.x, runtime.titanMech.z - sc.z) < 230) {
+          EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
+          TARGET.set(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z);
+          addTracer(EYE, TARGET, false, "omega");
+          hurtTitanMech(120, true);
+        }
+      }
+    }
+
     if (enemyAliveCount === 0 && (store.phase === "playing" || store.phase === "spectating")) {
-      sound.matchResult(true);
-      store.recordCareerEnd(true);
-      useGameStore.setState({ phase: "won", alive: teamMode ? teamAlive[playerTeam] + 1 : 1 });
+      if (store.battleMode === "rush" && store.rushWave < store.rushMaxWaves) {
+        spawnBossRushWave(store.rushWave + 1);
+      } else {
+        sound.matchResult(true);
+        store.recordCareerEnd(true);
+        useGameStore.setState({ phase: "won", alive: teamMode ? teamAlive[playerTeam] + 1 : 1 });
+      }
     } else if (store.phase === "spectating") {
       const anyMate = runtime.allies.some((a) => a.alive) || (teamMode && teamAlive[playerTeam] > 0);
       if (!anyMate) store.exitSpectate();

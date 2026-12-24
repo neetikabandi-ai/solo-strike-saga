@@ -245,3 +245,121 @@ export function Beacons() {
     </>
   );
 }
+
+/** Flying Helicarrier / Sky-Dreadnought with walkable flight deck, bow launch pad & Bridge Vault. */
+export function SkyDreadnought() {
+  const grp = useRef<THREE.Group>(null);
+  const vaultOpened = useGameStore((s) => s.skyCarrierVaultOpened);
+  useFrame(({ clock }) => {
+    const sc = runtime.skyCarrier;
+    if (!grp.current) return;
+    grp.current.visible = sc.active;
+    if (!sc.active) return;
+    grp.current.position.set(sc.x, sc.y + Math.sin(clock.elapsedTime * 0.9) * 0.6, sc.z);
+    grp.current.rotation.y = sc.yaw;
+  });
+  return (
+    <group ref={grp}>
+      {/* Main armored flight deck & angled hull underbelly */}
+      <mesh position={[0, 2.2, 0]} receiveShadow>
+        <boxGeometry args={[40, 4.4, 108]} />
+        <meshStandardMaterial color="#334155" metalness={0.55} roughness={0.38} />
+      </mesh>
+      <mesh position={[0, -0.8, 0]}>
+        <boxGeometry args={[26, 3.2, 82]} />
+        <meshStandardMaterial color="#1e293b" metalness={0.6} roughness={0.4} />
+      </mesh>
+      {/* Flight deck center runway stripe + cyan edge rails */}
+      <mesh position={[0, 4.45, -4]}>
+        <boxGeometry args={[2.6, 0.08, 86]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+      <mesh position={[-19.2, 4.5, 0]}>
+        <boxGeometry args={[0.8, 0.25, 104]} />
+        <meshBasicMaterial color="#7dd3fc" toneMapped={false} />
+      </mesh>
+      <mesh position={[19.2, 4.5, 0]}>
+        <boxGeometry args={[0.8, 0.25, 104]} />
+        <meshBasicMaterial color="#7dd3fc" toneMapped={false} />
+      </mesh>
+      {/* 4 Anti-Gravity Repulsor Nacelles */}
+      {([[-23, -34], [23, -34], [-23, 34], [23, 34]] as const).map(([nx, nz], i) => (
+        <group key={i} position={[nx, 1.5, nz]}>
+          <mesh>
+            <cylinderGeometry args={[6.5, 5.2, 3.2, 14]} />
+            <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.35} />
+          </mesh>
+          <mesh position={[0, -1.5, 0]} rotation-x={Math.PI / 2}>
+            <torusGeometry args={[4.8, 0.45, 8, 20]} />
+            <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+      {/* Starboard Bridge Command Island */}
+      <mesh position={[13.5, 8.2, 18]}>
+        <boxGeometry args={[9, 7.6, 22]} />
+        <meshStandardMaterial color="#475569" metalness={0.45} roughness={0.4} />
+      </mesh>
+      <mesh position={[13.5, 10.6, 18]}>
+        <boxGeometry args={[9.4, 1.6, 16]} />
+        <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+      </mesh>
+      {/* Bow Skydive Launch Pad */}
+      <mesh position={[0, 4.55, -44]}>
+        <cylinderGeometry args={[3.2, 3.5, 0.25, 18]} />
+        <meshStandardMaterial color="#facc15" emissive="#facc15" emissiveIntensity={0.7} />
+      </mesh>
+      {/* Bridge Omega Vault Core (Press F / Loot or shoot!) */}
+      <mesh position={[0, 6.2, 30]}>
+        <boxGeometry args={[5.5, 3.6, 5.5]} />
+        <meshStandardMaterial
+          color={vaultOpened ? "#334155" : "#ec4899"}
+          emissive={vaultOpened ? "#000000" : "#ec4899"}
+          emissiveIntensity={vaultOpened ? 0 : 1.15}
+          metalness={0.5}
+          roughness={0.25}
+        />
+      </mesh>
+      {!vaultOpened && <Beam x={0} y={4.5} z={30} color="#ec4899" width={2.2} />}
+    </group>
+  );
+}
+
+/** Energy Shield Bubble & Nitro Turbo Ring around player's active vehicle. */
+export function VehicleAbilityFx() {
+  const grp = useRef<THREE.Group>(null);
+  const shMesh = useRef<THREE.Mesh>(null);
+  const turboMesh = useRef<THREE.Mesh>(null);
+  const active = useGameStore((s) => s.vehShieldLeft > 0 || s.vehTurboLeft > 0);
+  useFrame(({ clock }) => {
+    if (!grp.current) return;
+    const st = useGameStore.getState();
+    const on = st.vehShieldLeft > 0 || st.vehTurboLeft > 0;
+    grp.current.visible = on;
+    if (!on) return;
+    grp.current.position.set(runtime.player.x, runtime.altitude + 1.4, runtime.player.z);
+    if (shMesh.current) {
+      shMesh.current.visible = st.vehShieldLeft > 0;
+      const sc = 1 + Math.sin(clock.elapsedTime * 7) * 0.04;
+      shMesh.current.scale.setScalar(sc);
+      shMesh.current.rotation.y += 0.02;
+    }
+    if (turboMesh.current) {
+      turboMesh.current.visible = st.vehTurboLeft > 0;
+      turboMesh.current.rotation.z += 0.14;
+    }
+  });
+  if (!active) return null;
+  return (
+    <group ref={grp}>
+      <mesh ref={shMesh}>
+        <sphereGeometry args={[4.4, 18, 14]} />
+        <meshBasicMaterial color="#38bdf8" transparent opacity={0.24} wireframe depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh ref={turboMesh} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[3.4, 0.28, 8, 24]} />
+        <meshBasicMaterial color="#fbbf24" transparent opacity={0.75} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}

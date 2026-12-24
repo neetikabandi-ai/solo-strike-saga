@@ -101,8 +101,9 @@ export function ZoneController() {
       if (store.stormLabel !== stormLabel) useGameStore.setState({ stormLabel });
     } else {
       const k = Math.min(1, (t.current - s.wait) / s.shrink);
+      const minR = store.battleMode === "rush" ? 140 : MIN_FINAL_ZONE_RADIUS;
       useGameStore.setState({
-        zoneRadius: Math.max(MIN_FINAL_ZONE_RADIUS, target.current.fromR + (s.nextR - target.current.fromR) * k),
+        zoneRadius: Math.max(minR, target.current.fromR + (s.nextR - target.current.fromR) * k),
         zoneX: target.current.fromX + (target.current.x - target.current.fromX) * k,
         zoneZ: target.current.fromZ + (target.current.z - target.current.fromZ) * k,
         stormLabel,

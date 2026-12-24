@@ -7,7 +7,7 @@ import { OMEGA_WEAPON_KINDS, rollSpecialWeapon, WEAPONS, type SpecialWeaponKind,
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team";
+export type BattleMode = "royale" | "team" | "rush";
 export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
 export type TeamColor = "red" | "blue" | "green" | "yellow";
 export type SuitStyle = "classic" | "obsidian" | "emerald" | "gold";
@@ -189,6 +189,14 @@ type Data = {
   biomeLabel: string;
   inLava: boolean;
   lowGravity: boolean;
+  rushWave: number;
+  rushMaxWaves: number;
+  rushBanner: string;
+  skyCarrierVaultOpened: boolean;
+  vehShieldLeft: number;
+  vehShieldCd: number;
+  vehTurboLeft: number;
+  vehTurboCd: number;
 };
 
 type GameState = Data & {
@@ -205,6 +213,8 @@ type GameState = Data & {
   battleMode: BattleMode;
   playerTeam: TeamColor;
   suitStyle: SuitStyle;
+  customLoadout: (WeaponKind | null)[];
+  touchControls: "auto" | "on";
   career: CareerStats;
   careerRecorded: boolean;
   customBotCount: number | null;
@@ -226,6 +236,8 @@ type GameState = Data & {
   setBattleMode: (mode: BattleMode) => void;
   setPlayerTeam: (team: TeamColor) => void;
   setSuitStyle: (style: SuitStyle) => void;
+  setCustomLoadoutSlot: (idx: number, kind: WeaponKind | null) => void;
+  setTouchControls: (mode: "auto" | "on") => void;
   recordCareerEnd: (won: boolean, galactusKill?: boolean) => void;
   cycleSpectate: (dir: 1 | -1) => void;
   exitSpectate: () => void;
@@ -259,20 +271,29 @@ type GameState = Data & {
 let feedId = 0;
 let lastKillAt = 0;
 
-function initial(mapId: MapId = "city", startingCredits = 100, botOverride: number | null = null): Data {
-  const totalBots = botOverride ?? getTotalBots(mapId);
+const DEFAULT_CUSTOM_LOADOUT: (WeaponKind | null)[] = ["ar", "swarm", null, null, null, null, null];
+
+function buildInitialSlots(loadout: (WeaponKind | null)[]): (Weapon | null)[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const k = loadout[i] ?? null;
+    if (!k) return null;
+    const isOmega = OMEGA_WEAPON_KINDS.includes(k as SpecialWeaponKind);
+    return { kind: k, rarity: isOmega ? 5 : 2, mag: WEAPONS[k].mag };
+  });
+}
+
+function initial(
+  mapId: MapId = "city",
+  startingCredits = 100,
+  botOverride: number | null = null,
+  battleMode: BattleMode = "royale",
+  loadout: (WeaponKind | null)[] = DEFAULT_CUSTOM_LOADOUT,
+): Data {
+  const totalBots = battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
   return {
     health: 100,
     shield: 0,
-    slots: [
-      { kind: "ar", rarity: 2, mag: 30 },
-      { kind: "swarm", rarity: 5, mag: WEAPONS.swarm.mag },
-      null,
-      null,
-      null,
-      null,
-      null,
-    ],
+    slots: buildInitialSlots(loadout),
     slot: 0,
     dynamiteSelected: false,
     jetpackFuel: JETPACK_MAX_FUEL,
@@ -358,6 +379,14 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
     biomeLabel: "",
     inLava: false,
     lowGravity: false,
+    rushWave: battleMode === "rush" ? 1 : 0,
+    rushMaxWaves: 5,
+    rushBanner: battleMode === "rush" ? "WAVE 1 / 5 · BOSS VANGUARD" : "",
+    skyCarrierVaultOpened: false,
+    vehShieldLeft: 0,
+    vehShieldCd: 0,
+    vehTurboLeft: 0,
+    vehTurboCd: 0,
   };
 }
 
@@ -418,6 +447,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   battleMode: "royale",
   playerTeam: "blue",
   suitStyle: "classic",
+  customLoadout: [...DEFAULT_CUSTOM_LOADOUT],
+  touchControls: "auto",
   career: loadCareer(),
   careerRecorded: false,
   customBotCount: null,
@@ -456,9 +487,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       onlyVehiclesMode: false,
     }),
   setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
-  setBattleMode: (battleMode) => set({ battleMode, ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}) }),
+  setBattleMode: (battleMode) =>
+    set((st) => ({
+      battleMode,
+      ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
+      ...(st.phase === "menu" ? { alive: battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1 } : {}),
+    })),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
   setSuitStyle: (suitStyle) => set({ suitStyle }),
+  setCustomLoadoutSlot: (idx, kind) =>
+    set((st) => {
+      if (idx < 0 || idx >= 7) return st;
+      const next = [...st.customLoadout];
+      next[idx] = kind;
+      return st.phase === "menu" ? { customLoadout: next, slots: buildInitialSlots(next) } : { customLoadout: next };
+    }),
+  setTouchControls: (touchControls) => set({ touchControls }),
   recordCareerEnd: (won, galactusKill = false) => {
     const s = get();
     if (galactusKill) {
@@ -543,12 +587,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   start: () => {
     lastKillAt = 0;
     const st = get();
-    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "bus", paused: false, careerRecorded: false, runSeed: Date.now() });
+    set({
+      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout),
+      phase: "bus",
+      paused: false,
+      careerRecorded: false,
+      runSeed: Date.now(),
+    });
   },
   reset: () => {
     lastKillAt = 0;
     const st = get();
-    set({ ...initial(st.mapId, st.startingCredits, st.customBotCount), phase: "menu", paused: false, careerRecorded: false });
+    set({
+      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout),
+      phase: "menu",
+      paused: false,
+      careerRecorded: false,
+    });
   },
   damage: (n) => {
     const s = get();
@@ -687,7 +742,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       dynamiteSelected: isBoss && bossEquipped ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
-      shield: isLeader ? Math.min(100, s.shield + 30) : s.shield,
       jetpackFuel: nextFuel,
     });
     if (newRelicKind) {

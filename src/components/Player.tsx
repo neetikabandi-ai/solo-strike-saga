@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hurtAlly, hurtBot, hurtTitanMech, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, placeDynamite, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { activateVehicleShield, activateVehicleTurbo, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hurtAlly, hurtBot, hurtTitanMech, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -388,19 +388,31 @@ export function Player() {
       }
     };
 
+    const isNearCarrierVault = (px: number, py: number, pz: number, range = 9) => {
+      const sc = runtime.skyCarrier;
+      if (!sc.active || sc.vaultOpened) return false;
+      const vx = sc.x + Math.sin(sc.yaw) * 30;
+      const vz = sc.z + Math.cos(sc.yaw) * 30;
+      return Math.hypot(vx - px, vz - pz) <= range && Math.abs(sc.y + sc.deckY + 1.5 - py) <= range;
+    };
+
     const applyVehicleLoot = (basePrompt: string | null, rangeBoost = 4.5) => {
       collectStarCoresNear(pos.x, height.current, pos.z, 3.6 + rangeBoost);
       const loot = findNearbyLoot(pos.x, height.current, pos.z, rangeBoost);
-      if (pressed.has("KeyF") && (loot.nearOmega || loot.nearDrop || loot.near)) {
-        openLootTarget(loot);
+      const nearVault = isNearCarrierVault(pos.x, height.current, pos.z, 7.5 + rangeBoost);
+      if (pressed.has("KeyF")) {
+        if (nearVault) openSkyCarrierVault();
+        else if (loot.nearOmega || loot.nearDrop || loot.near) openLootTarget(loot);
       }
-      const lootHint = loot.nearOmega
-        ? " · Press F to open OMEGA CHEST!"
-        : loot.nearDrop
-          ? " · Press F to open Supply Drop!"
-          : loot.near
-            ? " · Press F to open chest!"
-            : "";
+      const lootHint = nearVault
+        ? " · Press F to breach Sky-Dreadnought Vault!"
+        : loot.nearOmega
+          ? " · Press F to open OMEGA CHEST!"
+          : loot.nearDrop
+            ? " · Press F to open Supply Drop!"
+            : loot.near
+              ? " · Press F to open chest!"
+              : "";
       const nextPrompt = basePrompt ? `${basePrompt}${lootHint}` : lootHint ? lootHint.slice(3) : null;
       if (store.prompt !== nextPrompt) set({ prompt: nextPrompt });
     };
@@ -409,6 +421,27 @@ export function Player() {
     const prevCars = trainCars.map((c) => ({ ...c }));
     updateTrain(phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
+    updateSkyCarrier(phase === "menu" ? clock.elapsedTime : runtime.clock);
+    if (phase === "playing") {
+      if (pressed.has("KeyG")) activateVehicleShield();
+      if (pressed.has("KeyH")) activateVehicleTurbo();
+      const shLeft = Math.max(0, Math.ceil(runtime.vehShieldUntil - runtime.clock));
+      const shCd = Math.max(0, Math.ceil(runtime.vehShieldCdUntil - runtime.clock));
+      const tbLeft = Math.max(0, Math.ceil(runtime.vehTurboUntil - runtime.clock));
+      const tbCd = Math.max(0, Math.ceil(runtime.vehTurboCdUntil - runtime.clock));
+      if (store.vehShieldLeft !== shLeft || store.vehShieldCd !== shCd || store.vehTurboLeft !== tbLeft || store.vehTurboCd !== tbCd) {
+        set({ vehShieldLeft: shLeft, vehShieldCd: shCd, vehTurboLeft: tbLeft, vehTurboCd: tbCd });
+      }
+      if (runtime.clock < runtime.vehTurboUntil && (runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.hydrofoil >= 0)) {
+        for (const bot of runtime.bots) {
+          if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
+          const d = Math.hypot(bot.pos.x - pos.x, bot.pos.z - pos.z);
+          if (d < 4.8 && Math.abs(bot.pos.y - height.current) < 4.5) {
+            if (hurtBot(bot, 190)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
+          }
+        }
+      }
+    }
     if (keys.size > 0 || mouse.clicked || mouse.firing) sound.unlock();
 
     const naval = currentMap === "naval";
@@ -996,6 +1029,10 @@ export function Player() {
         const gy = Math.max(groundAt(spot.x, spot.z, sd.landY + 4), 0);
         teleportActiveVehicleTo(spot.x, gy, spot.z);
         store.pushFeed(`Teleported to Supply Drop #${sd.id}`);
+      } else if (t.skyCarrier && runtime.skyCarrier.active) {
+        const sc = runtime.skyCarrier;
+        teleportActiveVehicleTo(sc.x, sc.y + sc.deckY + (runtime.piloting >= 0 ? 22 : 0.4), sc.z, true);
+        store.pushFeed("🛸 Teleported to Sky-Dreadnought Flight Deck!");
       } else if (t.train) {
         const lead = trainCars[0]!;
         pos.set(lead.x, TRAIN_ROOF, lead.z);
@@ -1143,7 +1180,17 @@ export function Player() {
         pos.z = clampMap(pos.z + MOVE.z);
       }
       height.current -= fall * dt;
-      const floorY = groundAt(pos.x, pos.z, height.current + 200);
+      let floorY = groundAt(pos.x, pos.z, height.current + 200);
+      if (runtime.skyCarrier.active) {
+        const sc = runtime.skyCarrier;
+        const dx = pos.x - sc.x;
+        const dz = pos.z - sc.z;
+        const c = Math.cos(sc.yaw), sn = Math.sin(sc.yaw);
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+        if (Math.abs(lx) <= sc.deckW / 2 && Math.abs(lz) <= sc.deckL / 2) {
+          floorY = Math.max(floorY, sc.y + sc.deckY);
+        }
+      }
       const nearOcDive = runtime.omegaChests.some((oc) => !oc.opened && Math.hypot(oc.x - pos.x, oc.z - pos.z) < 7);
       if (sky && floorY < 6 && !nearOcDive && height.current <= 2.2) {
         sound.launchPad();
@@ -1707,6 +1754,12 @@ export function Player() {
       r.y += r.vy * dt;
       r.z += r.vz * dt;
       r.life -= dt;
+      if (r.shooterBotId !== null && runtime.clock < runtime.vehTurboUntil && Math.hypot(r.x - pos.x, r.y - (height.current + 1.4), r.z - pos.z) < 16) {
+        runtime.blasts.push({ x: r.x, y: r.y, z: r.z, life: 0.35, radius: 5 });
+        sound.hitmarker(true);
+        runtime.rockets.splice(i, 1);
+        continue;
+      }
       HIT.set(r.x, r.y, r.z);
       addTracer(MUZ, HIT, r.shooterBotId !== null, r.shooterAllyId !== undefined && r.shooterAllyId !== null ? "ally" : undefined);
       const rg = groundAt(r.x, r.z, r.y + 1);
@@ -2430,7 +2483,8 @@ export function Player() {
     if (runtime.tank >= 0 && runtime.tanks[runtime.tank]) {
       const tk = runtime.tanks[runtime.tank]!;
       tk.fireCd = Math.max(0, tk.fireCd - dt);
-      const max = k.has("ShiftLeft") || k.has("ShiftRight") ? 24 : 17;
+      const turboMul = runtime.clock < runtime.vehTurboUntil ? 1.55 : 1;
+      const max = (k.has("ShiftLeft") || k.has("ShiftRight") ? 24 : 17) * turboMul;
       if (fwd > 0) tk.speed = Math.min(max, tk.speed + 14 * dt);
       else if (fwd < 0) tk.speed = Math.max(-8, tk.speed - 16 * dt);
       else tk.speed *= Math.exp(-2.2 * dt);
@@ -2515,7 +2569,8 @@ export function Player() {
       bm.rocketCd = Math.max(0, bm.rocketCd - dt);
       bm.stompCd = Math.max(0, bm.stompCd - dt);
       bm.yaw = look.yaw;
-      const topSpd = k.has("ShiftLeft") ? 42 : 24;
+      const turboMul = runtime.clock < runtime.vehTurboUntil ? 1.55 : 1;
+      const topSpd = (k.has("ShiftLeft") ? 42 : 24) * turboMul;
       const moveX = -Math.sin(bm.yaw) * fwd + Math.cos(bm.yaw) * strafe;
       const moveZ = -Math.cos(bm.yaw) * fwd - Math.sin(bm.yaw) * strafe;
       const mag = Math.hypot(moveX, moveZ);
@@ -2631,7 +2686,8 @@ export function Player() {
     // ---- vehicles ------------------------------------------------
     if (runtime.driving >= 0) {
       const v = runtime.vehicles[runtime.driving]!;
-      const max = k.has("ShiftLeft") ? 38 : 26;
+      const turboMul = runtime.clock < runtime.vehTurboUntil ? 1.55 : 1;
+      const max = (k.has("ShiftLeft") ? 38 : 26) * turboMul;
       if (fwd > 0) v.speed = Math.min(max, v.speed + 18 * dt);
       else if (fwd < 0) v.speed = Math.max(-9, v.speed - 22 * dt);
       else v.speed *= Math.exp(-1.2 * dt);
@@ -3113,6 +3169,32 @@ export function Player() {
         }
       }
     }
+    if (runtime.skyCarrier.active && vy.current <= 0) {
+      const sc = runtime.skyCarrier;
+      const deck = sc.y + sc.deckY;
+      if (height.current >= deck - 1.8 && height.current <= deck + 1.4) {
+        const c = Math.cos(sc.prevYaw), sn = Math.sin(sc.prevYaw);
+        const rx = pos.x - sc.prevX, rz = pos.z - sc.prevZ;
+        const lx = rx * c - rz * sn, lz = rx * sn + rz * c;
+        if (Math.abs(lx) <= sc.deckW / 2 && Math.abs(lz) <= sc.deckL / 2) {
+          floor = Math.max(floor, deck);
+          if (height.current <= deck + 0.08) {
+            const c2 = Math.cos(sc.yaw), s2 = Math.sin(sc.yaw);
+            pos.x = sc.x + lx * c2 + lz * s2;
+            pos.z = sc.z - lx * s2 + lz * c2;
+            if (Math.abs(lx) <= 3.5 && Math.abs(lz + 44) <= 3.5) {
+              sound.launchPad();
+              height.current = deck + 64;
+              vy.current = 0;
+              set({ phase: "dive", prompt: null, reloading: false, using: null });
+              pressed.clear();
+              mouse.clicked = false;
+              return;
+            }
+          }
+        }
+      }
+    }
     const car = currentMap === "city" ? carUnder(pos.x, pos.z) : -1;
     if (car >= 0 && height.current >= TRAIN_ROOF - 1.5 && height.current <= TRAIN_ROOF + 1.1 && vy.current <= 0) {
       floor = Math.max(floor, TRAIN_ROOF);
@@ -3314,7 +3396,10 @@ export function Player() {
         }
       }
     }
-    const prompt = nearOmega
+    const nearVaultFoot = isNearCarrierVault(pos.x, height.current, pos.z, 7.5);
+    const prompt = nearVaultFoot
+      ? "Press F to breach Sky-Dreadnought Vault!"
+      : nearOmega
       ? "Press F to open OMEGA CHEST (Black-Hole + Omega Piercer!)"
       : nearDrop
       ? "Press F to open Supply Drop"
@@ -3433,8 +3518,9 @@ export function Player() {
       set({ prompt: null });
     }
 
-    if (pressed.has("KeyF") && (nearOmega || nearDrop || near)) {
-      openLootTarget({ nearOmega, nearDrop, near });
+    if (pressed.has("KeyF")) {
+      if (nearVaultFoot) openSkyCarrierVault();
+      else if (nearOmega || nearDrop || near) openLootTarget({ nearOmega, nearDrop, near });
     }
     }
 

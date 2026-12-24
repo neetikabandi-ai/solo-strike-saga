@@ -8,7 +8,7 @@ import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type Ma
 import { sound } from "../lib/sound";
 import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
-import { RARITY, WEAPONS } from "../lib/weapons";
+import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
 import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
@@ -292,6 +292,22 @@ function Minimap() {
           ctx.fill();
           ctx.stroke();
         }
+        if (runtime.skyCarrier.active) {
+          const scCar = runtime.skyCarrier;
+          ctx.save();
+          ctx.translate(m(scCar.x), m(scCar.z));
+          ctx.rotate(-scCar.yaw);
+          ctx.fillStyle = "#0ea5e9";
+          ctx.strokeStyle = "#facc15";
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(-4, -9, 8, 18);
+          ctx.strokeRect(-4, -9, 8, 18);
+          if (!scCar.vaultOpened) {
+            ctx.fillStyle = "#ec4899";
+            ctx.fillRect(-2, 1, 4, 4);
+          }
+          ctx.restore();
+        }
         for (const oc of runtime.omegaChests) {
           if (oc.opened) continue;
           ctx.fillStyle = "#f472b6";
@@ -484,6 +500,11 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
     runtime.teleport = { x: runtime.player.x, z: runtime.player.z, boss: true };
     onClose();
   };
+  const goSkyCarrier = () => {
+    sound.uiClick();
+    runtime.teleport = { x: runtime.player.x, z: runtime.player.z, skyCarrier: true };
+    onClose();
+  };
   const recallTribe = () => {
     sound.uiClick();
     sound.consumableDone("med");
@@ -597,6 +618,20 @@ function TeleportMenu({ onClose }: { onClose: () => void }) {
               <div className="text-[10px] opacity-85">Contains Black-Hole Cannon + Omega Piercer + 200 Cr</div>
             </button>
           ))}
+          {runtime.skyCarrier.active && (
+            <button
+              onClick={goSkyCarrier}
+              className="rounded border-2 border-cyan-400 bg-cyan-950/75 px-3 py-2 text-left text-sm transition-colors hover:bg-cyan-400 hover:text-black sm:col-span-2"
+            >
+              <div className="flex items-center justify-between font-bold text-cyan-200">
+                <span>🛸 TP to Sky-Dreadnought Flying Carrier ({Math.round(runtime.skyCarrier.x)}, {Math.round(runtime.skyCarrier.z)})</span>
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-black text-black ${runtime.skyCarrier.vaultOpened ? "bg-slate-400" : "bg-pink-400"}`}>
+                  {runtime.skyCarrier.vaultOpened ? "VAULT CLEARED" : "OMEGA VAULT"}
+                </span>
+              </div>
+              <div className="text-[10px] opacity-85">Moving Airbase Deck · Breach Bridge Vault ([F]/Loot) for Omega Weapons &amp; +350 Cr!</div>
+            </button>
+          )}
           <button
             disabled={!nearestBoss}
             onClick={goBoss}
@@ -942,6 +977,13 @@ function MobileTouchControls({
   jetpackActive,
   vehicleName,
   grappleReadyIn,
+  vehShieldLeft,
+  vehShieldCd,
+  vehTurboLeft,
+  vehTurboCd,
+  onOpenShop,
+  onOpenOrders,
+  onOpenTp,
 }: {
   phase: string;
   inIronMan: boolean;
@@ -949,6 +991,13 @@ function MobileTouchControls({
   jetpackActive: boolean;
   vehicleName: string | null;
   grappleReadyIn: number;
+  vehShieldLeft: number;
+  vehShieldCd: number;
+  vehTurboLeft: number;
+  vehTurboCd: number;
+  onOpenShop: () => void;
+  onOpenOrders: () => void;
+  onOpenTp: () => void;
 }) {
   const joyRef = useRef<HTMLDivElement>(null);
   const joyPid = useRef<number | null>(null);
@@ -1153,11 +1202,57 @@ function MobileTouchControls({
               🚀 JET
             </button>
           )}
+          {(vehicleName || inIronMan) && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.unlock();
+                  tapKey("KeyG");
+                }}
+                className={`rounded-lg border px-2 py-1.5 text-[10px] font-black ${
+                  vehShieldLeft > 0
+                    ? "border-cyan-300 bg-cyan-400 text-black"
+                    : vehShieldCd > 0
+                      ? "border-white/20 bg-black/60 text-white/55"
+                      : "border-cyan-400/75 bg-cyan-950/85 text-cyan-200"
+                }`}
+              >
+                🛡 {vehShieldLeft > 0 ? `${vehShieldLeft}s` : vehShieldCd > 0 ? `${vehShieldCd}s` : "SHD"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.unlock();
+                  tapKey("KeyH");
+                }}
+                className={`rounded-lg border px-2 py-1.5 text-[10px] font-black ${
+                  vehTurboLeft > 0
+                    ? "border-amber-300 bg-amber-400 text-black"
+                    : vehTurboCd > 0
+                      ? "border-white/20 bg-black/60 text-white/55"
+                      : "border-amber-400/75 bg-amber-950/85 text-amber-200"
+                }`}
+              >
+                ⚡ {vehTurboLeft > 0 ? `${vehTurboLeft}s` : vehTurboCd > 0 ? `${vehTurboCd}s` : "RAM"}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
               sound.unlock();
-              tapKey("KeyB");
+              onOpenTp();
+            }}
+            className="rounded-lg border border-cyan-300/70 bg-cyan-950/80 px-2 py-1.5 text-[10px] font-black text-cyan-200"
+          >
+            📍 TP
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlock();
+              onOpenShop();
             }}
             className="rounded-lg border border-amber-300/70 bg-amber-950/80 px-2.5 py-1.5 text-[11px] font-black text-amber-200"
           >
@@ -1167,7 +1262,7 @@ function MobileTouchControls({
             type="button"
             onClick={() => {
               sound.unlock();
-              tapKey("KeyT");
+              onOpenOrders();
             }}
             className="rounded-lg border border-sky-300/70 bg-sky-950/80 px-2.5 py-1.5 text-[11px] font-black text-sky-200"
           >
@@ -1294,6 +1389,16 @@ export function HUD() {
   const [shopOpen, setShopOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [touchHud, setTouchHud] = useState(() => isTouchDevice());
+  const touchHudActive = s.touchControls === "on" || touchHud;
+  useEffect(() => {
+    const refresh = () => { if (isTouchDevice()) setTouchHud(true); };
+    window.addEventListener("touchstart", refresh, { passive: true, once: true });
+    window.addEventListener("resize", refresh);
+    return () => {
+      window.removeEventListener("touchstart", refresh);
+      window.removeEventListener("resize", refresh);
+    };
+  }, []);
 
   const toggleTpMenu = () => {
     const st = useGameStore.getState();
@@ -1371,7 +1476,7 @@ export function HUD() {
       () => {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
-        if (isTouchDevice()) return;
+        if (st.touchControls === "on" || isTouchDevice()) return;
         if (!runtime.tpOpen && !runtime.shopOpen && !runtime.cmdOpen && !st.paused) {
           st.setPaused(true);
         }
@@ -1466,7 +1571,10 @@ export function HUD() {
       holdKey("ShiftLeft", false);
       holdKey("ControlLeft", false);
     }
-    if (isTouchDevice()) return;
+    if (touchHudActive || isTouchDevice()) {
+      document.exitPointerLock?.();
+      return;
+    }
     try {
       if (tp || shopOpen || cmdOpen || s.paused) document.exitPointerLock?.();
       else if (s.phase === "playing" || s.phase === "dive") {
@@ -1554,11 +1662,12 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
             {(
               [
                 ["royale", "🏆 Battle Royale"],
-                ["team", "⚔️ Team Battle (R vs B vs G vs Y)"],
+                ["team", "⚔️ Team Battle (4 Teams)"],
+                ["rush", "💀 Boss Rush (5 Waves)"],
               ] as const
             ).map(([bm, label]) => (
               <button
@@ -1713,6 +1822,58 @@ export function HUD() {
               >
                 {s.dynamicWeather ? "✓ 🌦 Dynamic Sky & Meteors" : "🌦 Dynamic Sky"}
               </button>
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setTouchControls(s.touchControls === "on" ? "auto" : "on"); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.touchControls === "on" ? "border-emerald-400 bg-emerald-500 text-black" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.touchControls === "on" ? "✓ 📱 Mobile Touch: ON" : "📱 Mobile Touch: Auto"}
+              </button>
+            </div>
+            <div className="mt-2.5 border-t border-border/60 pt-2">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-pink-300">🌟 Pre-Match Weapon Workshop (Keys 1-3, 6-9)</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.uiClick();
+                    (["ar", "swarm", null, null, null, null, null] as (WeaponKind | null)[]).forEach((wk, i) => s.setCustomLoadoutSlot(i, wk));
+                  }}
+                  className="rounded border border-border px-1.5 py-0.5 text-[9px] font-bold hover:bg-secondary"
+                >
+                  ↺ Reset
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {([0, 1, 2, 3, 4, 5, 6] as const).map((slotIdx) => {
+                  const keyLabel = slotIdx < 3 ? slotIdx + 1 : slotIdx + 3;
+                  const val = s.customLoadout[slotIdx] ?? "";
+                  const isOm = !!val && OMEGA_WEAPON_KINDS.includes(val as SpecialWeaponKind);
+                  return (
+                    <label key={slotIdx} className="flex flex-col gap-0.5 text-[9px] font-bold">
+                      <span className={isOm ? "text-pink-300" : "text-muted-foreground"}>Slot {keyLabel}</span>
+                      <select
+                        value={val}
+                        onChange={(e) => {
+                          sound.uiClick();
+                          const next = e.target.value;
+                          s.setCustomLoadoutSlot(slotIdx, next ? (next as WeaponKind) : null);
+                        }}
+                        className={`rounded border bg-card px-1.5 py-1 text-[10px] font-bold ${isOm ? "border-pink-400 text-pink-300" : "border-border text-card-foreground"}`}
+                      >
+                        <option value="">Empty</option>
+                        {KINDS.map((k) => (
+                          <option key={k} value={k}>
+                            {OMEGA_WEAPON_KINDS.includes(k as SpecialWeaponKind) ? `★ ${WEAPONS[k].name}` : WEAPONS[k].name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -2000,7 +2161,7 @@ export function HUD() {
                   >
                     <div>
                       <div className="text-sm font-black">
-                        [{idx === 9 ? "0" : idx === 10 ? "-" : idx === 11 ? "=" : idx + 1}] {item.icon} {item.name}
+                        [{idx === 9 ? "0" : idx + 1}] {item.icon} {item.name}
                       </div>
                       <div className="text-[11px] opacity-80">{item.desc}</div>
                     </div>
@@ -2324,6 +2485,11 @@ export function HUD() {
             📦 {s.supplyDropsActive} Supply Drop{s.supplyDropsActive > 1 ? "s" : ""} Active
           </div>
         )}
+        {s.battleMode === "rush" && s.rushWave > 0 && (
+          <div className="rounded border-2 border-rose-400/80 bg-rose-950/90 px-2.5 py-1 text-[11px] font-black text-rose-200">
+            💀 {s.rushBanner} · {Math.max(0, s.alive - 1)} Left
+          </div>
+        )}
         {s.biomeLabel && (
           <div className="rounded border border-amber-400/50 bg-card/85 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
             {s.biomeLabel}
@@ -2501,6 +2667,36 @@ export function HUD() {
                 🪝 [Q] Grapple {s.grappleReadyIn > 0 ? `${s.grappleReadyIn}s` : "Ready"}
               </span>
             )}
+            {(s.vehicleName || s.inIronMan) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => tapKey("KeyG")}
+                  className={`pointer-events-auto rounded border px-2 py-0.5 active:scale-95 ${
+                    s.vehShieldLeft > 0
+                      ? "border-cyan-300 bg-cyan-400 text-black"
+                      : s.vehShieldCd > 0
+                        ? "border-border bg-card/70 text-muted-foreground"
+                        : "border-cyan-400/70 bg-cyan-950/85 text-cyan-200"
+                  }`}
+                >
+                  🛡 [G] E-Shield {s.vehShieldLeft > 0 ? `${s.vehShieldLeft}s` : s.vehShieldCd > 0 ? `${s.vehShieldCd}s` : "Ready"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => tapKey("KeyH")}
+                  className={`pointer-events-auto rounded border px-2 py-0.5 active:scale-95 ${
+                    s.vehTurboLeft > 0
+                      ? "border-amber-300 bg-amber-400 text-black"
+                      : s.vehTurboCd > 0
+                        ? "border-border bg-card/70 text-muted-foreground"
+                        : "border-amber-400/70 bg-amber-950/85 text-amber-200"
+                  }`}
+                >
+                  ⚡ [H] Nitro Ram + Flares {s.vehTurboLeft > 0 ? `${s.vehTurboLeft}s` : s.vehTurboCd > 0 ? `${s.vehTurboCd}s` : "Ready"}
+                </button>
+              </>
+            )}
           </div>
         )}
         {s.vehicleName && s.vehicleMaxHp > 0 && (
@@ -2674,7 +2870,7 @@ export function HUD() {
           </div>
         )}
       </div>
-      <div className={`absolute bottom-6 right-6 text-right ${touchHud ? "hidden sm:block" : ""}`}>
+      <div className={`absolute bottom-6 right-6 text-right ${touchHudActive ? "hidden sm:block" : ""}`}>
         {s.inIronMan && !s.ironManWeapons ? (
           <div className="text-xl font-black text-amber-400">IRON MAN MK-85</div>
         ) : s.dynamiteSelected ? (
@@ -2686,7 +2882,7 @@ export function HUD() {
         )}
         {(!s.inIronMan || s.ironManWeapons) && s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
-      {touchHud && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
+      {touchHudActive && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
         <MobileTouchControls
           phase={s.phase}
           inIronMan={s.inIronMan}
@@ -2694,6 +2890,13 @@ export function HUD() {
           jetpackActive={s.jetpackActive}
           vehicleName={s.vehicleName}
           grappleReadyIn={s.grappleReadyIn}
+          vehShieldLeft={s.vehShieldLeft}
+          vehShieldCd={s.vehShieldCd}
+          vehTurboLeft={s.vehTurboLeft}
+          vehTurboCd={s.vehTurboCd}
+          onOpenShop={toggleShopMenu}
+          onOpenOrders={toggleCmdMenu}
+          onOpenTp={toggleTpMenu}
         />
       )}
     </div>

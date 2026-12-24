@@ -8,7 +8,7 @@ import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIEL
 import { sound } from "./sound";
 import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
-import { RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
+import { OMEGA_WEAPON_KINDS, RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
 
 export { JETPACK_MAX_FUEL, TRAIN_Y };
 
@@ -361,10 +361,31 @@ export const runtime = {
   vehiclesDirty: false,
   driving: -1,
   ridingTrain: -1,
-  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; mech?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean; alliesToMe?: boolean },
+  teleport: null as null | { x: number; z: number; train?: boolean; ride?: "bus" | "taxi"; aircraft?: number; vessel?: number; sub?: number; hydrofoil?: number; tank?: number; mech?: number; ironMan?: number; fuelStation?: number; supplyDrop?: number; boss?: boolean; alliesToMe?: boolean; skyCarrier?: boolean },
   fuelStations: [] as FuelStation[],
   jetpackFuel: JETPACK_MAX_FUEL,
   jetpackActive: false,
+  vehShieldUntil: -1,
+  vehShieldCdUntil: -1,
+  vehTurboUntil: -1,
+  vehTurboCdUntil: -1,
+  skyCarrier: {
+    active: false,
+    x: 0,
+    y: 66,
+    z: -240,
+    yaw: 0,
+    prevX: 0,
+    prevZ: -240,
+    prevYaw: 0,
+    deckW: 40,
+    deckL: 108,
+    deckY: 4.5,
+    vaultHp: 550,
+    vaultMaxHp: 550,
+    vaultOpened: false,
+    fireCd: 0,
+  },
   sub: -1,
   vessel: -1,
   mooredShip: -1,
@@ -471,6 +492,17 @@ export function initRun() {
   runtime.grapplePull = null;
   runtime.jetpackFuel = JETPACK_MAX_FUEL;
   runtime.jetpackActive = false;
+  runtime.vehShieldUntil = -1;
+  runtime.vehShieldCdUntil = -1;
+  runtime.vehTurboUntil = -1;
+  runtime.vehTurboCdUntil = -1;
+  runtime.skyCarrier.active = currentMap !== "backrooms";
+  runtime.skyCarrier.y = currentMap === "sky" ? 66 : currentMap === "mega" ? 72 : 58;
+  runtime.skyCarrier.vaultHp = 550;
+  runtime.skyCarrier.vaultMaxHp = 550;
+  runtime.skyCarrier.vaultOpened = false;
+  runtime.skyCarrier.fireCd = 1.5;
+  updateSkyCarrier(0, true);
   runtime.worldVersion++;
 
   const fuelSeeds: { name: string; x: number; z: number; baseY: number }[] =
@@ -743,8 +775,9 @@ export function initRun() {
   const diff = useGameStore.getState().difficulty;
   const tune = DIFFICULTY_TUNING[diff];
   const isTeamBattle = state.battleMode === "team";
-  const totalBots = state.customBotCount ?? getTotalBots(currentMap);
-  const bossCount = Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
+  const isBossRush = state.battleMode === "rush";
+  const totalBots = isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
+  const bossCount = isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
@@ -1121,7 +1154,9 @@ export function isEmpStunned(kind: "car" | "tank" | "hydrofoil" | "aircraft" | "
 
 export const SHOP_CATALOG = [
   { id: "refill", name: "Armor & Med Resupply", cost: 75, desc: "Full 100 HP & 100 Shield + 1 Potion & 1 Medkit", icon: "🛡" },
-  { id: "upgradeWeapon", name: "Weapon Upgrade Forge", cost: 110, desc: "Upgrade gun rarity tier + ammo, or 30s +35% Overcharge", icon: "🔫" },
+  { id: "upgradeWeapon", name: "Weapon Upgrade Forge", cost: 110, desc: "Upgrade gun rarity (up to OMEGA!) + ammo, or 30s +35% Overcharge", icon: "🔫" },
+  { id: "omegaForge", name: "Instant Omega Forge", cost: 220, desc: "Forges held weapon STRAIGHT to OMEGA Tier 5 + full ammo!", icon: "🌟" },
+  { id: "vehOverhaul", name: "Vehicle Overhaul & Perks", cost: 110, desc: "Full Vehicle 100% Repair + Instant Shield (G) & Nitro Ram (H)!", icon: "🚘" },
   { id: "overdrive", name: "Jetpack Overdrive (25s)", cost: 120, desc: "Max fuel + 25s infinite turbo flight (240 km/h)", icon: "🚀" },
   { id: "tribeMed", name: "Tribe Medic Wave", cost: 150, desc: "Heal +100 HP / +60 Shield & refresh revives for your Tribe", icon: "➕" },
   { id: "supply", name: "Mythic Supply Drop", cost: 175, desc: "Calls an instant Mythic Weapon Supply Drop beside you", icon: "📦" },
@@ -1425,14 +1460,14 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     const slots = [...st.slots];
     let targetIdx = st.slot;
     let target = slots[targetIdx];
-    if (!target || target.rarity >= 4) {
-      const alt = slots.findIndex((w) => w && w.rarity < 4);
+    if (!target || target.rarity >= 5) {
+      const alt = slots.findIndex((w) => w && w.rarity < 5);
       if (alt >= 0) {
         targetIdx = alt;
         target = slots[alt];
       }
     }
-    if (target && target.rarity < 4) {
+    if (target && target.rarity < 5) {
       const upgraded = { ...target, rarity: target.rarity + 1, mag: WEAPONS[target.kind].mag };
       slots[targetIdx] = upgraded;
       const nextAmmo = { ...st.ammo, [upgraded.kind]: st.ammo[upgraded.kind] + WEAPONS[upgraded.kind].mag * 3 };
@@ -1447,6 +1482,40 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
       useGameStore.setState({ ammo: nextAmmo, overchargeLeft: 30 });
       st.pushFeed("🔫 Weapon Overcharge (+35% Damage & Ammo) active for 30s!");
     }
+  } else if (perkId === "omegaForge") {
+    const slots = [...st.slots];
+    let targetIdx = st.slot;
+    let target = slots[targetIdx];
+    if (!target || target.rarity >= 5) {
+      const alt = slots.findIndex((w) => w && w.rarity < 5);
+      if (alt >= 0) {
+        targetIdx = alt;
+        target = slots[alt];
+      }
+    }
+    if (target && target.rarity < 5) {
+      const forged = { ...target, rarity: 5, mag: WEAPONS[target.kind].mag };
+      slots[targetIdx] = forged;
+      const nextAmmo = { ...st.ammo, [forged.kind]: st.ammo[forged.kind] + WEAPONS[forged.kind].mag * 4 };
+      useGameStore.setState({ slots, slot: targetIdx, dynamiteSelected: false, ammo: nextAmmo });
+      st.pushFeed(`🌟 OMEGA FORGED: ${WEAPONS[forged.kind].name} upgraded straight to OMEGA Tier!`);
+    } else {
+      runtime.weaponOverchargeUntil = runtime.clock + 35;
+      const nextAmmo = { ...st.ammo };
+      for (const sItem of slots) {
+        if (sItem) nextAmmo[sItem.kind] += WEAPONS[sItem.kind].mag * 3;
+      }
+      useGameStore.setState({ ammo: nextAmmo, overchargeLeft: 35 });
+      st.pushFeed("🌟 All weapons already OMEGA! Activated 35s +35% Overcharge & Ammo!");
+    }
+  } else if (perkId === "vehOverhaul") {
+    repairPlayerVehicle(1);
+    runtime.vehShieldUntil = runtime.clock + 8;
+    runtime.vehShieldCdUntil = runtime.clock;
+    runtime.vehTurboUntil = runtime.clock + 7;
+    runtime.vehTurboCdUntil = runtime.clock;
+    useGameStore.setState({ shield: 100, vehShieldLeft: 8, vehShieldCd: 0, vehTurboLeft: 7, vehTurboCd: 0 });
+    st.pushFeed("🚘 Vehicle 100% Repaired + Shield & Nitro Ram Overclocked!");
   } else if (perkId === "emp") {
     const px = runtime.player.x;
     const py = runtime.altitude;
@@ -2335,6 +2404,16 @@ export function damageVehicle(
   byPlayer: boolean,
 ): boolean {
   const store = useGameStore.getState();
+  const isPlayerRide =
+    (kind === "car" && runtime.driving === id) ||
+    (kind === "aircraft" && runtime.piloting === id) ||
+    (kind === "hydrofoil" && runtime.hydrofoil === id) ||
+    (kind === "tank" && runtime.tank === id) ||
+    (kind === "mech" && runtime.mech === id);
+  if (isPlayerRide && runtime.clock < runtime.vehShieldUntil) {
+    sound.hurt(true);
+    return false;
+  }
   let vx = 0, vy = 0, vz = 0;
   let destroyed = false;
   let hp = 0;
@@ -2914,4 +2993,241 @@ export function carUnder(x: number, z: number): number {
     if (along < CAR_LEN / 2 + 0.75 && side < CAR_W / 2 + 0.55) return i;
   }
   return -1;
+}
+
+export function updateSkyCarrier(clock: number, init = false) {
+  const sc = runtime.skyCarrier;
+  if (!sc.active) return;
+  sc.prevX = sc.x;
+  sc.prevZ = sc.z;
+  sc.prevYaw = sc.yaw;
+  const rx = currentMap === "mega" ? 560 : 280;
+  const rz = currentMap === "mega" ? 420 : 210;
+  const ang = clock * 0.048;
+  const nx = Math.cos(ang) * rx;
+  const nz = Math.sin(ang) * rz;
+  const vx = -Math.sin(ang) * rx;
+  const vz = Math.cos(ang) * rz;
+  const nyaw = Math.atan2(-vx, -vz);
+  sc.x = nx;
+  sc.z = nz;
+  sc.yaw = nyaw;
+  if (init) {
+    sc.prevX = nx;
+    sc.prevZ = nz;
+    sc.prevYaw = nyaw;
+  }
+}
+
+export function repairPlayerVehicle(pct = 1): boolean {
+  const st = useGameStore.getState();
+  const applyHeal = (obj: { hp: number; maxHp: number; name?: string }, fallbackLabel: string) => {
+    obj.hp = Math.min(obj.maxHp, Math.round(obj.hp + obj.maxHp * pct));
+    useGameStore.setState({ vehicleHp: obj.hp, vehicleMaxHp: obj.maxHp, vehicleName: obj.name ?? fallbackLabel });
+  };
+  if (runtime.mech >= 0 && runtime.mechs[runtime.mech] && !runtime.mechs[runtime.mech]!.destroyed) {
+    applyHeal(runtime.mechs[runtime.mech]!, "Hulkbuster Mech");
+    return true;
+  }
+  if (runtime.tank >= 0 && runtime.tanks[runtime.tank] && !runtime.tanks[runtime.tank]!.destroyed) {
+    applyHeal(runtime.tanks[runtime.tank]!, "Tank");
+    return true;
+  }
+  if (runtime.driving >= 0 && runtime.vehicles[runtime.driving] && !runtime.vehicles[runtime.driving]!.destroyed) {
+    const v = runtime.vehicles[runtime.driving]!;
+    applyHeal(v, `Car ${v.id + 1}`);
+    return true;
+  }
+  if (runtime.piloting >= 0 && runtime.aircraft[runtime.piloting] && !runtime.aircraft[runtime.piloting]!.destroyed) {
+    const a = runtime.aircraft[runtime.piloting]!;
+    applyHeal(a, a.kind === "jet" ? `Fighter Jet ${a.id + 1}` : `Helicopter ${a.id + 1}`);
+    return true;
+  }
+  if (runtime.hydrofoil >= 0 && navalFleet.hydrofoils[runtime.hydrofoil] && !navalFleet.hydrofoils[runtime.hydrofoil]!.destroyed) {
+    applyHeal(navalFleet.hydrofoils[runtime.hydrofoil]!, "Hydrofoil");
+    return true;
+  }
+  return st.inIronMan;
+}
+
+export function openSkyCarrierVault() {
+  const sc = runtime.skyCarrier;
+  if (!sc.active || sc.vaultOpened) return;
+  sc.vaultOpened = true;
+  sc.vaultHp = 0;
+  sound.chestOpen();
+  sound.supplyDropSignal();
+  const st = useGameStore.getState();
+  st.grantSpecialWeapon("blackhole", "Sky-Dreadnought Vault");
+  st.grantSpecialWeapon("omegaLaser", "Sky-Dreadnought Vault");
+  st.addCredits(350);
+  repairPlayerVehicle(1);
+  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  useGameStore.setState({
+    skyCarrierVaultOpened: true,
+    health: 100,
+    shield: 100,
+    jetpackFuel: JETPACK_MAX_FUEL,
+  });
+  st.pushFeed("🛸 SKY-DREADNOUGHT VAULT BREACHED (+350 Cr, Omega Weapons & Full Repair)!");
+}
+
+export function activateVehicleShield(): boolean {
+  const st = useGameStore.getState();
+  const inRide = runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted;
+  if (!inRide || runtime.clock < runtime.vehShieldCdUntil) return false;
+  runtime.vehShieldUntil = runtime.clock + 7;
+  runtime.vehShieldCdUntil = runtime.clock + 16;
+  repairPlayerVehicle(0.35);
+  sound.consumableDone("shield");
+  useGameStore.setState({
+    shield: Math.min(100, st.shield + 35),
+    vehShieldLeft: 7,
+    vehShieldCd: 16,
+  });
+  st.pushFeed("🛡 VEHICLE E-SHIELD + REPAIR (+35% Armor & 7s Barrier)!");
+  return true;
+}
+
+export function activateVehicleTurbo(): boolean {
+  const st = useGameStore.getState();
+  const inRide = runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted;
+  if (!inRide || runtime.clock < runtime.vehTurboCdUntil) return false;
+  runtime.vehTurboUntil = runtime.clock + 6;
+  runtime.vehTurboCdUntil = runtime.clock + 12;
+  sound.launchPad();
+  useGameStore.setState({ vehTurboLeft: 6, vehTurboCd: 12 });
+  st.pushFeed("⚡ NITRO RAM + FLARES ACTIVE (6s High-Speed Smash & Missile Intercept)!");
+  return true;
+}
+
+export function spawnBossRushWave(wave: number) {
+  const st = useGameStore.getState();
+  const tune = DIFFICULTY_TUNING[st.difficulty];
+  const waveNames = [
+    "",
+    "BOSS VANGUARD",
+    "HULKBUSTER ARMOR DIVISION",
+    "IRON MAN SKY WING",
+    "GALACTUS TITAN STRIKE",
+    "FINAL OMEGA ARMADA",
+  ];
+  const count = 10 + wave * 2;
+  const px = runtime.player.x;
+  const pz = runtime.player.z;
+  const B_NAMES = ["Kestrel", "Nova", "Blitz", "Viper", "Pulse", "Drift", "Cipher", "Phantom", "Echo", "Sable", "Raven", "Solar"];
+  const bossSlots = Math.min(count, 2 + Math.floor(wave * 0.8));
+
+  const newBots: Bot[] = Array.from({ length: count }, (_, i) => {
+    const isBoss = i < bossSlots;
+    const ang = (i / count) * Math.PI * 2 + wave * 0.7;
+    const rad = 65 + (i % 5) * 18;
+    const rx = clampMap(px + Math.cos(ang) * rad);
+    const rz = clampMap(pz + Math.sin(ang) * rad);
+    const hint = currentMap === "sky" ? SKY_DECK_Y + 4 : currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : 40;
+    const spot = findFree(rx, rz, 0.9, hint);
+    const dropY = currentMap === "sky"
+      ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, hint + 4))
+      : Math.max(0, groundAt(spot.x, spot.z, hint + 4));
+    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH + wave * 60 : BOT_MAX_HEALTH + wave * 25) * tune.hpMul);
+    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD + wave * 25 : BOT_MAX_SHIELD + wave * 15) * tune.hpMul);
+    const rawName = `${B_NAMES[i % B_NAMES.length]}W${wave}-${i + 1}`;
+    const b: Bot = {
+      id: i,
+      name: isBoss ? `[BOSS W${wave}] ${rawName}` : `[W${wave}] ${rawName}`,
+      isBoss,
+      team: null,
+      pos: new THREE.Vector3(spot.x, dropY + 48 + (i % 4) * 6, spot.z),
+      yaw: ang + Math.PI,
+      health: maxHealth,
+      maxHealth,
+      shield: maxShield,
+      maxShield,
+      alive: true,
+      dying: 0,
+      fireCd: 0.6 + Math.random() * 0.8,
+      burst: 2,
+      repath: 0,
+      scan: 0,
+      dest: new THREE.Vector3(px, groundAt(px, pz, 60), pz),
+      moving: true,
+      aware: true,
+      target: -1,
+      inBus: false,
+      jumpAt: 0,
+      dropX: spot.x,
+      dropY,
+      dropZ: spot.z,
+      landed: false,
+      landAt: runtime.clock + 2.5,
+      vehicle: null,
+      vehicleTime: 0,
+      healCooldown: 1,
+      medkits: isBoss ? 3 : 1,
+      shieldPotions: isBoss ? 3 : 1,
+      lastHurtAt: -99,
+      tpRequestCd: 99,
+      kills: 0,
+    };
+    return b;
+  });
+
+  runtime.bots = newBots;
+  // Mount wave hardware (Mechs / Tanks / Iron Men / Jets) per Boss Rush wave!
+  if (st.opVehiclesEnabled) {
+    for (let i = 0; i < newBots.length; i++) {
+      const bot = newBots[i]!;
+      if ((wave >= 2 && i < 3) || st.onlyVehiclesMode) {
+        summonRandomVehicleForBot(bot, bot.dropX, bot.dropY, bot.dropZ, true);
+      } else if (wave >= 3 && i < 6 && i < runtime.ironMen.length) {
+        const im = runtime.ironMen.find((s) => !s.mounted && !s.soloOnly && s.pilotBotId === null);
+        if (im) {
+          im.pilotBotId = bot.id;
+          im.y = bot.dropY + 18;
+          im.speed = 30;
+          bot.landed = true;
+          bot.vehicle = { kind: "ironman", id: im.id };
+          bot.vehicleTime = 9999;
+        }
+      }
+    }
+  }
+  if (wave >= 4) {
+    runtime.titanMech.defeated = false;
+    runtime.titanMech.active = false;
+    spawnTitanMech(px, pz);
+    if (wave >= 5) {
+      runtime.titanMech.hp = 7500;
+      runtime.titanMech.maxHp = 7500;
+      useGameStore.setState({ titanMechHud: { hp: 7500, maxHp: 7500, x: Math.round(runtime.titanMech.x), z: Math.round(runtime.titanMech.z) } });
+    }
+  }
+
+  // Intermission wave clear rewards
+  const banner = `WAVE ${wave} / 5 · ${waveNames[wave] ?? "HORDE"}`;
+  st.addCredits(250);
+  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  repairPlayerVehicle(0.6);
+  for (const a of runtime.allies) {
+    if (!a.alive) {
+      a.alive = true;
+      a.health = a.maxHealth;
+      a.shield = a.maxShield;
+      teleportAllyNear(a, px, runtime.altitude, pz);
+    } else {
+      a.health = Math.min(a.maxHealth, a.health + 100);
+      a.shield = Math.min(a.maxShield, a.shield + 60);
+    }
+  }
+  spawnSupplyDrop(px, pz, 28);
+  sound.bossAlert();
+  useGameStore.setState({
+    rushWave: wave,
+    rushBanner: banner,
+    alive: newBots.length + 1,
+    health: Math.min(100, st.health + 55),
+    shield: Math.min(100, st.shield + 55),
+    jetpackFuel: JETPACK_MAX_FUEL,
+  });
+  st.pushFeed(`💀 ${banner} INBOUND! (+250 Cr, Supply Drop & +55 Heal!)`);
 }
