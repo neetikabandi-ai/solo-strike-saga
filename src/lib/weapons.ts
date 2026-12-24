@@ -16,7 +16,7 @@ export type WeaponKind =
 
 export type SpecialWeaponKind = "rpg" | "railgun" | "grapple" | "katana" | "swarm" | "blackhole" | "omegaLaser";
 export const SPECIAL_WEAPON_KINDS: SpecialWeaponKind[] = ["rpg", "railgun", "grapple", "katana", "swarm"];
-export const OMEGA_WEAPON_KINDS: SpecialWeaponKind[] = ["blackhole", "omegaLaser", "katana"];
+export const OMEGA_WEAPON_KINDS: SpecialWeaponKind[] = ["blackhole", "omegaLaser", "katana", "swarm"];
 
 export type Weapon = { kind: WeaponKind; rarity: number; mag: number };
 
@@ -58,7 +58,7 @@ export const WEAPONS: Record<
   railgun: { name: "Railgun", dmg: 165, pellets: 1, interval: 1.35, mag: 3, spread: 0.02, adsSpread: 0.0005, reload: 2.4, auto: false, range: 450, head: 2.0, adsFov: 38 },
   grapple: { name: "Grapple Gun", dmg: 18, pellets: 1, interval: 0.45, mag: 10, spread: 0.004, adsSpread: 0.002, reload: 1.4, auto: false, range: 115, head: 1.0, adsFov: 68 },
   katana: { name: "Omega Katana", dmg: 210, pellets: 1, interval: 0.34, mag: 99, spread: 0.001, adsSpread: 0.001, reload: 0.8, auto: false, range: 8, head: 1.2, adsFov: 74 },
-  swarm: { name: "Swarm Launcher", dmg: 110, pellets: 1, interval: 1.45, mag: 3, spread: 0.015, adsSpread: 0.005, reload: 2.0, auto: false, range: 280, head: 1.2, adsFov: 54 },
+  swarm: { name: "Omega Swarm Launcher", dmg: 110, pellets: 1, interval: 1.45, mag: 3, spread: 0.015, adsSpread: 0.005, reload: 2.0, auto: false, range: 280, head: 1.2, adsFov: 54 },
   blackhole: { name: "Black-Hole Cannon", dmg: 340, pellets: 1, interval: 1.75, mag: 2, spread: 0.01, adsSpread: 0.002, reload: 2.5, auto: false, range: 260, head: 1.2, adsFov: 56 },
   omegaLaser: { name: "Omega Piercer", dmg: 260, pellets: 1, interval: 1.15, mag: 4, spread: 0.008, adsSpread: 0.0002, reload: 2.1, auto: false, range: 550, head: 2.2, adsFov: 28 },
 };
@@ -91,7 +91,7 @@ const WEIGHTS: Record<WeaponKind, number> = {
   railgun: 2,
   grapple: 5,
   katana: 0,
-  swarm: 3,
+  swarm: 0,
   blackhole: 0,
   omegaLaser: 0,
 };

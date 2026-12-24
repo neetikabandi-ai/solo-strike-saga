@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Difficulty } from "../lib/botActions";
 import type { MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
+import { OMEGA_WEAPON_KINDS, rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
@@ -264,7 +264,15 @@ function initial(mapId: MapId = "city", startingCredits = 100, botOverride: numb
   return {
     health: 100,
     shield: 0,
-    slots: [{ kind: "ar", rarity: 2, mag: 30 }, null, null, null, null, null, null],
+    slots: [
+      { kind: "ar", rarity: 2, mag: 30 },
+      { kind: "swarm", rarity: 5, mag: WEAPONS.swarm.mag },
+      null,
+      null,
+      null,
+      null,
+      null,
+    ],
     slot: 0,
     dynamiteSelected: false,
     jetpackFuel: JETPACK_MAX_FUEL,
@@ -380,9 +388,9 @@ function equipSpecialIntoSlots(
   for (let i = 0; i < next.length; i++) {
     const w = next[i];
     if (!w) continue;
-    const isOmega = w.rarity >= 5 || w.kind === "blackhole" || w.kind === "omegaLaser" || w.kind === "katana";
+    const isOmega = w.rarity >= 5 || OMEGA_WEAPON_KINDS.includes(w.kind as SpecialWeaponKind);
     if (isOmega || w.rarity >= special.rarity) continue;
-    const isSpecial = w.kind === "rpg" || w.kind === "railgun" || w.kind === "grapple" || w.kind === "swarm";
+    const isSpecial = w.kind === "rpg" || w.kind === "railgun" || w.kind === "grapple";
     const score = (isSpecial ? 100 : 0) + w.rarity * 10 + (i === activeSlot ? 5 : 0);
     if (score < bestScore) {
       bestScore = score;
@@ -512,7 +520,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
   grantSpecialWeapon: (kind, sourceLabel) => {
     const s = get();
-    const isOmega = kind === "blackhole" || kind === "omegaLaser" || kind === "katana";
+    const isOmega = OMEGA_WEAPON_KINDS.includes(kind);
     const specWeapon: Weapon = { kind, rarity: isOmega ? 5 : 4, mag: WEAPONS[kind].mag };
     const { slots, nextSlot, equipped } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
     const ammo = {

@@ -348,6 +348,7 @@ export function Player() {
         cur.grantSpecialWeapon("blackhole", "Omega Chest");
         cur.grantSpecialWeapon("omegaLaser", "Omega Chest");
         cur.grantSpecialWeapon("katana", "Omega Chest");
+        cur.grantSpecialWeapon("swarm", "Omega Chest");
         cur.addCredits(200);
         runtime.jetpackFuel = JETPACK_MAX_FUEL;
         set({ health: 100, shield: 100, jetpackFuel: JETPACK_MAX_FUEL });
