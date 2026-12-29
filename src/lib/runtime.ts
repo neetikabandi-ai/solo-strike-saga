@@ -595,19 +595,31 @@ export function initRun() {
     const y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : groundAt(spot.x, spot.z, base + 8);
     return { id, name: fs.name, x: spot.x, y, z: spot.z };
   });
-  const a = Math.random() * Math.PI * 2;
-  const off = (Math.random() - 0.5) * (currentMap === "mega" ? 1600 : 500);
-  const px = -Math.sin(a) * off;
-  const pz = Math.cos(a) * off;
-  const R = currentMap === "mega" ? mapHalf() + 10 : 760;
-  const busSpd = currentMap === "mega" ? 135 : BUS_SPEED;
+  const isTutorial = state.battleMode === "tutorial";
+  if (isTutorial) {
+    const b = runtime.bus;
+    b.sx = -110;
+    b.sz = 0;
+    b.ex = 110;
+    b.ez = 0;
+    b.dur = 10;
+    b.yaw = Math.atan2(220, 0);
+  } else {
+    const a = Math.random() * Math.PI * 2;
+    const off = (Math.random() - 0.5) * (currentMap === "mega" ? 1600 : 500);
+    const px = -Math.sin(a) * off;
+    const pz = Math.cos(a) * off;
+    const R = currentMap === "mega" ? mapHalf() + 10 : 760;
+    const busSpd = currentMap === "mega" ? 135 : BUS_SPEED;
+    const b = runtime.bus;
+    b.sx = px - Math.cos(a) * R;
+    b.sz = pz - Math.sin(a) * R;
+    b.ex = px + Math.cos(a) * R;
+    b.ez = pz + Math.sin(a) * R;
+    b.dur = (R * 2) / busSpd;
+    b.yaw = Math.atan2(b.ex - b.sx, b.ez - b.sz);
+  }
   const b = runtime.bus;
-  b.sx = px - Math.cos(a) * R;
-  b.sz = pz - Math.sin(a) * R;
-  b.ex = px + Math.cos(a) * R;
-  b.ez = pz + Math.sin(a) * R;
-  b.dur = (R * 2) / busSpd;
-  b.yaw = Math.atan2(b.ex - b.sx, b.ez - b.sz);
 
   runtime.clock = 0;
   runtime.grace = 0;
@@ -812,8 +824,9 @@ export function initRun() {
   const tune = DIFFICULTY_TUNING[diff];
   const isTeamBattle = state.battleMode === "team";
   const isBossRush = state.battleMode === "rush";
-  const totalBots = isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
-  const bossCount = isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
+  const isTutorialBotMode = state.battleMode === "tutorial";
+  const totalBots = isTutorialBotMode ? 8 : isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
+  const bossCount = isTutorialBotMode ? 0 : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
@@ -830,7 +843,12 @@ export function initRun() {
     if (isLeader && team) assignedLeaders.add(team);
     let tx: number;
     let tz: number;
-    if (isBoss) {
+    if (isTutorialBotMode) {
+      const ang = (i / Math.max(1, totalBots)) * Math.PI * 2;
+      const rad = 38 + (i % 3) * 20;
+      tx = Math.cos(ang) * rad;
+      tz = Math.sin(ang) * rad;
+    } else if (isBoss) {
       const poiIdx = currentMap === "mega" ? ([0, 3, 6, 9, 12][i - (totalBots - bossCount)] ?? 0) : ((i - (totalBots - bossCount)) * 3) % POIS.length;
       const hub = POIS[poiIdx] ?? POIS[0]!;
       tx = hub.x + (Math.random() - 0.5) * 90;
@@ -880,14 +898,14 @@ export function initRun() {
             ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, floorHint + 4))
             : 0;
     const projT = THREE.MathUtils.clamp(((spot.x - b.sx) * busDx + (spot.z - b.sz) * busDz) / busLen2, 0.04, 0.9);
-    const jumpT = THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
-    const jumpAt = jumpT * b.dur;
+    const jumpT = isTutorialBotMode ? 0.12 : THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
+    const jumpAt = isTutorialBotMode ? 0.4 + i * 0.15 : jumpT * b.dur;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
-    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : isLeader ? 650 : BOT_MAX_HEALTH) * tune.hpMul);
-    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : isLeader ? 300 : BOT_MAX_SHIELD) * tune.hpMul);
+    const maxHealth = isTutorialBotMode ? 120 : Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : isLeader ? 650 : BOT_MAX_HEALTH) * tune.hpMul);
+    const maxShield = isTutorialBotMode ? 0 : Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : isLeader ? 300 : BOT_MAX_SHIELD) * tune.hpMul);
     return {
       id: i,
-      name: isBoss ? `[BOSS] ${rawName}` : isLeader ? `[${team!.toUpperCase()} LEADER] ${rawName}` : team ? `[${team.toUpperCase()}] ${rawName}` : rawName,
+      name: isTutorialBotMode ? `[TRAINER] Target-${i + 1}` : isBoss ? `[BOSS] ${rawName}` : isLeader ? `[${team!.toUpperCase()} LEADER] ${rawName}` : team ? `[${team.toUpperCase()}] ${rawName}` : rawName,
       isBoss,
       isLeader,
       team,
@@ -1066,6 +1084,26 @@ export function initRun() {
     for (let i = botCursor; i < runtime.bots.length; i++) {
       const bot = runtime.bots[i]!;
       summonRandomVehicleForBot(bot, bot.dropX, bot.dropY, bot.dropZ, false);
+    }
+  }
+
+  if (isTutorialBotMode) {
+    const chSpot = findFree(8, 12, 0.9, currentMap === "sky" ? SKY_DECK_Y + 4 : 20);
+    const chY = Math.max(0, groundAt(chSpot.x, chSpot.z, currentMap === "sky" ? SKY_DECK_Y + 4 : 20));
+    runtime.chests.unshift({ id: 9901, x: chSpot.x, y: chY, z: chSpot.z, rot: 0, opened: false });
+    runtime.chestVersion++;
+
+    const sdSpot = findFree(-10, 12, 1.2, currentMap === "sky" ? SKY_DECK_Y + 4 : 20);
+    const sdY = Math.max(0, groundAt(sdSpot.x, sdSpot.z, currentMap === "sky" ? SKY_DECK_Y + 4 : 20));
+    runtime.supplyDrops.push({ id: 1, x: sdSpot.x, y: sdY, landY: sdY, z: sdSpot.z, landed: true, opened: false, reward: "swarm" });
+    runtime.supplyDropVersion++;
+
+    if (vehiclesEnabled && runtime.vehicles.length > 0 && !runtime.vehicles.some((v) => Math.hypot(v.x, v.z) < 28)) {
+      const carSpot = findFree(14, -10, 2.2, currentMap === "sky" ? SKY_DECK_Y + 4 : 20);
+      const v0 = runtime.vehicles[0]!;
+      v0.x = carSpot.x;
+      v0.z = carSpot.z;
+      v0.y = Math.max(0, groundAt(carSpot.x, carSpot.z, 25));
     }
   }
 
@@ -1449,6 +1487,7 @@ export function placePlayerBuild(kind: "wall" | "ramp" | "pod"): boolean {
   runtime.deployVersion++;
   useGameStore.setState((cur) => ({ buildsPlaced: cur.buildsPlaced + 1 }));
   syncDeployablesHud();
+  st.completeTutorialAction("build");
   return true;
 }
 
@@ -1975,6 +2014,7 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     useGameStore.setState({ gunshipLeft: 30 });
     st.pushFeed("🛸 Air-Support Gunship circling overhead for 30s!");
   }
+  st.completeTutorialAction("shop");
   return true;
 }
 

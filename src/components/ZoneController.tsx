@@ -61,6 +61,13 @@ export function ZoneController() {
     if (paused) return;
     if (phase !== "playing" && phase !== "dive") return;
 
+    if (store.battleMode === "tutorial") {
+      if (store.stormLabel !== "Training Range · Storm Disabled") {
+        useGameStore.setState({ stormLabel: "Training Range · Storm Disabled" });
+      }
+      return;
+    }
+
     if (phase === "playing") {
       dropCd.current -= dt;
       if (dropCd.current <= 0) {

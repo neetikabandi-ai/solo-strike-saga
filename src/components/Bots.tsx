@@ -2343,7 +2343,7 @@ export function Bots() {
     const sc = runtime.skyCarrier;
     if (sc.active && store.phase === "playing") {
       carrierPlayerCd.current = Math.max(0, carrierPlayerCd.current - dt);
-      if (!sc.vaultOpened && carrierPlayerCd.current <= 0) {
+      if (!sc.vaultOpened && store.battleMode !== "tutorial" && carrierPlayerCd.current <= 0) {
         const playerCloaked = store.inIronMan && store.ironManInvisible;
         const pDist = Math.hypot(player.x - sc.x, player.z - sc.z);
         if (!playerCloaked && pDist < 165) {
@@ -2384,7 +2384,28 @@ export function Bots() {
     }
 
     if (enemyAliveCount === 0 && (store.phase === "playing" || store.phase === "spectating")) {
-      if (store.battleMode === "rush" && store.rushWave < store.rushMaxWaves) {
+      if (store.battleMode === "tutorial") {
+        if (store.tutorialStep >= 10) {
+          store.completeTutorialAction("eliminate");
+        } else {
+          for (let i = 0; i < runtime.bots.length; i++) {
+            const tb = runtime.bots[i]!;
+            const ang = (i / Math.max(1, runtime.bots.length)) * Math.PI * 2;
+            const sx = clampMap(player.x + Math.cos(ang) * 48);
+            const sz = clampMap(player.z + Math.sin(ang) * 48);
+            const sy = groundAt(sx, sz, 45);
+            tb.alive = true;
+            tb.dying = 0;
+            tb.health = tb.maxHealth;
+            tb.shield = 0;
+            tb.inBus = false;
+            tb.landed = true;
+            tb.pos.set(sx, sy, sz);
+            tb.dest.set(sx, sy, sz);
+          }
+          store.pushFeed("🎓 Training Target Bots reset for remaining Tutorial steps!");
+        }
+      } else if (store.battleMode === "rush" && store.rushWave < store.rushMaxWaves) {
         spawnBossRushWave(store.rushWave + 1);
       } else {
         sound.matchResult(true);

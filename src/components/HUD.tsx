@@ -9,7 +9,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1581,6 +1581,30 @@ export function HUD() {
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const [skipCinematic, setSkipCinematic] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [tutChars, setTutChars] = useState(0);
+  const curTutStep = TUTORIAL_STEPS[Math.min(s.tutorialStep, TUTORIAL_STEPS.length - 1)]!;
+  useEffect(() => {
+    if (s.battleMode !== "tutorial" || (s.phase !== "bus" && s.phase !== "dive" && s.phase !== "playing")) return;
+    setTutChars(0);
+    const fullLen = curTutStep.text.length;
+    const iv = setInterval(() => {
+      setTutChars((c) => {
+        if (c >= fullLen) {
+          clearInterval(iv);
+          return c;
+        }
+        return c + 1;
+      });
+    }, 20);
+    return () => clearInterval(iv);
+  }, [s.battleMode, s.tutorialStep, s.phase, curTutStep.text.length]);
+  useEffect(() => {
+    if (s.battleMode !== "tutorial" || !s.tutorialStepJustCleared) return;
+    const t = setTimeout(() => {
+      useGameStore.getState().advanceTutorialStep();
+    }, 1100);
+    return () => clearTimeout(t);
+  }, [s.battleMode, s.tutorialStepJustCleared, s.tutorialStep]);
   useEffect(() => {
     if (s.phase !== "won" || skipCinematic || !s.endCinematicAt) return;
     setNowTick(Date.now());
@@ -1725,12 +1749,13 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
                 ["royale", "🏆 Battle Royale"],
                 ["team", "⚔️ Team Battle (4 Teams)"],
                 ["rush", "💀 Boss Rush (5 Waves)"],
+                ["tutorial", "🎓 Tutorial Mode"],
               ] as const
             ).map(([bm, label]) => (
               <button
@@ -1739,7 +1764,9 @@ export function HUD() {
                 onClick={() => selectBattleMode(bm)}
                 className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
                   s.battleMode === bm
-                    ? "border-amber-400 bg-amber-500 text-black"
+                    ? bm === "tutorial"
+                      ? "border-emerald-400 bg-emerald-500 text-black"
+                      : "border-amber-400 bg-amber-500 text-black"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -2149,7 +2176,9 @@ export function HUD() {
     const lines: string[] = [];
     if (s.phase === "won") {
       lines.push(
-        `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
+        s.battleMode === "tutorial"
+          ? `🎙️ "TRAINING GRADUATED in ${durStr}! Cadet mastered movement, jetpacks, building, shopping, vehicles, and eliminated ${s.kills} targets!"`
+          : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
       );
     } else {
       lines.push(
@@ -2216,7 +2245,7 @@ export function HUD() {
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
-            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : ""}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -2764,6 +2793,59 @@ export function HUD() {
           </div>
         )}
       </div>
+      {s.battleMode === "tutorial" && (
+        <div className="pointer-events-none fixed left-1/2 top-2 z-30 w-[min(92vw,600px)] -translate-x-1/2 rounded-xl border-2 border-emerald-400/80 bg-slate-950/92 px-4 py-2.5 text-left shadow-2xl backdrop-blur-xs sm:top-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+              <span>🎓 TUTORIAL · STEP {Math.min(s.tutorialStep + 1, TUTORIAL_STEPS.length)}/{TUTORIAL_STEPS.length}</span>
+              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-200">{curTutStep.title}</span>
+            </div>
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => s.skipTutorialStep()}
+                className="rounded border border-emerald-400/60 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-black text-emerald-200 hover:bg-emerald-400 hover:text-black"
+              >
+                Skip →
+              </button>
+              <button
+                type="button"
+                onClick={returnToMenu}
+                className="rounded border border-border bg-secondary/80 px-2 py-0.5 text-[10px] font-bold text-foreground hover:bg-destructive hover:text-destructive-foreground"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+          <div className="mt-1.5 min-h-[2.4rem] text-xs font-bold leading-snug text-white sm:text-sm">
+            <span>{curTutStep.text.slice(0, tutChars)}</span>
+            {tutChars < curTutStep.text.length && <span className="ml-0.5 animate-pulse text-emerald-400">▍</span>}
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="flex flex-1 gap-1">
+              {TUTORIAL_STEPS.map((stItem, idx) => (
+                <div
+                  key={stItem.key}
+                  className={`h-1.5 flex-1 rounded-full transition-all ${
+                    idx < s.tutorialStep || (idx === s.tutorialStep && s.tutorialStepJustCleared)
+                      ? "bg-emerald-400"
+                      : idx === s.tutorialStep
+                        ? "animate-pulse bg-amber-400"
+                        : "bg-slate-700"
+                  }`}
+                />
+              ))}
+            </div>
+            <span
+              className={`shrink-0 text-[10px] font-black ${
+                s.tutorialStepJustCleared ? "animate-bounce text-emerald-300" : "text-amber-300"
+              }`}
+            >
+              {s.tutorialStepJustCleared ? "✅ NICE! NEXT…" : "⏳ Try it now"}
+            </span>
+          </div>
+        </div>
+      )}
       {s.titanMechHud && (
         <div className="pointer-events-none fixed left-1/2 top-2 z-20 w-[min(64vw,290px)] -translate-x-1/2 rounded-lg border border-fuchsia-400/80 bg-fuchsia-950/85 px-3 py-1.5 shadow-xl sm:top-3">
           <div className="flex items-center justify-between text-[10px] font-black text-fuchsia-200 sm:text-xs">

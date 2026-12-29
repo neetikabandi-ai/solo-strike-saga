@@ -51,6 +51,7 @@ export function Player() {
   const wasAir = useRef(false);
   const lastVy = useRef(0);
   const wasGliding = useRef(false);
+  const tutMoveDist = useRef(0);
 
   useFrame(({ camera, clock }, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -389,6 +390,7 @@ export function Player() {
         cur.addMaterials(25);
         cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""} (+25 Mats)`);
       }
+      cur.completeTutorialAction("loot");
     };
 
     const isNearCarrierVault = (px: number, py: number, pz: number, range = 9) => {
@@ -431,6 +433,16 @@ export function Player() {
       if (pressed.has("KeyZ")) placePlayerBuild("wall");
       if (pressed.has("KeyX") && !store.tpRequest) placePlayerBuild("ramp");
       if (pressed.has("KeyK")) placePlayerBuild("pod");
+      if (store.battleMode === "tutorial") {
+        if (store.tutorialStep === 0) store.completeTutorialAction("bus_drop");
+        if (store.tutorialStep === 2 && runtime.jetpackActive) store.completeTutorialAction("jetpack");
+        if (
+          store.tutorialStep === 9 &&
+          (runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted || runtime.sub >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 || runtime.riding >= 0 || runtime.ridingTrain >= 0)
+        ) {
+          store.completeTutorialAction("vehicle");
+        }
+      }
       const shLeft = Math.max(0, Math.ceil(runtime.vehShieldUntil - runtime.clock));
       const shCd = Math.max(0, Math.ceil(runtime.vehShieldCdUntil - runtime.clock));
       const tbLeft = Math.max(0, Math.ceil(runtime.vehTurboUntil - runtime.clock));
@@ -1126,6 +1138,7 @@ export function Player() {
 
     // ---- riding the battle bus -----------------------------------
     if (phase === "bus") {
+      tutMoveDist.current = 0;
       if (store.onlyVehiclesMode) {
         const startMount = mountPlayerInBestVehicle(0, 0, 0, true);
         pos.set(startMount.x, startMount.y, startMount.z);
@@ -1221,6 +1234,7 @@ export function Player() {
         look.pitch = -0.05;
         runtime.alliesDropped = true;
         set({ phase: "playing" });
+        store.completeTutorialAction("bus_drop");
       }
       EYE.set(pos.x, height.current + 1.6, pos.z);
       if (glide) {
@@ -3083,6 +3097,10 @@ export function Player() {
     } else if (moving) {
       MOVE.normalize().multiplyScalar(speed * dt);
       moveWithCollision(pos, MOVE.x, MOVE.z, 0.45, height.current);
+      if (store.battleMode === "tutorial" && store.tutorialStep === 1) {
+        tutMoveDist.current += speed * dt;
+        if (tutMoveDist.current >= 6) store.completeTutorialAction("move");
+      }
       if (jetFlying) store.updateMaxSpeed(overdriveActive ? 240 : 180);
     }
     const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
@@ -3546,6 +3564,7 @@ export function Player() {
         const py = Math.max(gPlace, floor > 0 && Math.abs(floor - height.current) < 1.5 ? floor : 0);
         placeDynamite(px, py, pz, look.yaw);
         sound.dynamitePlace();
+        store.completeTutorialAction("dynamite");
       }
     } else if (w && spec) {
       let curWeapon = w;
@@ -3579,12 +3598,15 @@ export function Player() {
             slots[cur.slot] = curWeapon;
             set({ slots, ammo: { ...cur.ammo, [cw.kind]: cur.ammo[cw.kind] - take }, reloading: false });
           }
+          useGameStore.getState().completeTutorialAction("reload");
         }
       } else if ((pressed.has("KeyR") || curWeapon.mag === 0) && (burstLeft.current = 0) === 0 && curWeapon.mag < spec.mag && store.ammo[curWeapon.kind] > 0 && useT.current <= 0) {
         reloadT.current = spec.reload;
         sound.reload();
         set({ reloading: true });
+        store.completeTutorialAction("reload");
       }
+      if (pressed.has("KeyR")) store.completeTutorialAction("reload");
 
       const trigger = spec.auto ? mouse.firing : mouse.clicked;
       const bursting = burstLeft.current > 0;
@@ -3598,6 +3620,7 @@ export function Player() {
           fireCd.current = burstLeft.current > 0 ? 0.07 : spec.interval;
         } else fireCd.current = spec.interval;
         sound.gunshot(curWeapon.kind);
+        store.completeTutorialAction("shoot");
         if (!store.infiniteAmmoMutator) {
           const afterSnap = useGameStore.getState();
           const slots = [...afterSnap.slots];

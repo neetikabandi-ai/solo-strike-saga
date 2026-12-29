@@ -7,7 +7,21 @@ import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team" | "rush";
+export type BattleMode = "royale" | "team" | "rush" | "tutorial";
+
+export const TUTORIAL_STEPS = [
+  { key: "bus_drop", title: "Skydive In", text: "Welcome Cadet! Press [SPACE] (or tap UP) to jump from the Battle Bus and land safely." },
+  { key: "move", title: "Move & Sprint", text: "Use [W A S D] (or Left Joystick) to run around, and hold [SHIFT] to sprint." },
+  { key: "jetpack", title: "180 km/h Jetpack", text: "Tap [J] (or press [SPACE] mid-air / tap JET) to ignite your 180 km/h Jetpack!" },
+  { key: "shoot", title: "Aim & Fire", text: "Right-click (or tap AIM) to zoom, then Left-click (or FIRE) to shoot your Assault Rifle!" },
+  { key: "reload", title: "Reload Weapon", text: "Press [R] (or tap RLD) to reload your magazine cleanly." },
+  { key: "dynamite", title: "Infinite Dynamite", text: "Press [0] (or tap the Dynamite slot) and click to drop Dynamite — shoot it to blast walls!" },
+  { key: "build", title: "Tactical Building", text: "Snap up instant cover! Press [Z] for a Wall, [X] for a Sky-Ramp, or [K] for a Bunker Pod (or tap 🧱)." },
+  { key: "loot", title: "Open Loot", text: "Walk to the glowing Chest or Supply Drop nearby and press [F] (or tap LOOT) for upgrades & Materials!" },
+  { key: "shop", title: "Tactical Shop", text: "Press [B] (or tap SHOP) and spend your Credits on any perk like Shield Dome, Turret, or Overdrive!" },
+  { key: "vehicle", title: "Board a Vehicle", text: "Walk up to any nearby Car, Tank, Mech, or Iron Man suit and press [E] (or tap RIDE) to pilot it!" },
+  { key: "eliminate", title: "Combat Exam", text: "Final Test! Eliminate any [TRAINER] Bot target to graduate from Training Mode!" },
+] as const;
 export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
 export type TeamColor = "red" | "blue" | "green" | "yellow";
 export type SuitStyle = "classic" | "obsidian" | "emerald" | "gold";
@@ -210,6 +224,8 @@ type Data = {
   gravityPulseActive: boolean;
   matchDurationSec: number;
   endCinematicAt: number;
+  tutorialStep: number;
+  tutorialStepJustCleared: boolean;
 };
 
 type GameState = Data & {
@@ -269,6 +285,9 @@ type GameState = Data & {
   addMaterials: (amount: number) => void;
   spendMaterials: (amount: number) => boolean;
   setStormEvent: (ev: Data["stormEvent"], gravityPulseActive?: boolean) => void;
+  completeTutorialAction: (key: string) => void;
+  advanceTutorialStep: () => void;
+  skipTutorialStep: () => void;
   setPaused: (paused: boolean) => void;
   togglePaused: () => void;
   grantSpecialWeapon: (kind: SpecialWeaponKind, sourceLabel: string) => void;
@@ -316,8 +335,9 @@ function initial(
   loadout: (WeaponKind | null)[] = DEFAULT_CUSTOM_LOADOUT,
   vehicleMode: VehicleMode = "all",
 ): Data {
-  const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush";
-  const totalBots = battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
+  const isTutorial = battleMode === "tutorial";
+  const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush" && !isTutorial;
+  const totalBots = isTutorial ? 8 : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
   return {
     health: 100,
     shield: 0,
@@ -391,7 +411,7 @@ function initial(
     teamScores: { red: 0, blue: 0, green: 0, yellow: 0 },
     captureZones: [],
     tribeOrder: "follow",
-    credits: startingCredits,
+    credits: isTutorial ? Math.max(startingCredits, 300) : startingCredits,
     overdriveLeft: 0,
     wingmanLeft: 0,
     overchargeLeft: 0,
@@ -416,7 +436,7 @@ function initial(
     vehTurboLeft: 0,
     vehTurboCd: 0,
     vehPerksUnlocked: !isBalancedNormal,
-    materials: isBalancedNormal ? 60 : 120,
+    materials: isTutorial ? 150 : isBalancedNormal ? 60 : 120,
     buildsPlaced: 0,
     weaponDamage: {},
     galactusKilledThisRun: false,
@@ -424,6 +444,8 @@ function initial(
     gravityPulseActive: false,
     matchDurationSec: 0,
     endCinematicAt: 0,
+    tutorialStep: 0,
+    tutorialStepJustCleared: false,
   };
 }
 
@@ -546,7 +568,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
         ...(st.phase === "menu"
           ? {
-              alive: battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
+              alive: battleMode === "tutorial" ? 9 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
               slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
               jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
@@ -631,6 +653,32 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   setStormEvent: (stormEvent, gravityPulseActive) =>
     set((s) => ({ stormEvent, gravityPulseActive: gravityPulseActive ?? s.gravityPulseActive })),
+  completeTutorialAction: (key) => {
+    const s = get();
+    if (s.battleMode !== "tutorial" || s.tutorialStepJustCleared) return;
+    const step = TUTORIAL_STEPS[s.tutorialStep];
+    if (!step || step.key !== key) return;
+    sound.streakChime(2);
+    set({ tutorialStepJustCleared: true });
+  },
+  advanceTutorialStep: () => {
+    const s = get();
+    if (s.battleMode !== "tutorial") return;
+    const nextIdx = s.tutorialStep + 1;
+    if (nextIdx >= TUTORIAL_STEPS.length) {
+      sound.matchResult(true);
+      s.recordCareerEnd(true);
+      set({ tutorialStep: nextIdx, tutorialStepJustCleared: false, phase: "won", alive: 1 });
+      return;
+    }
+    set({ tutorialStep: nextIdx, tutorialStepJustCleared: false });
+  },
+  skipTutorialStep: () => {
+    const s = get();
+    if (s.battleMode !== "tutorial") return;
+    sound.uiClick();
+    s.advanceTutorialStep();
+  },
   setPaused: (paused) => set({ paused }),
   togglePaused: () =>
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
@@ -686,7 +734,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const absorbed = Math.min(s.shield, n);
-    const health = Math.max(0, s.health - (n - absorbed));
+    const rawHealth = Math.max(0, s.health - (n - absorbed));
+    const health = s.battleMode === "tutorial" ? Math.max(25, rawHealth) : rawHealth;
     sound.hurt(absorbed > 0);
     if (health <= 0) {
       const savior = squadReviveHook?.() ?? null;
@@ -841,6 +890,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
+    if (s.battleMode === "tutorial") get().completeTutorialAction("eliminate");
   },
   recordShot: (hit, dmg = 0, weaponKind) =>
     set((s) => ({
