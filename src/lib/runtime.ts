@@ -760,7 +760,7 @@ export function initRun() {
     for (let k = runtime.vehicles.length; k < targetCars; k++) {
       let cx = 0;
       let cz = 0;
-      if (st.battleMode !== "heist" && (currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
+      if ((currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
         const hub = POIS[k % POIS.length]!;
         const ang = k * 2.3999632;
         cx = clampMap(hub.x + Math.cos(ang) * (12 + (k % 5) * 14));
@@ -3620,7 +3620,7 @@ export function spawnTitanMech(zoneX: number, zoneZ: number) {
   if (tm.active || tm.defeated) return;
   let sx = clampMap(zoneX + (Math.random() - 0.5) * 90);
   let sz = clampMap(zoneZ + (Math.random() - 0.5) * 90);
-  if (st.battleMode !== "heist" && (currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
+  if (useGameStore.getState().battleMode !== "heist" && (currentMap === "naval" || currentMap === "sky") && POIS.length > 0) {
     let bestPoi = POIS[0]!;
     let bestD = Infinity;
     for (const p of POIS) {
