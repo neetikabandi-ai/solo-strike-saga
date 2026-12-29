@@ -490,7 +490,8 @@ export function initRun() {
   runtime.shopOpen = false;
   runtime.cmdOpen = false;
   runtime.grapplePull = null;
-  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  const initState = useGameStore.getState();
+  runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
   runtime.jetpackActive = false;
   runtime.vehShieldUntil = -1;
   runtime.vehShieldCdUntil = -1;
@@ -1156,7 +1157,7 @@ export const SHOP_CATALOG = [
   { id: "refill", name: "Armor & Med Resupply", cost: 75, desc: "Full 100 HP & 100 Shield + 1 Potion & 1 Medkit", icon: "🛡" },
   { id: "upgradeWeapon", name: "Weapon Upgrade Forge", cost: 110, desc: "Upgrade gun rarity (up to OMEGA!) + ammo, or 30s +35% Overcharge", icon: "🔫" },
   { id: "omegaForge", name: "Instant Omega Forge", cost: 220, desc: "Forges held weapon STRAIGHT to OMEGA Tier 5 + full ammo!", icon: "🌟" },
-  { id: "vehOverhaul", name: "Vehicle Overhaul & Perks", cost: 110, desc: "Full Vehicle 100% Repair + Instant Shield (G) & Nitro Ram (H)!", icon: "🚘" },
+  { id: "vehOverhaul", name: "Vehicle Overhaul & Perks", cost: 110, desc: "Unlocks & activates E-Shield (G) + Nitro Ram (H) & 100% Repair!", icon: "🚘" },
   { id: "overdrive", name: "Jetpack Overdrive (25s)", cost: 120, desc: "Max fuel + 25s infinite turbo flight (240 km/h)", icon: "🚀" },
   { id: "tribeMed", name: "Tribe Medic Wave", cost: 150, desc: "Heal +100 HP / +60 Shield & refresh revives for your Tribe", icon: "➕" },
   { id: "supply", name: "Mythic Supply Drop", cost: 175, desc: "Calls an instant Mythic Weapon Supply Drop beside you", icon: "📦" },
@@ -1431,7 +1432,8 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     }));
     st.pushFeed("🛡 Armor & Med Resupply activated!");
   } else if (perkId === "overdrive") {
-    runtime.jetpackFuel = JETPACK_MAX_FUEL;
+    const initState = useGameStore.getState();
+  runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
     runtime.overdriveUntil = runtime.clock + 25;
     useGameStore.setState({ jetpackFuel: JETPACK_MAX_FUEL, overdriveLeft: 25 });
     st.pushFeed("🚀 Jetpack Overdrive active for 25s (240 km/h, unlimited fuel)!");
@@ -1514,8 +1516,8 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     runtime.vehShieldCdUntil = runtime.clock;
     runtime.vehTurboUntil = runtime.clock + 7;
     runtime.vehTurboCdUntil = runtime.clock;
-    useGameStore.setState({ shield: 100, vehShieldLeft: 8, vehShieldCd: 0, vehTurboLeft: 7, vehTurboCd: 0 });
-    st.pushFeed("🚘 Vehicle 100% Repaired + Shield & Nitro Ram Overclocked!");
+    useGameStore.setState({ vehPerksUnlocked: true, shield: 100, vehShieldLeft: 8, vehShieldCd: 0, vehTurboLeft: 7, vehTurboCd: 0 });
+    st.pushFeed("🚘 Vehicle Overhaul: Perks (G/H) Unlocked, 100% Repaired & Overclocked!");
   } else if (perkId === "emp") {
     const px = runtime.player.x;
     const py = runtime.altitude;
@@ -3062,7 +3064,8 @@ export function openSkyCarrierVault() {
   st.grantSpecialWeapon("omegaLaser", "Sky-Dreadnought Vault");
   st.addCredits(350);
   repairPlayerVehicle(1);
-  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  const initState = useGameStore.getState();
+  runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
   useGameStore.setState({
     skyCarrierVaultOpened: true,
     health: 100,
@@ -3075,7 +3078,7 @@ export function openSkyCarrierVault() {
 export function activateVehicleShield(): boolean {
   const st = useGameStore.getState();
   const inRide = runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted;
-  if (!inRide || runtime.clock < runtime.vehShieldCdUntil) return false;
+  if (!st.vehPerksUnlocked || !inRide || runtime.clock < runtime.vehShieldCdUntil) return false;
   runtime.vehShieldUntil = runtime.clock + 7;
   runtime.vehShieldCdUntil = runtime.clock + 16;
   repairPlayerVehicle(0.35);
@@ -3092,7 +3095,7 @@ export function activateVehicleShield(): boolean {
 export function activateVehicleTurbo(): boolean {
   const st = useGameStore.getState();
   const inRide = runtime.driving >= 0 || runtime.tank >= 0 || runtime.mech >= 0 || runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted;
-  if (!inRide || runtime.clock < runtime.vehTurboCdUntil) return false;
+  if (!st.vehPerksUnlocked || !inRide || runtime.clock < runtime.vehTurboCdUntil) return false;
   runtime.vehTurboUntil = runtime.clock + 6;
   runtime.vehTurboCdUntil = runtime.clock + 12;
   sound.launchPad();
@@ -3206,7 +3209,8 @@ export function spawnBossRushWave(wave: number) {
   // Intermission wave clear rewards
   const banner = `WAVE ${wave} / 5 · ${waveNames[wave] ?? "HORDE"}`;
   st.addCredits(250);
-  runtime.jetpackFuel = JETPACK_MAX_FUEL;
+  const initState = useGameStore.getState();
+  runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
   repairPlayerVehicle(0.6);
   for (const a of runtime.allies) {
     if (!a.alive) {

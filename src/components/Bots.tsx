@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -200,12 +200,14 @@ export function Bots() {
   const [, force] = useState(0);
   const lbAccum = useRef(0);
   const bossPowerCds = useRef<Map<number, number>>(new Map());
+  const carrierPlayerCd = useRef(1.6);
 
   // Re-mount every bot when a new match starts.
   useEffect(() => {
     pooledBotIds.fill(-1);
     isPooledMask.fill(0);
     bossPowerCds.current.clear();
+    carrierPlayerCd.current = 1.6;
     force((n) => n + 1);
   }, [runSeed]);
 
@@ -2252,9 +2254,26 @@ export function Bots() {
       entries.sort((a, b) => b.kills - a.kills || Number(!!b.isPlayer) - Number(!!a.isPlayer));
       useGameStore.setState({ topKillers: entries.slice(0, 5) });
     }
-    // Automated Sky-Dreadnought AA laser defense turrets
+    // Automated Sky-Dreadnought AA laser defense turrets (hostile to intruders until Vault is breached)
     const sc = runtime.skyCarrier;
     if (sc.active && store.phase === "playing") {
+      carrierPlayerCd.current = Math.max(0, carrierPlayerCd.current - dt);
+      if (!sc.vaultOpened && carrierPlayerCd.current <= 0) {
+        const playerCloaked = store.inIronMan && store.ironManInvisible;
+        const pDist = Math.hypot(player.x - sc.x, player.z - sc.z);
+        if (!playerCloaked && pDist < 165) {
+          carrierPlayerCd.current = 1.6;
+          EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
+          TARGET.set(player.x, player.y + 1.1, player.z);
+          addTracer(EYE, TARGET, false, "omega");
+          if (runtime.mech >= 0) damageVehicle("mech", runtime.mech, 18, false);
+          else if (runtime.tank >= 0) damageVehicle("tank", runtime.tank, 18, false);
+          else if (runtime.driving >= 0) damageVehicle("car", runtime.driving, 18, false);
+          else if (runtime.piloting >= 0) damageVehicle("aircraft", runtime.piloting, 18, false);
+          else if (runtime.hydrofoil >= 0) damageVehicle("hydrofoil", runtime.hydrofoil, 18, false);
+          else store.damage(14);
+        }
+      }
       sc.fireCd -= dt;
       if (sc.fireCd <= 0) {
         sc.fireCd = 0.85;

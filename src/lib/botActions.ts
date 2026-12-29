@@ -13,8 +13,8 @@ export const DIFFICULTY_TUNING: Record<
   { label: string; hpMul: number; accMul: number; stormMul: number; fireRateMul: number }
 > = {
   chill: { label: "Chill", hpMul: 0.65, accMul: 0.65, stormMul: 0.7, fireRateMul: 1.25 },
-  normal: { label: "Normal", hpMul: 1, accMul: 1, stormMul: 1, fireRateMul: 1 },
-  chaos: { label: "Chaos", hpMul: 1.35, accMul: 1.35, stormMul: 1.3, fireRateMul: 0.78 },
+  normal: { label: "Normal", hpMul: 1.15, accMul: 1.12, stormMul: 1, fireRateMul: 0.92 },
+  chaos: { label: "Chaos", hpMul: 1.5, accMul: 1.4, stormMul: 1.3, fireRateMul: 0.72 },
 };
 
 export const BOT_MAX_HEALTH = 250;

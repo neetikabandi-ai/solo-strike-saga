@@ -423,8 +423,8 @@ export function Player() {
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateSkyCarrier(phase === "menu" ? clock.elapsedTime : runtime.clock);
     if (phase === "playing") {
-      if (pressed.has("KeyG")) activateVehicleShield();
-      if (pressed.has("KeyH")) activateVehicleTurbo();
+      if (pressed.has("KeyG") && store.vehPerksUnlocked) activateVehicleShield();
+      if (pressed.has("KeyH") && store.vehPerksUnlocked) activateVehicleTurbo();
       const shLeft = Math.max(0, Math.ceil(runtime.vehShieldUntil - runtime.clock));
       const shCd = Math.max(0, Math.ceil(runtime.vehShieldCdUntil - runtime.clock));
       const tbLeft = Math.max(0, Math.ceil(runtime.vehTurboUntil - runtime.clock));
@@ -3528,7 +3528,7 @@ export function Player() {
     fireCd.current -= dt;
     if (store.dynamiteSelected) {
       if (mouse.clicked && fireCd.current <= 0 && useT.current <= 0) {
-        fireCd.current = 0.25;
+        fireCd.current = store.vehicleMode === "normal" && store.battleMode !== "rush" ? 0.65 : 0.25;
         let px = clampMap(pos.x + AIM.x * 3.2);
         let pz = clampMap(pos.z + AIM.z * 3.2);
         if (collides(px, pz, 0.35, height.current)) {
@@ -3541,7 +3541,26 @@ export function Player() {
         sound.dynamitePlace();
       }
     } else if (w && spec) {
-      if (reloadT.current > 0) {
+      let curWeapon = w;
+      if (store.zeroReloadMutator) {
+        reloadT.current = 0;
+        if (store.reloading) set({ reloading: false });
+        if (curWeapon.mag < spec.mag && (store.infiniteAmmoMutator || store.ammo[curWeapon.kind] > 0)) {
+          const take = store.infiniteAmmoMutator
+            ? spec.mag - curWeapon.mag
+            : Math.min(spec.mag - curWeapon.mag, store.ammo[curWeapon.kind]);
+          if (take > 0) {
+            const slots = [...store.slots];
+            curWeapon = { ...curWeapon, mag: curWeapon.mag + take };
+            slots[store.slot] = curWeapon;
+            set({
+              slots,
+              ...(store.infiniteAmmoMutator ? {} : { ammo: { ...store.ammo, [curWeapon.kind]: store.ammo[curWeapon.kind] - take } }),
+              reloading: false,
+            });
+          }
+        }
+      } else if (reloadT.current > 0) {
         reloadT.current -= dt;
         if (reloadT.current <= 0) {
           const cur = useGameStore.getState();
@@ -3549,11 +3568,12 @@ export function Player() {
           if (cw) {
             const take = Math.min(WEAPONS[cw.kind].mag - cw.mag, cur.ammo[cw.kind]);
             const slots = [...cur.slots];
-            slots[cur.slot] = { ...cw, mag: cw.mag + take };
+            curWeapon = { ...cw, mag: cw.mag + take };
+            slots[cur.slot] = curWeapon;
             set({ slots, ammo: { ...cur.ammo, [cw.kind]: cur.ammo[cw.kind] - take }, reloading: false });
           }
         }
-      } else if ((pressed.has("KeyR") || w.mag === 0) && (burstLeft.current = 0) === 0 && w.mag < spec.mag && store.ammo[w.kind] > 0 && useT.current <= 0) {
+      } else if ((pressed.has("KeyR") || curWeapon.mag === 0) && (burstLeft.current = 0) === 0 && curWeapon.mag < spec.mag && store.ammo[curWeapon.kind] > 0 && useT.current <= 0) {
         reloadT.current = spec.reload;
         sound.reload();
         set({ reloading: true });
@@ -3561,19 +3581,21 @@ export function Player() {
 
       const trigger = spec.auto ? mouse.firing : mouse.clicked;
       const bursting = burstLeft.current > 0;
-      if (mouse.clicked && w.mag === 0 && reloadT.current <= 0) {
+      if (mouse.clicked && curWeapon.mag === 0 && reloadT.current <= 0) {
         sound.emptyClick();
       }
-      if ((trigger || bursting) && fireCd.current <= 0 && w.mag > 0 && reloadT.current <= 0 && useT.current <= 0) {
+      if ((trigger || bursting) && fireCd.current <= 0 && curWeapon.mag > 0 && reloadT.current <= 0 && useT.current <= 0) {
         if (spec.burst) {
           if (!bursting) burstLeft.current = spec.burst;
           burstLeft.current--;
           fireCd.current = burstLeft.current > 0 ? 0.07 : spec.interval;
         } else fireCd.current = spec.interval;
-        sound.gunshot(w.kind);
+        sound.gunshot(curWeapon.kind);
         if (!store.infiniteAmmoMutator) {
-          const slots = [...store.slots];
-          slots[store.slot] = { ...w, mag: w.mag - 1 };
+          const afterSnap = useGameStore.getState();
+          const slots = [...afterSnap.slots];
+          const activeItem = slots[afterSnap.slot] ?? curWeapon;
+          slots[afterSnap.slot] = { ...activeItem, mag: Math.max(0, activeItem.mag - 1) };
           set({ slots });
         }
         runtime.muzzle = 0.06;

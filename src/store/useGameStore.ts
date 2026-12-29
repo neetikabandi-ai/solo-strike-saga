@@ -197,6 +197,7 @@ type Data = {
   vehShieldCd: number;
   vehTurboLeft: number;
   vehTurboCd: number;
+  vehPerksUnlocked: boolean;
 };
 
 type GameState = Data & {
@@ -221,6 +222,7 @@ type GameState = Data & {
   stormSpeedMul: number;
   startingCredits: number;
   infiniteAmmoMutator: boolean;
+  zeroReloadMutator: boolean;
   lowGravityMutator: boolean;
   instantGalactus: boolean;
   dynamicWeather: boolean;
@@ -245,6 +247,7 @@ type GameState = Data & {
   setStormSpeedMul: (m: number) => void;
   setStartingCredits: (c: number) => void;
   setInfiniteAmmoMutator: (v: boolean) => void;
+  setZeroReloadMutator: (v: boolean) => void;
   setLowGravityMutator: (v: boolean) => void;
   setInstantGalactus: (v: boolean) => void;
   setDynamicWeather: (v: boolean) => void;
@@ -273,12 +276,20 @@ let lastKillAt = 0;
 
 const DEFAULT_CUSTOM_LOADOUT: (WeaponKind | null)[] = ["ar", "swarm", null, null, null, null, null];
 
-function buildInitialSlots(loadout: (WeaponKind | null)[]): (Weapon | null)[] {
+function buildInitialSlots(
+  loadout: (WeaponKind | null)[],
+  vehicleMode: VehicleMode = "all",
+  battleMode: BattleMode = "royale",
+): (Weapon | null)[] {
+  const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush";
+  const isDefaultLoadout =
+    loadout[0] === "ar" && loadout[1] === "swarm" && loadout.slice(2).every((x) => x === null);
+  const effectiveLoadout = isBalancedNormal && isDefaultLoadout ? ["ar", null, null, null, null, null, null] : loadout;
   return Array.from({ length: 7 }, (_, i) => {
-    const k = loadout[i] ?? null;
+    const k = effectiveLoadout[i] ?? null;
     if (!k) return null;
     const isOmega = OMEGA_WEAPON_KINDS.includes(k as SpecialWeaponKind);
-    return { kind: k, rarity: isOmega ? 5 : 2, mag: WEAPONS[k].mag };
+    return { kind: k, rarity: isOmega ? 5 : isBalancedNormal ? 1 : 2, mag: WEAPONS[k].mag };
   });
 }
 
@@ -288,15 +299,17 @@ function initial(
   botOverride: number | null = null,
   battleMode: BattleMode = "royale",
   loadout: (WeaponKind | null)[] = DEFAULT_CUSTOM_LOADOUT,
+  vehicleMode: VehicleMode = "all",
 ): Data {
+  const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush";
   const totalBots = battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
   return {
     health: 100,
     shield: 0,
-    slots: buildInitialSlots(loadout),
+    slots: buildInitialSlots(loadout, vehicleMode, battleMode),
     slot: 0,
     dynamiteSelected: false,
-    jetpackFuel: JETPACK_MAX_FUEL,
+    jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
     jetpackActive: false,
     sniperScoped: false,
     sniperZoomIdx: 1,
@@ -323,7 +336,7 @@ function initial(
       blackhole: 4,
       omegaLaser: 8,
     },
-    potions: { shield: 2, med: 1 },
+    potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
     reloading: false,
     using: null,
     kills: 0,
@@ -387,6 +400,7 @@ function initial(
     vehShieldCd: 0,
     vehTurboLeft: 0,
     vehTurboCd: 0,
+    vehPerksUnlocked: !isBalancedNormal,
   };
 }
 
@@ -455,6 +469,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   stormSpeedMul: 1,
   startingCredits: 100,
   infiniteAmmoMutator: false,
+  zeroReloadMutator: false,
   lowGravityMutator: false,
   instantGalactus: false,
   dynamicWeather: true,
@@ -473,11 +488,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         : { mapId },
     ),
   setVehicleMode: (vehicleMode) =>
-    set({
-      vehicleMode,
-      vehiclesEnabled: vehicleMode !== "off",
-      opVehiclesEnabled: vehicleMode === "all" || vehicleMode === "only",
-      onlyVehiclesMode: vehicleMode === "only",
+    set((st) => {
+      const isBalancedNormal = vehicleMode === "normal" && st.battleMode !== "rush";
+      return {
+        vehicleMode,
+        vehiclesEnabled: vehicleMode !== "off",
+        opVehiclesEnabled: vehicleMode === "all" || vehicleMode === "only",
+        onlyVehiclesMode: vehicleMode === "only",
+        vehPerksUnlocked: !isBalancedNormal,
+        ...(st.phase === "menu"
+          ? {
+              slots: buildInitialSlots(st.customLoadout, vehicleMode, st.battleMode),
+              jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
+              potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
+            }
+          : {}),
+      };
     }),
   setVehiclesEnabled: (vehiclesEnabled) =>
     set({
@@ -485,14 +511,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       vehiclesEnabled,
       opVehiclesEnabled: vehiclesEnabled,
       onlyVehiclesMode: false,
+      vehPerksUnlocked: true,
     }),
   setSquadSize: (squadSize) => set((s) => ({ squadSize: s.battleMode === "team" ? 1 : squadSize })),
   setBattleMode: (battleMode) =>
-    set((st) => ({
-      battleMode,
-      ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
-      ...(st.phase === "menu" ? { alive: battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1 } : {}),
-    })),
+    set((st) => {
+      const isBalancedNormal = st.vehicleMode === "normal" && battleMode !== "rush";
+      return {
+        battleMode,
+        vehPerksUnlocked: !isBalancedNormal,
+        ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
+        ...(st.phase === "menu"
+          ? {
+              alive: battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
+              slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
+              jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
+              potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
+            }
+          : {}),
+      };
+    }),
   setPlayerTeam: (playerTeam) => set({ playerTeam }),
   setSuitStyle: (suitStyle) => set({ suitStyle }),
   setCustomLoadoutSlot: (idx, kind) =>
@@ -500,7 +538,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (idx < 0 || idx >= 7) return st;
       const next = [...st.customLoadout];
       next[idx] = kind;
-      return st.phase === "menu" ? { customLoadout: next, slots: buildInitialSlots(next) } : { customLoadout: next };
+      return st.phase === "menu" ? { customLoadout: next, slots: buildInitialSlots(next, st.vehicleMode, st.battleMode) } : { customLoadout: next };
     }),
   setTouchControls: (touchControls) => set({ touchControls }),
   recordCareerEnd: (won, galactusKill = false) => {
@@ -539,6 +577,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setStartingCredits: (startingCredits) =>
     set((st) => (st.phase === "menu" ? { startingCredits, credits: startingCredits } : { startingCredits })),
   setInfiniteAmmoMutator: (infiniteAmmoMutator) => set({ infiniteAmmoMutator }),
+  setZeroReloadMutator: (zeroReloadMutator) => set({ zeroReloadMutator }),
   setLowGravityMutator: (lowGravityMutator) => set({ lowGravityMutator }),
   setInstantGalactus: (instantGalactus) => set({ instantGalactus }),
   setDynamicWeather: (dynamicWeather) => set({ dynamicWeather }),
@@ -588,7 +627,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     lastKillAt = 0;
     const st = get();
     set({
-      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout),
+      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout, st.vehicleMode),
       phase: "bus",
       paused: false,
       careerRecorded: false,
@@ -599,7 +638,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     lastKillAt = 0;
     const st = get();
     set({
-      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout),
+      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout, st.vehicleMode),
       phase: "menu",
       paused: false,
       careerRecorded: false,

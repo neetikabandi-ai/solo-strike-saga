@@ -977,6 +977,7 @@ function MobileTouchControls({
   jetpackActive,
   vehicleName,
   grappleReadyIn,
+  vehPerksUnlocked,
   vehShieldLeft,
   vehShieldCd,
   vehTurboLeft,
@@ -991,6 +992,7 @@ function MobileTouchControls({
   jetpackActive: boolean;
   vehicleName: string | null;
   grappleReadyIn: number;
+  vehPerksUnlocked: boolean;
   vehShieldLeft: number;
   vehShieldCd: number;
   vehTurboLeft: number;
@@ -1208,33 +1210,39 @@ function MobileTouchControls({
                 type="button"
                 onClick={() => {
                   sound.unlock();
-                  tapKey("KeyG");
+                  if (!vehPerksUnlocked) onOpenShop();
+                  else tapKey("KeyG");
                 }}
                 className={`rounded-lg border px-2 py-1.5 text-[10px] font-black ${
-                  vehShieldLeft > 0
-                    ? "border-cyan-300 bg-cyan-400 text-black"
-                    : vehShieldCd > 0
-                      ? "border-white/20 bg-black/60 text-white/55"
-                      : "border-cyan-400/75 bg-cyan-950/85 text-cyan-200"
+                  !vehPerksUnlocked
+                    ? "border-white/25 bg-black/70 text-slate-300"
+                    : vehShieldLeft > 0
+                      ? "border-cyan-300 bg-cyan-400 text-black"
+                      : vehShieldCd > 0
+                        ? "border-white/20 bg-black/60 text-white/55"
+                        : "border-cyan-400/75 bg-cyan-950/85 text-cyan-200"
                 }`}
               >
-                🛡 {vehShieldLeft > 0 ? `${vehShieldLeft}s` : vehShieldCd > 0 ? `${vehShieldCd}s` : "SHD"}
+                {!vehPerksUnlocked ? "🔒 SHD" : `🛡 ${vehShieldLeft > 0 ? `${vehShieldLeft}s` : vehShieldCd > 0 ? `${vehShieldCd}s` : "SHD"}`}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   sound.unlock();
-                  tapKey("KeyH");
+                  if (!vehPerksUnlocked) onOpenShop();
+                  else tapKey("KeyH");
                 }}
                 className={`rounded-lg border px-2 py-1.5 text-[10px] font-black ${
-                  vehTurboLeft > 0
-                    ? "border-amber-300 bg-amber-400 text-black"
-                    : vehTurboCd > 0
-                      ? "border-white/20 bg-black/60 text-white/55"
-                      : "border-amber-400/75 bg-amber-950/85 text-amber-200"
+                  !vehPerksUnlocked
+                    ? "border-white/25 bg-black/70 text-slate-300"
+                    : vehTurboLeft > 0
+                      ? "border-amber-300 bg-amber-400 text-black"
+                      : vehTurboCd > 0
+                        ? "border-white/20 bg-black/60 text-white/55"
+                        : "border-amber-400/75 bg-amber-950/85 text-amber-200"
                 }`}
               >
-                ⚡ {vehTurboLeft > 0 ? `${vehTurboLeft}s` : vehTurboCd > 0 ? `${vehTurboCd}s` : "RAM"}
+                {!vehPerksUnlocked ? "🔒 RAM" : `⚡ ${vehTurboLeft > 0 ? `${vehTurboLeft}s` : vehTurboCd > 0 ? `${vehTurboCd}s` : "RAM"}`}
               </button>
             </>
           )}
@@ -1794,6 +1802,15 @@ export function HUD() {
                 }`}
               >
                 {s.infiniteAmmoMutator ? "✓ ∞ Infinite Mag" : "∞ Infinite Mag"}
+              </button>
+              <button
+                type="button"
+                onClick={() => { sound.uiClick(); s.setZeroReloadMutator(!s.zeroReloadMutator); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.zeroReloadMutator ? "border-amber-400 bg-amber-500 text-black" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.zeroReloadMutator ? "✓ ⚡ Zero Reload" : "⚡ Zero Reload"}
               </button>
               <button
                 type="button"
@@ -2671,29 +2688,37 @@ export function HUD() {
               <>
                 <button
                   type="button"
-                  onClick={() => tapKey("KeyG")}
+                  onClick={() => (!s.vehPerksUnlocked ? toggleShopMenu() : tapKey("KeyG"))}
                   className={`pointer-events-auto rounded border px-2 py-0.5 active:scale-95 ${
-                    s.vehShieldLeft > 0
-                      ? "border-cyan-300 bg-cyan-400 text-black"
-                      : s.vehShieldCd > 0
-                        ? "border-border bg-card/70 text-muted-foreground"
-                        : "border-cyan-400/70 bg-cyan-950/85 text-cyan-200"
+                    !s.vehPerksUnlocked
+                      ? "border-border bg-card/75 text-muted-foreground"
+                      : s.vehShieldLeft > 0
+                        ? "border-cyan-300 bg-cyan-400 text-black"
+                        : s.vehShieldCd > 0
+                          ? "border-border bg-card/70 text-muted-foreground"
+                          : "border-cyan-400/70 bg-cyan-950/85 text-cyan-200"
                   }`}
                 >
-                  🛡 [G] E-Shield {s.vehShieldLeft > 0 ? `${s.vehShieldLeft}s` : s.vehShieldCd > 0 ? `${s.vehShieldCd}s` : "Ready"}
+                  {!s.vehPerksUnlocked
+                    ? "🔒 [G] E-Shield (B Shop)"
+                    : `🛡 [G] E-Shield ${s.vehShieldLeft > 0 ? `${s.vehShieldLeft}s` : s.vehShieldCd > 0 ? `${s.vehShieldCd}s` : "Ready"}`}
                 </button>
                 <button
                   type="button"
-                  onClick={() => tapKey("KeyH")}
+                  onClick={() => (!s.vehPerksUnlocked ? toggleShopMenu() : tapKey("KeyH"))}
                   className={`pointer-events-auto rounded border px-2 py-0.5 active:scale-95 ${
-                    s.vehTurboLeft > 0
-                      ? "border-amber-300 bg-amber-400 text-black"
-                      : s.vehTurboCd > 0
-                        ? "border-border bg-card/70 text-muted-foreground"
-                        : "border-amber-400/70 bg-amber-950/85 text-amber-200"
+                    !s.vehPerksUnlocked
+                      ? "border-border bg-card/75 text-muted-foreground"
+                      : s.vehTurboLeft > 0
+                        ? "border-amber-300 bg-amber-400 text-black"
+                        : s.vehTurboCd > 0
+                          ? "border-border bg-card/70 text-muted-foreground"
+                          : "border-amber-400/70 bg-amber-950/85 text-amber-200"
                   }`}
                 >
-                  ⚡ [H] Nitro Ram + Flares {s.vehTurboLeft > 0 ? `${s.vehTurboLeft}s` : s.vehTurboCd > 0 ? `${s.vehTurboCd}s` : "Ready"}
+                  {!s.vehPerksUnlocked
+                    ? "🔒 [H] Nitro Ram (B Shop)"
+                    : `⚡ [H] Nitro Ram + Flares ${s.vehTurboLeft > 0 ? `${s.vehTurboLeft}s` : s.vehTurboCd > 0 ? `${s.vehTurboCd}s` : "Ready"}`}
                 </button>
               </>
             )}
@@ -2890,6 +2915,7 @@ export function HUD() {
           jetpackActive={s.jetpackActive}
           vehicleName={s.vehicleName}
           grappleReadyIn={s.grappleReadyIn}
+          vehPerksUnlocked={s.vehPerksUnlocked}
           vehShieldLeft={s.vehShieldLeft}
           vehShieldCd={s.vehShieldCd}
           vehTurboLeft={s.vehTurboLeft}
