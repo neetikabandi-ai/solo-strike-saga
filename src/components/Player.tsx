@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { activateVehicleShield, activateVehicleTurbo, addCameraShake, addShockwave, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hitPlayerBuildAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, placePlayerBuild, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { activateVehicleShield, activateVehicleTurbo, addCameraShake, addShockwave, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageSkyCarrierVault, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hitPlayerBuildAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, placePlayerBuild, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -377,18 +377,28 @@ export function Player() {
         loot.near.opened = true;
         runtime.chestVersion++;
         const cur = useGameStore.getState();
-        const res = chestLoot(cur.slots, cur.slot);
-        if (res.slots[cur.slot] !== cur.slots[cur.slot]) cancelActions();
-        const ammo = { ...cur.ammo };
-        if (res.ammoKind) ammo[res.ammoKind] += WEAPONS[res.ammoKind].mag * 2;
-        const potions = { ...cur.potions };
-        const extras: string[] = [];
-        const maxed = res.text.startsWith("Loadout maxed");
-        if (maxed || Math.random() < 0.6) { potions.shield++; extras.push("Shield Potion"); }
-        if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
-        set({ slots: res.slots, ammo, potions });
-        cur.addMaterials(25);
-        cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""} (+25 Mats)`);
+        if (cur.battleMode === "gungame") {
+          const curKind = cur.slots[cur.slot]?.kind;
+          const ammo = { ...cur.ammo };
+          if (curKind) ammo[curKind] = Math.max(ammo[curKind], WEAPONS[curKind].mag * 5);
+          const potions = { shield: cur.potions.shield + 1, med: cur.potions.med + 1 };
+          set({ ammo, potions, shield: Math.min(100, cur.shield + 25) });
+          cur.addMaterials(35);
+          cur.pushFeed("🔫 Gun Game Chest: +Ammo, +Shield Potions & +35 Mats (Kills upgrade gun)");
+        } else {
+          const res = chestLoot(cur.slots, cur.slot);
+          if (res.slots[cur.slot] !== cur.slots[cur.slot]) cancelActions();
+          const ammo = { ...cur.ammo };
+          if (res.ammoKind) ammo[res.ammoKind] += WEAPONS[res.ammoKind].mag * 2;
+          const potions = { ...cur.potions };
+          const extras: string[] = [];
+          const maxed = res.text.startsWith("Loadout maxed");
+          if (maxed || Math.random() < 0.6) { potions.shield++; extras.push("Shield Potion"); }
+          if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
+          set({ slots: res.slots, ammo, potions });
+          cur.addMaterials(25);
+          cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""} (+25 Mats)`);
+        }
       }
       cur.completeTutorialAction("loot");
     };
@@ -396,9 +406,11 @@ export function Player() {
     const isNearCarrierVault = (px: number, py: number, pz: number, range = 9) => {
       const sc = runtime.skyCarrier;
       if (!sc.active || sc.vaultOpened) return false;
-      const vx = sc.x + Math.sin(sc.yaw) * 30;
-      const vz = sc.z + Math.cos(sc.yaw) * 30;
-      return Math.hypot(vx - px, vz - pz) <= range && Math.abs(sc.y + sc.deckY + 1.5 - py) <= range;
+      const scScale = sc.scale || 1;
+      const vx = sc.x + Math.sin(sc.yaw) * 30 * scScale;
+      const vz = sc.z + Math.cos(sc.yaw) * 30 * scScale;
+      const maxRange = range * Math.min(1.6, scScale);
+      return Math.hypot(vx - px, vz - pz) <= maxRange && Math.abs(sc.y + sc.deckY + 2 * scScale - py) <= maxRange;
     };
 
     const applyVehicleLoot = (basePrompt: string | null, rangeBoost = 4.5) => {
@@ -1049,7 +1061,8 @@ export function Player() {
         store.pushFeed(`Teleported to Supply Drop #${sd.id}`);
       } else if (t.skyCarrier && runtime.skyCarrier.active) {
         const sc = runtime.skyCarrier;
-        teleportActiveVehicleTo(sc.x, sc.y + sc.deckY + (runtime.piloting >= 0 ? 22 : 0.4), sc.z, true);
+        const landingZ = store.battleMode === "heist" ? sc.z - 84 : sc.z;
+        teleportActiveVehicleTo(sc.x, sc.y + sc.deckY + (runtime.piloting >= 0 ? 22 : 0.4), landingZ, true);
         store.pushFeed("🛸 Teleported to Sky-Dreadnought Flight Deck!");
       } else if (t.train) {
         const lead = trainCars[0]!;
@@ -3207,7 +3220,8 @@ export function Player() {
             const c2 = Math.cos(sc.yaw), s2 = Math.sin(sc.yaw);
             pos.x = sc.x + lx * c2 + lz * s2;
             pos.z = sc.z - lx * s2 + lz * c2;
-            if (Math.abs(lx) <= 3.5 && Math.abs(lz + 44) <= 3.5) {
+            const padScale = sc.scale || 1;
+            if (Math.abs(lx) <= 3.5 * padScale && Math.abs(lz + 44 * padScale) <= 3.5 * padScale) {
               sound.launchPad();
               height.current = deck + 64;
               vy.current = 0;
@@ -3799,6 +3813,20 @@ export function Player() {
             totalDmg += beamDmg * 2.2;
             hurtTitanMech(beamDmg * 2.2, true);
           }
+          const scBeam = runtime.skyCarrier;
+          if (scBeam.active && !scBeam.vaultOpened) {
+            const scScale = scBeam.scale || 1;
+            const vx = scBeam.x + Math.sin(scBeam.yaw) * 30 * scScale;
+            const vyVault = scBeam.y + 6.2 * scScale;
+            const vz = scBeam.z + Math.cos(scBeam.yaw) * 30 * scScale;
+            const tVault = raySphere(EYE, AIM, BODY.set(vx, vyVault, vz), 4.6 * scScale);
+            if (tVault !== null && tVault <= rangeMax) {
+              damageSkyCarrierVault(beamDmg * 1.8);
+              hitAny = true;
+              totalDmg += beamDmg * 1.8;
+              emitDmgPopup(vx, vyVault + 4, vz, beamDmg * 1.8, "#f472b6", true);
+            }
+          }
         } else if (w.kind === "grapple") {
           if (launchGrappleHook(spec.range, false)) hitAny = true;
         } else for (let p = 0; p < spec.pellets; p++) {
@@ -3813,8 +3841,22 @@ export function Player() {
           let head = false;
           let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "mech"; id: number } = null;
           let hitMechT: number | null = null;
+          let hitVault = false;
           const tmHit = hitGalactusRay(EYE, DIR);
           if (tmHit !== null && tmHit < bestT) { bestT = tmHit; hitMechT = tmHit; }
+          const scShot = runtime.skyCarrier;
+          if (scShot.active && !scShot.vaultOpened) {
+            const scScale = scShot.scale || 1;
+            const vx = scShot.x + Math.sin(scShot.yaw) * 30 * scScale;
+            const vyVault = scShot.y + 6.2 * scScale;
+            const vz = scShot.z + Math.cos(scShot.yaw) * 30 * scScale;
+            const tvVault = raySphere(EYE, DIR, BODY.set(vx, vyVault, vz), 4.6 * scScale);
+            if (tvVault !== null && tvVault < bestT) {
+              bestT = tvVault;
+              hitVault = true;
+              hitMechT = null;
+            }
+          }
           for (const bot of runtime.bots) {
             if (!bot.landed && runtime.clock >= bot.landAt) bot.landed = true;
             if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
@@ -3880,7 +3922,7 @@ export function Player() {
           }
           const dynHit = hitDynamiteAlongRay(EYE, DIR, spec.range * 2, 0.9);
           const dynCloser = !!dynHit && dynHit.dist <= bestT;
-          const reach = dynCloser ? dynHit.dist : (best >= 0 || bestAlly >= 0 || bestVeh || hitMechT !== null) ? bestT : spec.range * 2;
+          const reach = dynCloser ? dynHit.dist : (best >= 0 || bestAlly >= 0 || bestVeh || hitMechT !== null || hitVault) ? bestT : spec.range * 2;
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
@@ -3890,6 +3932,18 @@ export function Player() {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);
             hitAny = true;
             hitHead = true;
+          } else if (hitVault && !blocked) {
+            const scShot = runtime.skyCarrier;
+            const scScale = scShot.scale || 1;
+            const vx = scShot.x + Math.sin(scShot.yaw) * 30 * scScale;
+            const vyVault = scShot.y + 6.2 * scScale;
+            const vz = scShot.z + Math.cos(scShot.yaw) * 30 * scScale;
+            const falloff = bestT > spec.range ? 0.65 : 1;
+            const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.0 : 1.1);
+            damageSkyCarrierVault(dmg);
+            hitAny = true;
+            totalDmg += dmg;
+            if (p === 0) emitDmgPopup(vx, vyVault + 4, vz, dmg, "#f472b6", true);
           } else if (hitMechT !== null && !blocked) {
             const falloff = bestT > spec.range ? 0.5 : 1;
             const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.0 : 1.15);

@@ -9,7 +9,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { BOSS_RELIC_INFO, getBossCount, getTotalBots, GUN_GAME_LADDER, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1749,13 +1749,15 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
                 ["royale", "🏆 Battle Royale"],
                 ["team", "⚔️ Team Battle (4 Teams)"],
                 ["rush", "💀 Boss Rush (5 Waves)"],
                 ["juggernaut", "👑 Omega Juggernaut"],
+                ["gungame", "🔫 Gun Game (11 Tiers)"],
+                ["heist", "🛸 Dreadnought Heist"],
                 ["tutorial", "🎓 Tutorial Mode"],
               ] as const
             ).map(([bm, label]) => (
@@ -1769,7 +1771,11 @@ export function HUD() {
                       ? "border-emerald-400 bg-emerald-500 text-black"
                       : bm === "juggernaut"
                         ? "border-yellow-300 bg-yellow-400 text-black"
-                        : "border-amber-400 bg-amber-500 text-black"
+                        : bm === "gungame"
+                          ? "border-cyan-300 bg-cyan-400 text-black"
+                          : bm === "heist"
+                            ? "border-pink-400 bg-pink-500 text-black"
+                            : "border-amber-400 bg-amber-500 text-black"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -1777,6 +1783,13 @@ export function HUD() {
               </button>
             ))}
           </div>
+          {(s.battleMode === "gungame" || s.battleMode === "heist") && (
+            <div className="mt-2 rounded border border-white/10 bg-secondary/60 px-3 py-1.5 text-[11px] text-muted-foreground">
+              {s.battleMode === "gungame"
+                ? "🔫 Climb all 11 weapons from Hand Cannon to Omega Katana — every elimination upgrades your gun, heals +25 HP/Sh, and refills Jetpack!"
+                : "🛸 Storm a 2.2x Giant Fortified Sky-Dreadnought armed with 6 AA turrets, blast walls, Bosses & Leaders — breach the 1,500 HP Vault and survive 45s Galactus extraction!"}
+            </div>
+          )}
           {s.battleMode === "team" && (
             <div className="mt-2 grid grid-cols-4 gap-2">
               {TEAMS.map((t) => (
@@ -2155,7 +2168,13 @@ export function HUD() {
           <div className="animate-pulse rounded-xl border-2 border-amber-400 bg-black/75 px-8 py-4 text-center shadow-2xl backdrop-blur-xs">
             <div className="text-xs font-black uppercase tracking-[0.3em] text-amber-300">⚡ FINAL BLOW · VICTORY CINEMATIC</div>
             <div className="mt-1 text-3xl font-black tracking-wider text-white sm:text-5xl">
-              {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!` : "VICTORY ROYALE!"}
+              {s.battleMode === "team"
+                ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
+                : s.battleMode === "gungame"
+                  ? "GUN GAME CHAMPION!"
+                  : s.battleMode === "heist"
+                    ? "SKY-DREADNOUGHT HEIST COMPLETE!"
+                    : "VICTORY ROYALE!"}
             </div>
             <div className="mt-1 text-sm font-bold text-emerald-300">{s.kills} Eliminations · {s.damageDealt.toLocaleString()} Damage</div>
           </div>
@@ -2192,7 +2211,11 @@ export function HUD() {
           ? `🎙️ "TRAINING GRADUATED in ${durStr}! Cadet mastered movement, jetpacks, building, shopping, vehicles, and eliminated ${s.kills} targets!"`
           : s.battleMode === "juggernaut"
             ? `🎙️ "ALL HAIL THE OMEGA JUGGERNAUT in ${mapTitle}! Holding the Crown against the entire lobby with ${s.kills} eliminations for a ${durStr} win!"`
-            : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
+            : s.battleMode === "gungame"
+              ? `🎙️ "PERFECT 11/11 LADDER RUN in ${mapTitle}! Climbed all ${GUN_GAME_LADDER.length} tiers and sealed Gun Game with the OMEGA KATANA in ${durStr}!"`
+              : s.battleMode === "heist"
+                ? `🎙️ "HEIST OF THE CENTURY in ${mapTitle}! Stormed the Giant Fortified Sky-Dreadnought, breached the Omega Vault, and survived extraction in ${durStr}!"`
+                : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
       );
     } else {
       lines.push(
@@ -2254,12 +2277,16 @@ export function HUD() {
             {s.phase === "won"
               ? s.battleMode === "team"
                 ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
-                : "WINNER WINNER CHICKEN DINNER!"
+                : s.battleMode === "gungame"
+                  ? "GUN GAME CHAMPION!"
+                  : s.battleMode === "heist"
+                    ? "SKY-DREADNOUGHT HEIST COMPLETE!"
+                    : "WINNER WINNER CHICKEN DINNER!"
               : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
-            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "gungame" ? "Gun Game · " : s.battleMode === "heist" ? "Dreadnought Heist · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -2896,6 +2923,79 @@ export function HUD() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {s.battleMode === "gungame" && (
+        <div className="pointer-events-none fixed left-1/2 top-2 z-20 w-[min(86vw,390px)] -translate-x-1/2 rounded-xl border-2 border-cyan-400/85 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xs sm:top-3">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+            <span className="text-cyan-300">
+              🔫 TIER {s.gunGameTier + 1} / {GUN_GAME_LADDER.length} · {WEAPONS[GUN_GAME_LADDER[s.gunGameTier]!]!.name.toUpperCase()}
+            </span>
+            <span className="shrink-0 rounded bg-cyan-400/20 px-1.5 py-0.5 text-[10px] text-cyan-200">
+              {s.gunGameTier >= GUN_GAME_LADDER.length - 1
+                ? "🏆 FINAL BLOW!"
+                : `Next: ${WEAPONS[GUN_GAME_LADDER[s.gunGameTier + 1]!]!.name}`}
+            </span>
+          </div>
+          <div className="mt-1.5 grid grid-cols-11 gap-1">
+            {GUN_GAME_LADDER.map((wk, idx) => (
+              <div
+                key={wk}
+                className={`h-2 rounded-xs transition-all ${
+                  idx < s.gunGameTier
+                    ? "bg-emerald-400"
+                    : idx === s.gunGameTier
+                      ? "animate-pulse bg-cyan-300 shadow-[0_0_8px_#22d3ee]"
+                      : "bg-slate-800"
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      {s.battleMode === "heist" && (
+        <div className={`pointer-events-none fixed left-1/2 top-2 z-20 w-[min(88vw,420px)] -translate-x-1/2 rounded-xl border-2 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xs sm:top-3 ${s.heistStage === "extract" ? "border-emerald-400" : "border-pink-500/85"}`}>
+          {s.heistStage === "breach" ? (
+            <>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                <span className="text-pink-300">🛸 GIANT DREADNOUGHT · BREACH OMEGA VAULT</span>
+                <span className="shrink-0 rounded bg-pink-500/20 px-1.5 py-0.5 text-[10px] text-pink-200">
+                  {Math.round(Math.hypot(
+                    runtime.skyCarrier.x + Math.sin(runtime.skyCarrier.yaw) * 30 * (runtime.skyCarrier.scale || 1) - runtime.player.x,
+                    runtime.skyCarrier.z + Math.cos(runtime.skyCarrier.yaw) * 30 * (runtime.skyCarrier.scale || 1) - runtime.player.z,
+                  ))}m
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
+                <span>Shoot Vault Core or Press [F] up close</span>
+                <span className="text-pink-300">{s.heistVaultHp} / {s.heistVaultMaxHp} HP</span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded bg-black/70">
+                <div
+                  className="h-full bg-gradient-to-r from-pink-500 to-fuchsia-400 transition-all"
+                  style={{ width: `${Math.max(0, Math.min(100, (s.heistVaultHp / Math.max(1, s.heistVaultMaxHp)) * 100))}%` }}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+                <span className="animate-pulse text-emerald-300">🚨 VAULT BREACHED · SURVIVE ON DECK!</span>
+                <span className="shrink-0 rounded bg-emerald-400/25 px-2 py-0.5 text-xs font-black text-emerald-200">
+                  {s.heistExtractLeft}s
+                </span>
+              </div>
+              <div className="mt-1 text-[10px] font-bold text-amber-200">
+                Galactus &amp; Raider Waves attacking Sky-Dreadnought — Stay Alive!
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded bg-black/70">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all"
+                  style={{ width: `${Math.max(0, Math.min(100, (s.heistExtractLeft / 45) * 100))}%` }}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
       {s.titanMechHud && (

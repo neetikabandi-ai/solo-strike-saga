@@ -250,16 +250,20 @@ export function Beacons() {
 export function SkyDreadnought() {
   const grp = useRef<THREE.Group>(null);
   const vaultOpened = useGameStore((s) => s.skyCarrierVaultOpened);
+  const battleMode = useGameStore((s) => s.battleMode);
+  const heistStage = useGameStore((s) => s.heistStage);
+  const heist = battleMode === "heist";
   useFrame(({ clock }) => {
     const sc = runtime.skyCarrier;
     if (!grp.current) return;
     grp.current.visible = sc.active;
     if (!sc.active) return;
-    grp.current.position.set(sc.x, sc.y + Math.sin(clock.elapsedTime * 0.9) * 0.6, sc.z);
+    const bob = heist ? 0 : Math.sin(clock.elapsedTime * 0.9) * 0.6;
+    grp.current.position.set(sc.x, sc.y + bob, sc.z);
     grp.current.rotation.y = sc.yaw;
   });
   return (
-    <group ref={grp}>
+    <group ref={grp} scale={heist ? 2.2 : 1}>
       {/* Main armored flight deck & angled hull underbelly */}
       <mesh position={[0, 2.2, 0]} receiveShadow>
         <boxGeometry args={[40, 4.4, 108]} />
@@ -321,6 +325,123 @@ export function SkyDreadnought() {
         />
       </mesh>
       {!vaultOpened && <Beam x={0} y={4.5} z={30} color="#ec4899" width={2.2} />}
+      {heist && (
+        <>
+          {/* 2 Extra Mid-Ship Repulsor Nacelles (6 Total in Heist) */}
+          {([[-25, 0], [25, 0]] as const).map(([nx, nz], i) => (
+            <group key={`mid-nac-${i}`} position={[nx, 1.5, nz]}>
+              <mesh>
+                <cylinderGeometry args={[6.8, 5.4, 3.4, 14]} />
+                <meshStandardMaterial color="#475569" metalness={0.6} roughness={0.35} />
+              </mesh>
+              <mesh position={[0, -1.6, 0]} rotation-x={Math.PI / 2}>
+                <torusGeometry args={[5.0, 0.45, 8, 20]} />
+                <meshBasicMaterial color="#ec4899" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+          {/* Bow Bastion Blast Walls (matched to 2.2x addDynamicBox) */}
+          {([-10, 10] as const).map((bx, i) => (
+            <group key={`bow-wall-${i}`} position={[bx, 5.5, -28.18]}>
+              <mesh>
+                <boxGeometry args={[10, 2.2, 1.9]} />
+                <meshStandardMaterial color="#1e293b" metalness={0.65} roughness={0.3} />
+              </mesh>
+              <mesh position={[0, 1.15, 0]}>
+                <boxGeometry args={[10.1, 0.16, 2.0]} />
+                <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+          {/* Mid-Deck Armored Bunkers */}
+          {([-8.18, 8.18] as const).map((mx, i) => (
+            <group key={`mid-bunk-${i}`} position={[mx, 5.22, -6.36]}>
+              <mesh>
+                <boxGeometry args={[7.27, 1.64, 1.64]} />
+                <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+              </mesh>
+              <mesh position={[0, 0.85, 0]}>
+                <boxGeometry args={[7.35, 0.14, 1.7]} />
+                <meshBasicMaterial color="#f59e0b" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+          <group position={[0, 5.22, 6.36]}>
+            <mesh>
+              <boxGeometry args={[10.9, 1.64, 1.64]} />
+              <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.85, 0]}>
+              <boxGeometry args={[11.0, 0.14, 1.7]} />
+              <meshBasicMaterial color="#f59e0b" toneMapped={false} />
+            </mesh>
+          </group>
+          {/* Twin Armored Citadel Towers */}
+          {([-10.9, 10.9] as const).map((tx, i) => (
+            <group key={`citadel-${i}`} position={[tx, 6.9, 19.09]}>
+              <mesh>
+                <boxGeometry args={[5.45, 5.0, 6.36]} />
+                <meshStandardMaterial color="#1e1b4b" metalness={0.6} roughness={0.32} />
+              </mesh>
+              <mesh position={[0, 2.55, 0]}>
+                <boxGeometry args={[5.6, 0.28, 6.5]} />
+                <meshBasicMaterial color="#a855f7" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+          {/* Aft Vault Perimeter Bastions */}
+          {([-7.27, 7.27] as const).map((ax, i) => (
+            <group key={`aft-wall-${i}`} position={[ax, 5.42, 23.64]}>
+              <mesh>
+                <boxGeometry args={[5.45, 2.05, 1.6]} />
+                <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.3} />
+              </mesh>
+              <mesh position={[0, 1.06, 0]}>
+                <boxGeometry args={[5.55, 0.15, 1.65]} />
+                <meshBasicMaterial color="#ec4899" toneMapped={false} />
+              </mesh>
+            </group>
+          ))}
+          {/* 6 Fortified Deck AA Laser Turrets */}
+          {([
+            [-11.82, -38.18],
+            [11.82, -38.18],
+            [-14.55, 0],
+            [14.55, 0],
+            [-10.9, 37.27],
+            [10.9, 37.27],
+          ] as const).map(([tx, tz], i) => (
+            <group key={`aa-tur-${i}`} position={[tx, 5.13, tz]}>
+              <mesh>
+                <boxGeometry args={[2.36, 1.45, 2.36]} />
+                <meshStandardMaterial color="#4c0519" metalness={0.65} roughness={0.3} />
+              </mesh>
+              <mesh position={[0, 0.9, 0]}>
+                <sphereGeometry args={[0.95, 10, 8]} />
+                <meshStandardMaterial
+                  color={vaultOpened ? "#334155" : "#f43f5e"}
+                  emissive={vaultOpened ? "#000000" : "#e11d48"}
+                  emissiveIntensity={vaultOpened ? 0 : 1.1}
+                />
+              </mesh>
+              <mesh position={[0, 1.35, -0.6]} rotation-x={Math.PI / 4}>
+                <cylinderGeometry args={[0.16, 0.22, 1.5, 8]} />
+                <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
+              </mesh>
+            </group>
+          ))}
+          {/* Deck Extraction Beacon Rings (pulse gold/emerald once Vault is breached) */}
+          {heistStage === "extract" && (
+            <group position={[0, 4.55, 0]}>
+              <mesh rotation-x={Math.PI / 2}>
+                <torusGeometry args={[12, 0.45, 8, 32]} />
+                <meshBasicMaterial color="#10b981" toneMapped={false} />
+              </mesh>
+              <Beam x={0} y={0} z={0} color="#10b981" width={3.6} />
+            </group>
+          )}
+        </>
+      )}
     </group>
   );
 }

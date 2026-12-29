@@ -7,8 +7,21 @@ import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "juggernaut";
+export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "juggernaut" | "gungame" | "heist";
 export const CROWN_TARGET_SCORE = 450;
+export const GUN_GAME_LADDER: WeaponKind[] = [
+  "handcannon",
+  "shotgun",
+  "smg",
+  "ar",
+  "burst",
+  "dmr",
+  "sniper",
+  "railgun",
+  "rpg",
+  "swarm",
+  "katana",
+];
 
 export const TUTORIAL_STEPS = [
   { key: "bus_drop", title: "Skydive In", text: "Welcome Cadet! Press [SPACE] (or tap UP) to jump from the Battle Bus and land safely." },
@@ -222,6 +235,11 @@ type Data = {
   rushMaxWaves: number;
   rushBanner: string;
   skyCarrierVaultOpened: boolean;
+  gunGameTier: number;
+  heistStage: "breach" | "extract";
+  heistExtractLeft: number;
+  heistVaultHp: number;
+  heistVaultMaxHp: number;
   vehShieldLeft: number;
   vehShieldCd: number;
   vehTurboLeft: number;
@@ -342,6 +360,18 @@ function buildInitialSlots(
   vehicleMode: VehicleMode = "all",
   battleMode: BattleMode = "royale",
 ): (Weapon | null)[] {
+  if (battleMode === "gungame") {
+    const startKind = GUN_GAME_LADDER[0]!;
+    return [
+      { kind: startKind, rarity: 2, mag: WEAPONS[startKind].mag },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ];
+  }
   const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush";
   const isDefaultLoadout =
     loadout[0] === "ar" && loadout[1] === "swarm" && loadout.slice(2).every((x) => x === null);
@@ -365,7 +395,7 @@ function initial(
   const isTutorial = battleMode === "tutorial";
   const isJuggernaut = battleMode === "juggernaut";
   const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush" && !isTutorial;
-  const totalBots = isTutorial ? 8 : isJuggernaut ? Math.min(48, getTotalBots(mapId)) : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
+  const totalBots = isTutorial ? 8 : isJuggernaut ? Math.min(48, getTotalBots(mapId)) : battleMode === "gungame" ? Math.min(36, getTotalBots(mapId)) : battleMode === "heist" ? 22 : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
   return {
     health: 100,
     shield: 0,
@@ -459,6 +489,11 @@ function initial(
     rushMaxWaves: 5,
     rushBanner: battleMode === "rush" ? "WAVE 1 / 5 · BOSS VANGUARD" : "",
     skyCarrierVaultOpened: false,
+    gunGameTier: 0,
+    heistStage: "breach",
+    heistExtractLeft: 45,
+    heistVaultHp: battleMode === "heist" ? 1500 : 550,
+    heistVaultMaxHp: battleMode === "heist" ? 1500 : 550,
     vehShieldLeft: 0,
     vehShieldCd: 0,
     vehTurboLeft: 0,
@@ -612,10 +647,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
         ...(st.phase === "menu"
           ? {
-              alive: battleMode === "tutorial" ? 9 : battleMode === "juggernaut" ? Math.min(48, getTotalBots(st.mapId)) + 1 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
+              alive: battleMode === "tutorial" ? 9 : battleMode === "juggernaut" ? Math.min(48, getTotalBots(st.mapId)) + 1 : battleMode === "gungame" ? Math.min(36, getTotalBots(st.mapId)) + 1 : battleMode === "heist" ? 23 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
               slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
               jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
+              gunGameTier: 0,
+              heistStage: "breach",
+              heistExtractLeft: 45,
+              heistVaultHp: battleMode === "heist" ? 1500 : 550,
+              heistVaultMaxHp: battleMode === "heist" ? 1500 : 550,
             }
           : {}),
       };
@@ -737,6 +777,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
   grantSpecialWeapon: (kind, sourceLabel) => {
     const s = get();
+    if (s.battleMode === "gungame") {
+      set({ shield: Math.min(100, s.shield + 30), credits: s.credits + 100 });
+      s.pushFeed(`🔫 Gun Game (${sourceLabel}): +100 Credits & +30 Shield (Kills upgrade gun)`);
+      return;
+    }
     const isOmega = OMEGA_WEAPON_KINDS.includes(kind);
     const specWeapon: Weapon = { kind, rarity: isOmega ? 5 : 4, mag: WEAPONS[kind].mag };
     const { slots, nextSlot, equipped } = equipSpecialIntoSlots(s.slots, s.slot, specWeapon);
@@ -860,7 +905,36 @@ export const useGameStore = create<GameState>((set, get) => ({
     let bossRewardLabel = "";
 
     let bossEquipped = false;
-    if (isBoss || isLeader) {
+    const isGunGame = s.battleMode === "gungame";
+    let gunGameNextTier = s.gunGameTier;
+    let gunGameWon = false;
+    let gunGamePromotedName = "";
+    if (isGunGame) {
+      gunGameNextTier = s.gunGameTier + 1;
+      if (gunGameNextTier >= GUN_GAME_LADDER.length) {
+        gunGameWon = true;
+        gunGameNextTier = GUN_GAME_LADDER.length - 1;
+      } else {
+        const nextKind = GUN_GAME_LADDER[gunGameNextTier]!;
+        const nextRarity = (gunGameNextTier >= 9 ? 5 : gunGameNextTier >= 6 ? 4 : gunGameNextTier >= 3 ? 3 : 2) as 1 | 2 | 3 | 4 | 5;
+        nextSlots = [
+          { kind: nextKind, rarity: nextRarity, mag: WEAPONS[nextKind].mag },
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+        ];
+        nextSlot = 0;
+        nextAmmo = {
+          ...nextAmmo,
+          [nextKind]: Math.max(nextAmmo[nextKind], WEAPONS[nextKind].mag * 5),
+        };
+        nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
+        gunGamePromotedName = WEAPONS[nextKind].name;
+      }
+    } else if (isBoss || isLeader) {
       const ownedKinds = nextSlots.filter((w): w is Weapon => !!w).map((w) => w.kind);
       const unownedOmega = OMEGA_WEAPON_KINDS.filter((k) => !ownedKinds.includes(k));
       const omegaPool = unownedOmega.length ? unownedOmega : OMEGA_WEAPON_KINDS;
@@ -903,8 +977,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
     const hasVamp = nextRelics.includes("vampire");
-    const nextHp = hasVamp ? Math.min(100, s.health + 12) : s.health;
-    const nextSh = hasVamp ? Math.min(100, s.shield + 8) : isLeader ? Math.min(100, s.shield + 30) : s.shield;
+    const nextHp = isGunGame ? Math.min(100, s.health + 25) : hasVamp ? Math.min(100, s.health + 12) : s.health;
+    const nextSh = isGunGame ? Math.min(100, s.shield + 25) : hasVamp ? Math.min(100, s.shield + 8) : isLeader ? Math.min(100, s.shield + 30) : s.shield;
     set({
       kills: s.kills + 1,
       bossKills: s.bossKills + (isBoss ? 1 : 0),
@@ -915,11 +989,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       health: nextHp,
       shield: nextSh,
       streak,
-      streakText: streakLabel,
-      streakAt: streakLabel ? now : s.streakAt,
+      streakText: gunGameWon ? "🏆 FINAL KATANA KILL!" : streakLabel,
+      streakAt: streakLabel || gunGameWon ? now : s.streakAt,
       slots: nextSlots,
       slot: nextSlot,
-      dynamiteSelected: (isBoss || isLeader) && bossEquipped ? false : s.dynamiteSelected,
+      gunGameTier: gunGameNextTier,
+      dynamiteSelected: (isGunGame || ((isBoss || isLeader) && bossEquipped)) ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
       jetpackFuel: nextFuel,
@@ -928,7 +1003,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       const info = BOSS_RELIC_INFO[newRelicKind];
       get().pushFeed(`✨ BOSS RELIC UNLOCKED: ${info.icon} ${info.name} (${info.desc})!`);
     }
-    if (isBoss) {
+    if (gunGameWon) {
+      sound.matchResult(true);
+      get().pushFeed("🔫 🏆 TIER 11 OMEGA KATANA ELIMINATION — GUN GAME VICTORY!");
+      get().recordCareerEnd(true);
+      set({ phase: "won", alive: 1 });
+      return;
+    }
+    if (isGunGame && gunGamePromotedName) {
+      get().pushFeed(`🔫 TIER ${gunGameNextTier + 1}/${GUN_GAME_LADDER.length}: ${gunGamePromotedName}! (+25 HP/Sh, +Ammo)`);
+    } else if (isBoss) {
       get().pushFeed(
         bossEquipped
           ? `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, OMEGA ${bossRewardLabel}!)`

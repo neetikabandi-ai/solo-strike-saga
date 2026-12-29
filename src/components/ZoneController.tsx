@@ -68,6 +68,26 @@ export function ZoneController() {
       return;
     }
 
+    if (store.battleMode === "heist") {
+      const heistR = store.heistStage === "extract" ? 185 : 230;
+      const heistLabel = store.heistStage === "extract"
+        ? `🚨 EXTRACT ON DECK · Safe Zone ${heistR}m`
+        : `🛸 Sky-Dreadnought Perimeter · ${heistR}m`;
+      if (store.zoneRadius !== heistR || store.zoneX !== 0 || store.zoneZ !== 0 || store.stormLabel !== heistLabel) {
+        useGameStore.setState({ zoneX: 0, zoneZ: 0, zoneRadius: heistR, zoneNext: heistR, nextX: 0, nextZ: 0, stormLabel: heistLabel });
+      }
+      if (phase === "playing" && !store.inZone) {
+        dpsTick.current += dt;
+        if (dpsTick.current >= 1) {
+          dpsTick.current -= 1;
+          store.stormDamage(12);
+        }
+      } else {
+        dpsTick.current = 0;
+      }
+      return;
+    }
+
     if (phase === "playing") {
       dropCd.current -= dt;
       if (dropCd.current <= 0) {
@@ -108,7 +128,7 @@ export function ZoneController() {
       return;
     }
 
-    const spdMul = Math.max(0.25, store.stormSpeedMul || 1);
+    const spdMul = Math.max(0.25, (store.stormSpeedMul || 1) * (store.battleMode === "gungame" ? 1.35 : 1));
     t.current += dt * spdMul;
     const waiting = t.current <= s.wait;
     const rawRem = waiting ? s.wait - t.current : s.wait + s.shrink - t.current;

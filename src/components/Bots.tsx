@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, respawnGunGameWave, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, tickHeistMode, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -244,6 +244,7 @@ export function Bots() {
     if (matchActive && currentMap === "backrooms") updateBackroomsFlow(store.zoneX, store.zoneZ);
     tickCaptureZones(dt, matchActive);
     tickOmegaCrown(dt, matchActive);
+    tickHeistMode(dt, matchActive);
 
     const player = runtime.player;
     const tune = DIFFICULTY_TUNING[store.difficulty];
@@ -2381,12 +2382,30 @@ export function Bots() {
     const sc = runtime.skyCarrier;
     if (sc.active && store.phase === "playing") {
       carrierPlayerCd.current = Math.max(0, carrierPlayerCd.current - dt);
+      const isHeistAa = store.battleMode === "heist";
       if (!sc.vaultOpened && store.battleMode !== "tutorial" && carrierPlayerCd.current <= 0) {
         const playerCloaked = store.inIronMan && store.ironManInvisible;
         const pDist = Math.hypot(player.x - sc.x, player.z - sc.z);
-        if (!playerCloaked && pDist < 165) {
-          carrierPlayerCd.current = 1.6;
-          EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
+        if (!playerCloaked && pDist < (isHeistAa ? 210 : 165)) {
+          carrierPlayerCd.current = isHeistAa ? 0.95 : 1.6;
+          let turX = sc.x;
+          let turZ = sc.z;
+          if (sc.aaTurrets.length > 0) {
+            const cosY = Math.cos(sc.yaw);
+            const sinY = Math.sin(sc.yaw);
+            let bestTd = Infinity;
+            for (const tur of sc.aaTurrets) {
+              const wx = sc.x + tur.lx * cosY + tur.lz * sinY;
+              const wz = sc.z - tur.lx * sinY + tur.lz * cosY;
+              const td = Math.hypot(wx - player.x, wz - player.z);
+              if (td < bestTd) {
+                bestTd = td;
+                turX = wx;
+                turZ = wz;
+              }
+            }
+          }
+          EYE.set(turX, sc.y + sc.deckY + 4.5, turZ);
           TARGET.set(player.x, player.y + 1.1, player.z);
           addTracer(EYE, TARGET, false, "omega");
           if (runtime.mech >= 0) damageVehicle("mech", runtime.mech, 18, false);
@@ -2402,10 +2421,12 @@ export function Bots() {
         sc.fireCd = 0.85;
         let aaBot: Bot | null = null;
         let bestAa = 195;
-        for (const b of runtime.bots) {
-          if (!b.alive || (teamMode && b.team === playerTeam)) continue;
-          const d = Math.hypot(b.pos.x - sc.x, b.pos.z - sc.z);
-          if (d < bestAa) { bestAa = d; aaBot = b; }
+        if (!(isHeistAa && !sc.vaultOpened)) {
+          for (const b of runtime.bots) {
+            if (!b.alive || (teamMode && b.team === playerTeam)) continue;
+            const d = Math.hypot(b.pos.x - sc.x, b.pos.z - sc.z);
+            if (d < bestAa) { bestAa = d; aaBot = b; }
+          }
         }
         if (aaBot) {
           EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
@@ -2445,6 +2466,13 @@ export function Bots() {
         }
       } else if (store.battleMode === "rush" && store.rushWave < store.rushMaxWaves) {
         spawnBossRushWave(store.rushWave + 1);
+      } else if (store.battleMode === "gungame" && store.gunGameTier < 10) {
+        respawnGunGameWave();
+      } else if (store.battleMode === "heist") {
+        // Heist Victory only happens via tickHeistMode after breaching Vault & surviving 45s extraction!
+        if (store.heistStage === "breach" && !runtime.skyCarrier.vaultOpened && !store.feed.some((f) => f.text.includes("Breach the Omega Vault"))) {
+          store.pushFeed("🛸 Defenders cleared — Shoot or Press [F] to Breach the Omega Vault!");
+        }
       } else {
         sound.matchResult(true);
         store.recordCareerEnd(true);
