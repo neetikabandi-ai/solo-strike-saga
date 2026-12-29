@@ -1811,7 +1811,7 @@ export function Player() {
       setFov(78 + Math.min(sb.speed, 300) * 0.06);
       const pr = `${sb.name} · ${Math.round(sb.speed)} m/s${sb.speed >= 343 ? " · SUPERSONIC" : ""} · W/S throttle · A/D turn · Shift super-cavitation (${NAVAL_SUBSONIC_SPEED} m/s) · SPACE/click fire missile · E exit`;
       applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
-      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if ((pressed.has("Space") || mouse.clicked) && (runtime.missileCd <= 0 || store.zeroReloadMutator)) {
         runtime.missileCd = 0.6;
         sound.missileLaunch();
         navalFleet.missiles.push(makeNavalMissile(sb, Date.now() + Math.random()));
@@ -1861,7 +1861,7 @@ export function Player() {
       setFov(78 + Math.min(Math.abs(v.speed), 70) * 0.12);
       const pr = `${v.name} · ${Math.round(v.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
       applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
-      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && (runtime.missileCd <= 0 || store.zeroReloadMutator)) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot({ x: v.x, z: v.z, yaw: v.yaw, deckY: v.deckY }, Date.now() + Math.random()));
@@ -1905,7 +1905,7 @@ export function Player() {
       setFov(78 + Math.min(Math.abs(ms.speed), 70) * 0.12);
       const pr = `${ms.name} · ${Math.round(ms.speed)} m/s · W/S throttle · A/D steer · Shift boost${store.opVehiclesEnabled ? " · SPACE/click fire" : ""} · E step on deck`;
       applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
-      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if (store.opVehiclesEnabled && (pressed.has("Space") || mouse.clicked) && (runtime.missileCd <= 0 || store.zeroReloadMutator)) {
         runtime.missileCd = 0.55;
         sound.gunshot("handcannon", 0.9);
         navalFleet.missiles.push(makeVesselShot(ms, Date.now() + Math.random()));
@@ -2012,7 +2012,7 @@ export function Player() {
       const modeLabel = hf.airborne ? (mach >= 1 ? `JET FLIGHT · MACH ${mach.toFixed(1)}` : "AIRBORNE") : "HOVER";
       const pr = `${hf.name} (${modeLabel}) · ${Math.round(hf.speed)}/${HYDROFOIL_MACH30_SPEED} m/s · Shift afterburn Mach 30 flight · SPACE/click fire · E exit`;
       applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
-      if ((pressed.has("Space") || mouse.clicked) && runtime.missileCd <= 0) {
+      if ((pressed.has("Space") || mouse.clicked) && (runtime.missileCd <= 0 || store.zeroReloadMutator)) {
         runtime.missileCd = 0.35;
         sound.missileLaunch();
         navalFleet.missiles.push(makeHydrofoilShot(hf, Date.now() + Math.random()));
@@ -2158,7 +2158,7 @@ export function Player() {
       }
 
       // Ability 4 (or Left Click): Launch Missile from Head
-      if (!ironManWm && (pressed.has("Digit4") || mouse.clicked) && im.headMissileCd <= 0) {
+      if (!ironManWm && (pressed.has("Digit4") || mouse.clicked) && (im.headMissileCd <= 0 || store.zeroReloadMutator)) {
         im.headMissileCd = 0.35;
         sound.missileLaunch();
         const msSpd = Math.max(520, Math.abs(im.speed) + 460);
@@ -2526,7 +2526,7 @@ export function Player() {
 
       const pr = `${tk.name} · W/S drive · A/D turn · Mouse aim turret · SPACE/click fire 120mm cannon · E exit`;
       applyVehicleLoot(pr, runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.vessel >= 0 || runtime.mooredShip >= 0 ? 6.5 : 4.5);
-      if ((pressed.has("Space") || mouse.clicked) && tk.fireCd <= 0) {
+      if ((pressed.has("Space") || mouse.clicked) && (tk.fireCd <= 0 || store.zeroReloadMutator)) {
         tk.fireCd = 1.05;
         sound.tankFire();
         const muzzleSpeed = 190;
@@ -3527,7 +3527,7 @@ export function Player() {
     // ---- shooting & infinite dynamite placement (Hotbar 6) -------
     fireCd.current -= dt;
     if (store.dynamiteSelected) {
-      if (mouse.clicked && fireCd.current <= 0 && useT.current <= 0) {
+      if (mouse.clicked && (fireCd.current <= 0 || store.zeroReloadMutator) && useT.current <= 0) {
         fireCd.current = store.vehicleMode === "normal" && store.battleMode !== "rush" ? 0.65 : 0.25;
         let px = clampMap(pos.x + AIM.x * 3.2);
         let pz = clampMap(pos.z + AIM.z * 3.2);
@@ -3584,9 +3584,9 @@ export function Player() {
       if (mouse.clicked && curWeapon.mag === 0 && reloadT.current <= 0) {
         sound.emptyClick();
       }
-      if ((trigger || bursting) && fireCd.current <= 0 && curWeapon.mag > 0 && reloadT.current <= 0 && useT.current <= 0) {
+      if ((trigger || bursting) && (fireCd.current <= 0 || (store.zeroReloadMutator && mouse.clicked)) && curWeapon.mag > 0 && reloadT.current <= 0 && useT.current <= 0) {
         if (spec.burst) {
-          if (!bursting) burstLeft.current = spec.burst;
+          if (!bursting || (store.zeroReloadMutator && mouse.clicked)) burstLeft.current = spec.burst;
           burstLeft.current--;
           fireCd.current = burstLeft.current > 0 ? 0.07 : spec.interval;
         } else fireCd.current = spec.interval;
