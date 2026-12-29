@@ -6,7 +6,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeBusterMechs, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type BusterMech, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { CROWN_TARGET_SCORE, getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerMatchClockHook, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { CROWN_TARGET_SCORE, getBossCount, getEffectiveBotCount, getTotalBots, JETPACK_MAX_FUEL, registerMatchClockHook, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { OMEGA_WEAPON_KINDS, RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
 
@@ -965,7 +965,7 @@ export function initRun() {
   const isTutorialBotMode = state.battleMode === "tutorial";
   const isJuggernautMode = state.battleMode === "juggernaut";
   const isGunGameMode = state.battleMode === "gungame";
-  const totalBots = isTutorialBotMode ? 8 : isJuggernautMode ? Math.min(48, getTotalBots(currentMap)) : isGunGameMode ? Math.min(36, getTotalBots(currentMap)) : isHeistMode ? 22 : isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
+  const totalBots = getEffectiveBotCount(currentMap, state.battleMode, state.customBotCount);
   const bossCount = isTutorialBotMode || isGunGameMode ? 0 : isJuggernautMode ? Math.min(4, Math.max(0, totalBots)) : isHeistMode ? 4 : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
@@ -2208,7 +2208,7 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
         stunEmp("bot", b.id, 8);
         b.shield = Math.max(0, b.shield - 75);
         stunnedBots++;
-        if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon });
+        if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon, noGunGameUpgrade: true });
       }
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - px, runtime.titanMech.z - pz) <= EMP_R) {
@@ -3941,7 +3941,7 @@ export function respawnGunGameWave() {
   const tune = DIFFICULTY_TUNING[st.difficulty];
   const B_NAMES = ["Kestrel", "Nova", "Blitz", "Viper", "Pulse", "Drift", "Cipher", "Phantom", "Echo", "Sable", "Raven", "Solar"];
   const baseId = runtime.bots.length;
-  const count = 12;
+  const count = Math.min(48, Math.max(24, Math.round(getEffectiveBotCount(currentMap, "gungame", st.customBotCount) * 0.25)));
   for (let i = 0; i < count; i++) {
     const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
     const rad = 45 + (i % 4) * 24;

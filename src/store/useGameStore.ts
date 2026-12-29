@@ -124,6 +124,19 @@ export const MEGA_BOTS = 450;
 export function getTotalBots(mapId: MapId): number {
   return mapId === "backrooms" ? BACKROOMS_BOTS : mapId === "mega" ? MEGA_BOTS : TOTAL_BOTS;
 }
+export function getEffectiveBotCount(
+  mapId: MapId,
+  battleMode: BattleMode = "royale",
+  customBotCount: number | null = null,
+): number {
+  if (battleMode === "tutorial") return 8;
+  if (customBotCount !== null) return customBotCount;
+  if (battleMode === "gungame") return Math.min(180, Math.max(96, getTotalBots(mapId)));
+  if (battleMode === "juggernaut") return Math.min(48, getTotalBots(mapId));
+  if (battleMode === "heist") return 22;
+  if (battleMode === "rush") return 12;
+  return getTotalBots(mapId);
+}
 export function getBossCount(mapId: MapId): number {
   return mapId === "mega" ? 5 : 4;
 }
@@ -340,7 +353,7 @@ type GameState = Data & {
   reset: () => void;
   damage: (n: number) => void;
   stormDamage: (n: number) => void;
-  addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean; omegaWeapon?: SpecialWeaponKind }) => void;
+  addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean; omegaWeapon?: SpecialWeaponKind; noGunGameUpgrade?: boolean }) => void;
   recordShot: (hit: boolean, dmg?: number, weaponKind?: WeaponKind) => void;
   recordDamageDealt: (dmg: number) => void;
   recordVehicleDestroyed: (name: string) => void;
@@ -395,7 +408,7 @@ function initial(
   const isTutorial = battleMode === "tutorial";
   const isJuggernaut = battleMode === "juggernaut";
   const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush" && !isTutorial;
-  const totalBots = isTutorial ? 8 : isJuggernaut ? Math.min(48, getTotalBots(mapId)) : battleMode === "gungame" ? Math.min(36, getTotalBots(mapId)) : battleMode === "heist" ? 22 : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
+  const totalBots = getEffectiveBotCount(mapId, battleMode, botOverride);
   return {
     health: 100,
     shield: 0,
@@ -608,7 +621,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setMap: (mapId) =>
     set((st) =>
       st.phase === "menu"
-        ? { mapId, alive: (st.customBotCount ?? getTotalBots(mapId)) + 1, zoneRadius: getStartZone(mapId), zoneNext: getStartZone(mapId) }
+        ? { mapId, alive: getEffectiveBotCount(mapId, st.battleMode, st.customBotCount) + 1, zoneRadius: getStartZone(mapId), zoneNext: getStartZone(mapId) }
         : { mapId },
     ),
   setVehicleMode: (vehicleMode) =>
@@ -647,7 +660,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
         ...(st.phase === "menu"
           ? {
-              alive: battleMode === "tutorial" ? 9 : battleMode === "juggernaut" ? Math.min(48, getTotalBots(st.mapId)) + 1 : battleMode === "gungame" ? Math.min(36, getTotalBots(st.mapId)) + 1 : battleMode === "heist" ? 23 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
+              alive: getEffectiveBotCount(st.mapId, battleMode, st.customBotCount) + 1,
               slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
               jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
@@ -700,7 +713,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setCustomBotCount: (customBotCount) =>
     set((st) =>
       st.phase === "menu"
-        ? { customBotCount, alive: (customBotCount ?? getTotalBots(st.mapId)) + 1 }
+        ? { customBotCount, alive: getEffectiveBotCount(st.mapId, st.battleMode, customBotCount) + 1 }
         : { customBotCount },
     ),
   setStormSpeedMul: (stormSpeedMul) => set({ stormSpeedMul }),
@@ -906,10 +919,11 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     let bossEquipped = false;
     const isGunGame = s.battleMode === "gungame";
+    const canUpgradeGunGame = isGunGame && !opts?.noGunGameUpgrade;
     let gunGameNextTier = s.gunGameTier;
     let gunGameWon = false;
     let gunGamePromotedName = "";
-    if (isGunGame) {
+    if (canUpgradeGunGame) {
       gunGameNextTier = s.gunGameTier + 1;
       if (gunGameNextTier >= GUN_GAME_LADDER.length) {
         gunGameWon = true;
@@ -934,7 +948,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
         gunGamePromotedName = WEAPONS[nextKind].name;
       }
-    } else if (isBoss || isLeader) {
+    } else if (!isGunGame && (isBoss || isLeader)) {
       const ownedKinds = nextSlots.filter((w): w is Weapon => !!w).map((w) => w.kind);
       const unownedOmega = OMEGA_WEAPON_KINDS.filter((k) => !ownedKinds.includes(k));
       const omegaPool = unownedOmega.length ? unownedOmega : OMEGA_WEAPON_KINDS;
@@ -977,8 +991,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
     const hasVamp = nextRelics.includes("vampire");
-    const nextHp = isGunGame ? Math.min(100, s.health + 25) : hasVamp ? Math.min(100, s.health + 12) : s.health;
-    const nextSh = isGunGame ? Math.min(100, s.shield + 25) : hasVamp ? Math.min(100, s.shield + 8) : isLeader ? Math.min(100, s.shield + 30) : s.shield;
+    const nextHp = canUpgradeGunGame ? Math.min(100, s.health + 25) : hasVamp ? Math.min(100, s.health + 12) : s.health;
+    const nextSh = canUpgradeGunGame ? Math.min(100, s.shield + 25) : hasVamp ? Math.min(100, s.shield + 8) : isLeader ? Math.min(100, s.shield + 30) : s.shield;
     set({
       kills: s.kills + 1,
       bossKills: s.bossKills + (isBoss ? 1 : 0),
@@ -994,7 +1008,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       slots: nextSlots,
       slot: nextSlot,
       gunGameTier: gunGameNextTier,
-      dynamiteSelected: (isGunGame || ((isBoss || isLeader) && bossEquipped)) ? false : s.dynamiteSelected,
+      dynamiteSelected: (canUpgradeGunGame || ((isBoss || isLeader) && bossEquipped)) ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
       jetpackFuel: nextFuel,
@@ -1010,8 +1024,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ phase: "won", alive: 1 });
       return;
     }
-    if (isGunGame && gunGamePromotedName) {
+    if (canUpgradeGunGame && gunGamePromotedName) {
       get().pushFeed(`🔫 TIER ${gunGameNextTier + 1}/${GUN_GAME_LADDER.length}: ${gunGamePromotedName}! (+25 HP/Sh, +Ammo)`);
+    } else if (isGunGame && opts?.noGunGameUpgrade) {
+      get().pushFeed(`🔫 Assist/Deployable KO: ${name} (Direct eliminations upgrade weapon)`);
     } else if (isBoss) {
       get().pushFeed(
         bossEquipped

@@ -2344,7 +2344,7 @@ export function Bots() {
             TARGET.set(bestB.pos.x, bestB.pos.y + 1.1, bestB.pos.z);
             addTracer(EYE, TARGET, false, tu.upgraded ? "omega" : "rail");
             sound.distantShot(Math.hypot(tu.x - player.x, tu.z - player.z));
-            if (hurtBot(bestB, tu.upgraded ? 74 : 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader, omegaWeapon: bestB.omegaWeapon });
+            if (hurtBot(bestB, tu.upgraded ? 74 : 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader, omegaWeapon: bestB.omegaWeapon, noGunGameUpgrade: true });
           } else if (runtime.titanMech.active && !runtime.titanMech.defeated) {
             const tm = runtime.titanMech;
             if (Math.hypot(tm.x - tu.x, tm.z - tu.z) < 180) {
@@ -2432,7 +2432,7 @@ export function Bots() {
           EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
           TARGET.set(aaBot.pos.x, aaBot.pos.y + 1.2, aaBot.pos.z);
           addTracer(EYE, TARGET, false, "omega");
-          if (hurtBot(aaBot, 95)) store.addKill(aaBot.name, { isBoss: aaBot.isBoss, isLeader: aaBot.isLeader, omegaWeapon: aaBot.omegaWeapon });
+          if (hurtBot(aaBot, 95)) store.pushFeed(`🛸 Sky-Dreadnought AA eliminated ${aaBot.name}`);
         } else if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - sc.x, runtime.titanMech.z - sc.z) < 230) {
           EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
           TARGET.set(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z);

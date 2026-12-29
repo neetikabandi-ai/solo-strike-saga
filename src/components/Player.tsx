@@ -1376,7 +1376,7 @@ export function Player() {
           BODY.set(targetB.pos.x, targetB.pos.y + 1.1, targetB.pos.z);
           addTracer(MUZ, BODY, false, "omega");
           sound.gunshot("handcannon", 0.55);
-          if (hurtBot(targetB, 55)) store.addKill(targetB.name, { isBoss: targetB.isBoss, isLeader: targetB.isLeader });
+          if (hurtBot(targetB, 55)) store.addKill(targetB.name, { isBoss: targetB.isBoss, isLeader: targetB.isLeader, noGunGameUpgrade: true });
         } else if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - pos.x, runtime.titanMech.z - pos.z) < 220) {
           runtime.gunshipCd = 0.36;
           BODY.set(runtime.titanMech.x, runtime.titanMech.y + 44, runtime.titanMech.z);
@@ -1446,7 +1446,7 @@ export function Player() {
           sound.gunshot("smg");
           bestBot.aware = true;
           if (hurtBot(bestBot, 38)) {
-            store.addKill(bestBot.name, { isBoss: bestBot.isBoss, isLeader: bestBot.isLeader });
+            store.addKill(bestBot.name, { isBoss: bestBot.isBoss, isLeader: bestBot.isLeader, noGunGameUpgrade: true });
           }
         } else {
           let bestVeh: { kind: "car" | "tank" | "hydrofoil" | "aircraft"; id: number; x: number; y: number; z: number } | null = null;

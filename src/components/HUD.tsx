@@ -9,7 +9,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { BOSS_RELIC_INFO, getBossCount, getTotalBots, GUN_GAME_LADDER, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1682,7 +1682,7 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
-          <p className="mt-2 text-muted-foreground">Solo vs {s.customBotCount ?? getTotalBots(s.mapId)} bots. Stay in the zone. Be the last one standing.</p>
+          <p className="mt-2 text-muted-foreground">Solo vs {getEffectiveBotCount(s.mapId, s.battleMode, s.customBotCount)} bots. Stay in the zone. Be the last one standing.</p>
 
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {(
@@ -1840,9 +1840,9 @@ export function HUD() {
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div>
-                <div className="mb-1 text-[10px] font-bold text-muted-foreground">Bots ({s.customBotCount ?? getTotalBots(s.mapId)})</div>
+                <div className="mb-1 text-[10px] font-bold text-muted-foreground">Bots ({getEffectiveBotCount(s.mapId, s.battleMode, s.customBotCount)})</div>
                 <div className="flex flex-wrap gap-1">
-                  {([null, 40, 120, 250, 450, 600] as const).map((cnt) => (
+                  {([null, 40, 80, 120, 250, 450, 600] as const).map((cnt) => (
                     <button
                       key={cnt ?? "def"}
                       type="button"
