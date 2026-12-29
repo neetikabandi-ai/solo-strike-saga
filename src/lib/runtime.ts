@@ -86,6 +86,7 @@ export type Bot = {
   leaderRecallCd?: number;
   leaderOverdriveUntil?: number;
   leaderPowerMul?: number;
+  omegaWeapon?: SpecialWeaponKind;
   kills: number;
 };
 
@@ -894,6 +895,7 @@ export function initRun() {
       leaderRecallCd: isLeader ? 18 + Math.random() * 6 : 99,
       leaderOverdriveUntil: -1,
       leaderPowerMul: isLeader ? 1.15 : 1,
+      omegaWeapon: isBoss || isLeader ? OMEGA_WEAPON_KINDS[i % OMEGA_WEAPON_KINDS.length] : undefined,
       kills: 0,
     };
   });
@@ -1574,7 +1576,7 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
         stunEmp("bot", b.id, 8);
         b.shield = Math.max(0, b.shield - 75);
         stunnedBots++;
-        if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+        if (hurtBot(b, 40)) st.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon });
       }
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - px, runtime.titanMech.z - pz) <= EMP_R) {
@@ -2152,7 +2154,7 @@ export function detonateRocket(
       }
       if (hurtBot(b, dmg)) {
         if (shooterBotId === null && shooterAllyId === null) {
-          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon });
         } else if (shooterAllyId !== null) {
           const ally = runtime.allies[shooterAllyId];
           if (ally) ally.kills++;
@@ -2530,7 +2532,7 @@ export function damageVehicle(
         bot.vehicle = null;
         bot.vehicleTime = 0;
         if (hurtBot(bot, 320)) {
-          if (byPlayer) store.addKill(bot.name, { isBoss: bot.isBoss });
+          if (byPlayer) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
           else store.pushFeed(`${bot.name} blew up in ${label}`);
         }
       }
@@ -2698,7 +2700,7 @@ export function detonateDynamite(
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
         killedAny = true;
         if (shooterBotId === null) {
-          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+          store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon });
         } else {
           const killer = runtime.bots[shooterBotId];
           if (killer) {
@@ -2781,7 +2783,7 @@ export function detonateAllDynamite(
       if (!b.alive || !isHostileToBot(b, dynAtkTeam)) continue;
       const dist = Math.hypot(b.pos.x - d.x, b.pos.y + 1 - d.y, b.pos.z - d.z);
       if (dist <= DYNAMITE_BLAST_RADIUS && hurtBot(b, 9999)) {
-        if (shooterBotId === null) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
+        if (shooterBotId === null) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader, omegaWeapon: b.omegaWeapon });
         else {
           const killer = runtime.bots[shooterBotId];
           if (killer?.isLeader) killer.leaderCredits = (killer.leaderCredits ?? 0) + 50;
@@ -3170,6 +3172,7 @@ export function spawnBossRushWave(wave: number) {
       shieldPotions: isBoss ? 3 : 1,
       lastHurtAt: -99,
       tpRequestCd: 99,
+      omegaWeapon: isBoss ? OMEGA_WEAPON_KINDS[(i + wave) % OMEGA_WEAPON_KINDS.length] : undefined,
       kills: 0,
     };
     return b;

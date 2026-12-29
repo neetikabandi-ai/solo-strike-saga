@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Difficulty } from "../lib/botActions";
 import type { MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { OMEGA_WEAPON_KINDS, rollSpecialWeapon, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
+import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type WeaponKind } from "../lib/weapons";
 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
@@ -261,7 +261,7 @@ type GameState = Data & {
   reset: () => void;
   damage: (n: number) => void;
   stormDamage: (n: number) => void;
-  addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean }) => void;
+  addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean; omegaWeapon?: SpecialWeaponKind }) => void;
   recordShot: (hit: boolean, dmg?: number) => void;
   recordDamageDealt: (dmg: number) => void;
   recordVehicleDestroyed: (name: string) => void;
@@ -725,9 +725,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     let bossRewardLabel = "";
 
     let bossEquipped = false;
-    if (isBoss) {
+    if (isBoss || isLeader) {
       const ownedKinds = nextSlots.filter((w): w is Weapon => !!w).map((w) => w.kind);
-      const special = rollSpecialWeapon(ownedKinds);
+      const unownedOmega = OMEGA_WEAPON_KINDS.filter((k) => !ownedKinds.includes(k));
+      const omegaPool = unownedOmega.length ? unownedOmega : OMEGA_WEAPON_KINDS;
+      const pickedKind: SpecialWeaponKind =
+        opts?.omegaWeapon && OMEGA_WEAPON_KINDS.includes(opts.omegaWeapon)
+          ? opts.omegaWeapon
+          : omegaPool[Math.floor(Math.random() * omegaPool.length)]!;
+      const special: Weapon = { kind: pickedKind, rarity: 5, mag: WEAPONS[pickedKind].mag };
       const equippedRes = equipSpecialIntoSlots(nextSlots, nextSlot, special);
       nextSlots = equippedRes.slots;
       nextSlot = equippedRes.nextSlot;
@@ -742,13 +748,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         rpg: nextAmmo.rpg + 4,
         railgun: nextAmmo.railgun + 6,
         grapple: nextAmmo.grapple + 10,
-        swarm: nextAmmo.swarm + 9,
+        swarm: nextAmmo.swarm + (pickedKind === "swarm" ? 12 : 6),
+        blackhole: nextAmmo.blackhole + (pickedKind === "blackhole" ? 6 : 2),
+        omegaLaser: nextAmmo.omegaLaser + (pickedKind === "omegaLaser" ? 10 : 4),
       };
       nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
-      nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 120);
-    } else if (isLeader) {
-      nextPotions = { shield: nextPotions.shield + 1, med: nextPotions.med + 1 };
-      nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + 90);
+      nextFuel = Math.min(JETPACK_MAX_FUEL, nextFuel + (isBoss ? 120 : 90));
     }
 
     const earnedCredits = isBoss ? 200 : isLeader ? 150 : 50 + Math.min(4, streak - 1) * 20;
@@ -778,7 +783,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       streakAt: streakLabel ? now : s.streakAt,
       slots: nextSlots,
       slot: nextSlot,
-      dynamiteSelected: isBoss && bossEquipped ? false : s.dynamiteSelected,
+      dynamiteSelected: (isBoss || isLeader) && bossEquipped ? false : s.dynamiteSelected,
       ammo: nextAmmo,
       potions: nextPotions,
       jetpackFuel: nextFuel,
@@ -790,11 +795,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (isBoss) {
       get().pushFeed(
         bossEquipped
-          ? `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, Mythic ${bossRewardLabel}!)`
-          : `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr & Bonus Supplies — Omega/Max Loadout kept!)`,
+          ? `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr, OMEGA ${bossRewardLabel}!)`
+          : `BOSS ELIMINATED: ${name} (+${earnedCredits} Cr & Omega Ammo — Max Loadout kept!)`,
+      );
+    } else if (isLeader) {
+      get().pushFeed(
+        bossEquipped
+          ? `👑 ENEMY LEADER SLAIN: ${name} (+${earnedCredits} Cr, OMEGA ${bossRewardLabel}!)`
+          : `👑 ENEMY LEADER SLAIN: ${name} (+${earnedCredits} Cr & Omega Ammo!)`,
       );
     }
-    else if (isLeader) get().pushFeed(`👑 ENEMY LEADER SLAIN: ${name} (+${earnedCredits} Cr & Supplies!)`);
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
   },

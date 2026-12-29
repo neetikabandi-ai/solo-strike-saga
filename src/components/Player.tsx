@@ -3628,7 +3628,7 @@ export function Player() {
               hitAny = true;
               hitHead = true;
               totalDmg += katanaDmg;
-              if (hurtBot(bot, katanaDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
+              if (hurtBot(bot, katanaDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
             }
           }
           if (runtime.titanMech.active && !runtime.titanMech.defeated && distToGalactus(pos.x, height.current, pos.z) < 12) {
@@ -3725,7 +3725,7 @@ export function Player() {
             if (tHit !== null && tHit <= rangeMax) {
               hitAny = true;
               totalDmg += beamDmg;
-              if (hurtBot(bot, beamDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
+              if (hurtBot(bot, beamDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
             }
           }
           for (const c of runtime.vehicles) {
@@ -3867,7 +3867,7 @@ export function Player() {
             hitAny = true;
             totalDmg += dmg;
             if (head) hitHead = true;
-            if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader });
+            if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
           }
         }
         store.recordShot(hitAny, totalDmg);

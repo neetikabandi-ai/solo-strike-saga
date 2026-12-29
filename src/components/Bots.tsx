@@ -11,6 +11,7 @@ import { SKY_DECK_Y } from "../lib/sky";
 import { sound } from "../lib/sound";
 import { makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, updateHydrofoilSpeed, updateShipSpeed, updateSubmarineSpeed } from "../lib/naval";
 import { STORM_DPS, TEAM_COLORS, useGameStore, type TeamColor, type TopKillerEntry } from "../store/useGameStore";
+import { OMEGA_WEAPON_KINDS } from "../lib/weapons";
 import { Soldier, type SoldierClip } from "./Soldier";
 
 const SIGHT = 55;
@@ -126,6 +127,15 @@ function runEnemyLeaderAbilities(
         bot.leaderOverdriveUntil = runtime.clock + 20;
         store.pushFeed(`⚡ ${bot.name} activated Overdrive!`);
       }
+    } else if (cr >= 220 && Math.random() < 0.45) {
+      bot.leaderCredits = cr - 220;
+      bot.leaderPowerMul = Math.min(1.85, (bot.leaderPowerMul ?? 1.15) + 0.18);
+      if (!bot.omegaWeapon) {
+        bot.omegaWeapon = OMEGA_WEAPON_KINDS[bot.id % OMEGA_WEAPON_KINDS.length];
+      }
+      bot.health = Math.min(bot.maxHealth, bot.health + 80);
+      bot.shield = bot.maxShield;
+      store.pushFeed(`🌟 ${bot.name} forged an OMEGA Weapon!`);
     } else if (cr >= 175 && !engaged && Math.random() < 0.4) {
       bot.leaderCredits = cr - 175;
       bot.leaderPowerMul = Math.min(1.65, (bot.leaderPowerMul ?? 1.15) + 0.14);
@@ -1497,38 +1507,81 @@ export function Bots() {
             detonateDynamite(baitDyn, bot.id, player, runtime.altitude, runtime.driving >= 0 || runtime.tank >= 0, true);
           }
         } else if (engaged && enemyDist < effFireRange) {
-          if (bot.isBoss) {
-            const pCd = (bossPowerCds.current.get(bot.id) ?? 4.5) - dt;
+          if (bot.isBoss || bot.isLeader) {
+            const pCd = (bossPowerCds.current.get(bot.id) ?? 4.2) - dt;
             if (pCd <= 0) {
-              bossPowerCds.current.set(bot.id, 7.5);
-              const pKind = bot.id % 3;
-              if (pKind === 0) {
-                TARGET.set(enemyX, (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.25, enemyZ);
-                addTracer(EYE, TARGET, true, "rail");
-                sound.gunshot("railgun", 0.75);
-                if (fightPlayer) store.damage(24);
-                else if (targetingAlly && fightAlly) hurtAlly(fightAlly, 34, bot.name);
-                else if (foe && hurtBot(foe, 48)) { bot.kills++; store.pushFeed(`${bot.name} (Rail Snipe) eliminated ${foe.name}`); }
-              } else if (pKind === 1 && enemyDist < 28) {
-                runtime.blasts.push({ x: bot.pos.x, y: bot.pos.y + 0.8, z: bot.pos.z, life: 0.8, radius: 22 });
-                sound.explosion("dynamite", toPlayer);
-                if (!playerCloaked && Math.hypot(player.x - bot.pos.x, player.z - bot.pos.z) < 22) store.damage(26);
+              bossPowerCds.current.set(bot.id, (bot.isBoss ? 6.2 : 6.8) * tune.fireRateMul);
+              const omKind = bot.omegaWeapon ?? OMEGA_WEAPON_KINDS[bot.id % OMEGA_WEAPON_KINDS.length]!;
+              const targetY = (fightPlayer ? player.y : targetingAlly ? fightAlly!.pos.y : (foe?.pos.y ?? 0)) + 1.25;
+              TARGET.set(enemyX, targetY, enemyZ);
+              if (omKind === "omegaLaser") {
+                addTracer(EYE, TARGET, true, "omega");
+                sound.gunshot("omegaLaser", 0.8);
+                if (fightPlayer) store.damage(28);
+                else if (targetingAlly && fightAlly) hurtAlly(fightAlly, 42, bot.name);
+                else if (foe && hurtBot(foe, 68)) {
+                  bot.kills++;
+                  if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
+                  store.pushFeed(`${bot.name} (Omega Piercer) eliminated ${foe.name}`);
+                }
+              } else if (omKind === "blackhole") {
+                addTracer(EYE, TARGET, true, "omega");
+                runtime.blasts.push({ x: enemyX, y: targetY, z: enemyZ, life: 0.9, radius: 19 });
+                sound.gunshot("blackhole", 0.85);
+                if (!playerCloaked && Math.hypot(player.x - enemyX, player.z - enemyZ) < 16) store.damage(26);
+                for (const ally of runtime.allies) {
+                  if (ally.alive && Math.hypot(ally.pos.x - enemyX, ally.pos.z - enemyZ) < 16) hurtAlly(ally, 36, bot.name);
+                }
                 for (const o of runtime.bots) {
-                  if (o !== bot && o.alive && (!teamMode || o.team !== bot.team) && Math.hypot(o.pos.x - bot.pos.x, o.pos.z - bot.pos.z) < 22 && hurtBot(o, 65)) {
-                    bot.kills++;
+                  if (o !== bot && o.alive && (!teamMode || o.team !== bot.team) && Math.hypot(o.pos.x - enemyX, o.pos.z - enemyZ) < 16) {
+                    if (hurtBot(o, 65)) {
+                      bot.kills++;
+                      if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
+                    }
                   }
                 }
-              } else if (pKind === 2) {
+              } else if (omKind === "katana") {
+                if (enemyDist < 28) {
+                  const dx = enemyX - bot.pos.x;
+                  const dz = enemyZ - bot.pos.z;
+                  const d = Math.max(1, Math.hypot(dx, dz));
+                  const step = Math.min(12, Math.max(0, d - 2.2));
+                  moveWithCollision(bot.pos, (dx / d) * step, (dz / d) * step, 0.45, bot.pos.y);
+                  bot.pos.y = groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 3);
+                  runtime.slashArcs.push({ id: Date.now() + Math.random(), x: bot.pos.x, y: bot.pos.y, z: bot.pos.z, yaw: bot.yaw, life: 0.28 });
+                }
+                addTracer(EYE, TARGET, true, "omega");
+                sound.gunshot("katana", 0.85);
+                const kDmgP = enemyDist < 28 ? 28 : 20;
+                const kDmgB = enemyDist < 28 ? 72 : 48;
+                if (fightPlayer) store.damage(kDmgP);
+                else if (targetingAlly && fightAlly) hurtAlly(fightAlly, enemyDist < 28 ? 44 : 30, bot.name);
+                else if (foe && hurtBot(foe, kDmgB)) {
+                  bot.kills++;
+                  if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
+                  store.pushFeed(`${bot.name} (Omega Katana) sliced ${foe.name}`);
+                }
+              } else {
                 const dx = enemyX - bot.pos.x;
                 const dz = enemyZ - bot.pos.z;
-                const d = Math.max(1, Math.hypot(dx, dz));
-                sound.missileLaunch();
-                runtime.rockets.push({
-                  id: Date.now() + Math.random(),
-                  x: EYE.x, y: EYE.y + 0.4, z: EYE.z,
-                  vx: (dx / d) * 62, vy: 4.5, vz: (dz / d) * 62,
-                  life: 3.0, shooterBotId: bot.id, shooterAllyId: null,
-                });
+                const baseYaw = Math.atan2(dx, dz);
+                sound.gunshot("swarm", 0.85);
+                addTracer(EYE, TARGET, true, "omega");
+                for (const off of [-0.14, 0, 0.14]) {
+                  const ang = baseYaw + off;
+                  runtime.rockets.push({
+                    id: Date.now() + Math.random() + off,
+                    x: EYE.x,
+                    y: EYE.y + 0.4,
+                    z: EYE.z,
+                    vx: Math.sin(ang) * 64,
+                    vy: 4.5,
+                    vz: Math.cos(ang) * 64,
+                    life: 3.0,
+                    shooterBotId: bot.id,
+                    shooterAllyId: null,
+                  });
+                }
               }
             } else {
               bossPowerCds.current.set(bot.id, pCd);
@@ -1585,9 +1638,9 @@ export function Bots() {
           bot.fireCd = 0.72 + Math.random() * 0.45;
           bot.yaw = turnToward(bot.yaw, Math.atan2(tm.x - bot.pos.x, tm.z - bot.pos.z), 12, dt);
           TARGET.set(tm.x + (Math.random() - 0.5) * 6, tm.y + 42 + (Math.random() - 0.5) * 14, tm.z + (Math.random() - 0.5) * 6);
-          addTracer(EYE, TARGET, !friendlyToPlayer, friendlyToPlayer ? "ally" : "rail");
+          addTracer(EYE, TARGET, !friendlyToPlayer, friendlyToPlayer ? "ally" : bot.omegaWeapon ? "omega" : "rail");
           sound.distantShot(toPlayer);
-          hurtTitanMech(18, friendlyToPlayer);
+          hurtTitanMech(bot.omegaWeapon ? 32 : 18, friendlyToPlayer);
         }
       }
 
@@ -2220,7 +2273,7 @@ export function Bots() {
             TARGET.set(bestB.pos.x, bestB.pos.y + 1.1, bestB.pos.z);
             addTracer(EYE, TARGET, false, "rail");
             sound.distantShot(Math.hypot(tu.x - player.x, tu.z - player.z));
-            if (hurtBot(bestB, 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader });
+            if (hurtBot(bestB, 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader, omegaWeapon: bestB.omegaWeapon });
           } else if (runtime.titanMech.active && !runtime.titanMech.defeated) {
             const tm = runtime.titanMech;
             if (Math.hypot(tm.x - tu.x, tm.z - tu.z) < 165) {
@@ -2288,7 +2341,7 @@ export function Bots() {
           EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
           TARGET.set(aaBot.pos.x, aaBot.pos.y + 1.2, aaBot.pos.z);
           addTracer(EYE, TARGET, false, "omega");
-          if (hurtBot(aaBot, 95)) store.addKill(aaBot.name, { isBoss: aaBot.isBoss, isLeader: aaBot.isLeader });
+          if (hurtBot(aaBot, 95)) store.addKill(aaBot.name, { isBoss: aaBot.isBoss, isLeader: aaBot.isLeader, omegaWeapon: aaBot.omegaWeapon });
         } else if (runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - sc.x, runtime.titanMech.z - sc.z) < 230) {
           EYE.set(sc.x, sc.y + sc.deckY + 6, sc.z);
           TARGET.set(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z);
@@ -2727,6 +2780,12 @@ function BotView({ bot }: { bot: Bot }) {
         <mesh position={[0, 2.62, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.25, 0.045, 6, 16]} />
           <meshBasicMaterial color="#facc15" toneMapped={false} />
+        </mesh>
+      )}
+      {bot.omegaWeapon && (
+        <mesh position={[0, 2.48, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.28, 0.032, 6, 16]} />
+          <meshBasicMaterial color="#ec4899" toneMapped={false} />
         </mesh>
       )}
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>
