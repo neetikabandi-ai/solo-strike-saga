@@ -253,8 +253,8 @@ export function Bots() {
     const playerTeam = store.playerTeam;
     const tribeOrder = store.tribeOrder;
     const onlyVehicles = store.onlyVehiclesMode;
-    const effSight = teamMode ? TEAM_SIGHT : juggernautMode && crown.holderKind === "player" ? 115 : SIGHT;
-    const effFireRange = teamMode ? TEAM_FIRE_RANGE : FIRE_RANGE;
+    const effSight = teamMode ? TEAM_SIGHT : juggernautMode && crown.holderKind === "player" ? 145 : SIGHT;
+    const effFireRange = teamMode ? TEAM_FIRE_RANGE : juggernautMode && crown.holderKind === "player" ? 68 : FIRE_RANGE;
     const teamAlive: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
     let aliveBots = 0;
 
@@ -352,10 +352,18 @@ export function Bots() {
         !rayBlocked(EYE, RAY, dist - 0.6);
 
       // find / keep a bot target (O(1) lookup + throttled bounding scan for 500-bot perf)
-      let foe = bot.target >= 0 ? runtime.bots[bot.target] : undefined;
+      const hunterVsPlayer = juggernautMode && crown.holderKind === "player";
+      const hunterVsCrownBot = juggernautMode && crown.holderKind === "bot" && crown.holderBotId !== bot.id;
+      let foe = hunterVsPlayer
+        ? undefined
+        : hunterVsCrownBot
+          ? runtime.bots[crown.holderBotId]
+          : bot.target >= 0
+            ? runtime.bots[bot.target]
+            : undefined;
       if (foe && (!foe.alive || !foe.landed || (teamMode && foe.team === bot.team))) foe = undefined;
       bot.scan -= dt;
-      if (!foe && bot.scan <= 0) {
+      if (!hunterVsPlayer && !hunterVsCrownBot && !foe && bot.scan <= 0) {
         const farPerf = toPlayer > 280 && !bot.isBoss && !bot.isLeader;
         bot.scan = farPerf ? 0.55 + Math.random() * 0.45 : teamMode ? 0.2 + Math.random() * 0.2 : 0.28 + Math.random() * 0.35;
         bot.target = -1;
@@ -450,6 +458,7 @@ export function Bots() {
 
       // --- pick a destination -------------------------------------
       bot.repath -= dt;
+      if (juggernautMode) bot.repath = Math.min(bot.repath, 0.85);
       const zoneDx = bot.pos.x - store.zoneX;
       const zoneDz = bot.pos.z - store.zoneZ;
       const zoneDist = Math.hypot(zoneDx, zoneDz);
@@ -1268,7 +1277,8 @@ export function Bots() {
         DIR.normalize();
         const megaBoost = currentMap === "mega" ? 1.45 : 1;
         const leaderBoost = bot.isLeader && (bot.leaderOverdriveUntil ?? -1) > runtime.clock ? 1.62 : bot.isLeader ? 1.2 : 1;
-        const sp = (outside ? BOT_SPEED * (teamMode ? 1.85 : 1.7) : mustRotate || lowHp ? BOT_SPEED * (teamMode ? 1.55 : 1.4) : BOT_SPEED * (teamMode ? 1.28 : 1)) * megaBoost * leaderBoost;
+        const juggHuntBoost = juggernautMode && (crown.holderKind === "player" || crown.holderKind === "none") ? 1.48 : 1;
+        const sp = (outside ? BOT_SPEED * (teamMode ? 1.85 : 1.7) : mustRotate || lowHp ? BOT_SPEED * (teamMode ? 1.55 : 1.4) : BOT_SPEED * (teamMode ? 1.28 : 1)) * megaBoost * leaderBoost * juggHuntBoost;
         const bx = bot.pos.x, bz = bot.pos.z;
         const tryX = bot.pos.x + DIR.x * sp * dt;
         const tryZ = bot.pos.z + DIR.z * sp * dt;
@@ -1654,7 +1664,7 @@ export function Bots() {
                   bot.kills++;
                   if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
                   if (juggernautMode && crown.holderKind === "bot" && crown.holderBotId === bot.id) {
-                    crown.botScore = Math.min(250, crown.botScore + 20);
+                    crown.botScore = Math.min(450, crown.botScore + 25);
                   }
                   store.pushFeed(`${bot.name} eliminated ${foe.name}`);
                   if (bot.target === foe.id) bot.target = -1;

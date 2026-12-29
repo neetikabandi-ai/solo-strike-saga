@@ -870,7 +870,7 @@ export function initRun() {
   const isTutorialBotMode = state.battleMode === "tutorial";
   const isJuggernautMode = state.battleMode === "juggernaut";
   const totalBots = isTutorialBotMode ? 8 : isJuggernautMode ? Math.min(48, getTotalBots(currentMap)) : isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
-  const bossCount = isTutorialBotMode ? 0 : isJuggernautMode ? Math.min(2, Math.max(0, totalBots)) : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
+  const bossCount = isTutorialBotMode ? 0 : isJuggernautMode ? Math.min(4, Math.max(0, totalBots)) : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
@@ -878,16 +878,7 @@ export function initRun() {
   const initTeamCounts: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
   const assignedLeaders = new Set<TeamColor>();
 
-  runtime.bots = Array.from({ length: totalBots }, (_, i) => {
-    const isBoss = i >= totalBots - bossCount;
-    const teamIdx = i % 4;
-    const team: TeamColor | null = isTeamBattle ? TEAMS[teamIdx]! : null;
-    if (team) initTeamCounts[team]++;
-    const isLeader = isTeamBattle && !isBoss && !!team && team !== state.playerTeam && !assignedLeaders.has(team);
-    if (isLeader && team) assignedLeaders.add(team);
-    let tx: number;
-    let tz: number;
-    if (isJuggernautMode) {
+  if (isJuggernautMode) {
     const crHint = currentMap === "sky" ? SKY_DECK_Y + 4 : currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : 24;
     const crSpot = findFree(0, 0, 1.5, crHint);
     const crY = Math.max(currentMap === "sky" ? SKY_DECK_Y : 0, groundAt(crSpot.x, crSpot.z, crHint + 6));
@@ -910,7 +901,21 @@ export function initRun() {
     });
   }
 
-  if (isTutorialBotMode) {
+  runtime.bots = Array.from({ length: totalBots }, (_, i) => {
+    const isBoss = i >= totalBots - bossCount;
+    const teamIdx = i % 4;
+    const team: TeamColor | null = isTeamBattle ? TEAMS[teamIdx]! : null;
+    if (team) initTeamCounts[team]++;
+    const isLeader = isTeamBattle && !isBoss && !!team && team !== state.playerTeam && !assignedLeaders.has(team);
+    if (isLeader && team) assignedLeaders.add(team);
+    let tx: number;
+    let tz: number;
+    if (isJuggernautMode) {
+      const ang = (i / Math.max(1, totalBots)) * Math.PI * 2 + (i % 3) * 0.25;
+      const rad = i < 14 || isBoss ? 22 + (i % 7) * 9 : 75 + ((i - 14) / Math.max(1, totalBots - 14)) * Math.min(180, halfSpread * 0.55);
+      tx = Math.cos(ang) * rad;
+      tz = Math.sin(ang) * rad;
+    } else if (isTutorialBotMode) {
       const ang = (i / Math.max(1, totalBots)) * Math.PI * 2;
       const rad = 38 + (i % 3) * 20;
       tx = Math.cos(ang) * rad;
@@ -966,7 +971,7 @@ export function initRun() {
             : 0;
     const projT = THREE.MathUtils.clamp(((spot.x - b.sx) * busDx + (spot.z - b.sz) * busDz) / busLen2, 0.04, 0.9);
     const jumpT = isTutorialBotMode ? 0.12 : THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
-    const jumpAt = isTutorialBotMode ? 0.4 + i * 0.15 : jumpT * b.dur;
+    const jumpAt = isTutorialBotMode ? 0.4 + i * 0.15 : isJuggernautMode ? 0.25 + (i % 10) * 0.25 : jumpT * b.dur;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     const maxHealth = isTutorialBotMode ? 120 : Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : isLeader ? 650 : BOT_MAX_HEALTH) * tune.hpMul);
     const maxShield = isTutorialBotMode ? 0 : Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : isLeader ? 300 : BOT_MAX_SHIELD) * tune.hpMul);
@@ -2747,7 +2752,11 @@ export function tickOmegaCrown(dt: number, matchActive: boolean) {
     const dk = store.kills - cr.lastPlayerKills;
     cr.lastPlayerKills = store.kills;
     if (cr.holderKind === "player") {
-      cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + dk * 25);
+      cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + dk * 15);
+      useGameStore.setState({
+        health: Math.min(100, store.health + dk * 20),
+        shield: Math.min(100, store.shield + dk * 20),
+      });
     }
   }
 
@@ -2788,7 +2797,7 @@ export function tickOmegaCrown(dt: number, matchActive: boolean) {
     cr.x = runtime.player.x;
     cr.y = runtime.altitude;
     cr.z = runtime.player.z;
-    cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + 5 * dt);
+    cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + 3 * dt);
     if (cr.playerScore >= CROWN_TARGET_SCORE) {
       sound.matchResult(true);
       store.recordCareerEnd(true);
@@ -2806,7 +2815,7 @@ export function tickOmegaCrown(dt: number, matchActive: boolean) {
       cr.y = hb.pos.y;
       cr.z = hb.pos.z;
       cr.bestBotName = hb.name;
-      cr.botScore = Math.min(CROWN_TARGET_SCORE, cr.botScore + 4 * dt);
+      cr.botScore = Math.min(CROWN_TARGET_SCORE, cr.botScore + 4.5 * dt);
       if (cr.botScore >= CROWN_TARGET_SCORE) {
         sound.matchResult(false);
         store.recordCareerEnd(false);

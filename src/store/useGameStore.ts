@@ -8,7 +8,7 @@ export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" 
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
 export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "juggernaut";
-export const CROWN_TARGET_SCORE = 250;
+export const CROWN_TARGET_SCORE = 450;
 
 export const TUTORIAL_STEPS = [
   { key: "bus_drop", title: "Skydive In", text: "Welcome Cadet! Press [SPACE] (or tap UP) to jump from the Battle Bus and land safely." },
