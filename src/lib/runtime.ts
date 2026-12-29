@@ -6,7 +6,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeBusterMechs, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type BusterMech, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerMatchClockHook, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { CROWN_TARGET_SCORE, getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerMatchClockHook, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { OMEGA_WEAPON_KINDS, RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
 
@@ -384,6 +384,20 @@ export const runtime = {
   shake: 0,
   meteorCd: 18,
   starVersion: 0,
+  omegaCrown: {
+    active: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    holderKind: "none" as "none" | "player" | "bot",
+    holderBotId: -1,
+    playerScore: 0,
+    botScore: 0,
+    bestBotName: "",
+    botPickCd: 0,
+    lastPlayerKills: 0,
+    hudAccum: 0,
+  },
   zoneCreditAccum: 0,
   zoneDropAccum: 0,
   shopOpen: false,
@@ -533,6 +547,20 @@ export function initRun() {
   runtime.shake = 0;
   runtime.meteorCd = 18;
   runtime.starVersion++;
+  runtime.omegaCrown = {
+    active: state.battleMode === "juggernaut",
+    x: 0,
+    y: 0,
+    z: 0,
+    holderKind: "none",
+    holderBotId: -1,
+    playerScore: 0,
+    botScore: 0,
+    bestBotName: "",
+    botPickCd: 0,
+    lastPlayerKills: 0,
+    hudAccum: 0,
+  };
   runtime.gunshipUntil = -1;
   runtime.gunshipCd = 0;
   runtime.zoneCreditAccum = 0;
@@ -840,8 +868,9 @@ export function initRun() {
   const isTeamBattle = state.battleMode === "team";
   const isBossRush = state.battleMode === "rush";
   const isTutorialBotMode = state.battleMode === "tutorial";
-  const totalBots = isTutorialBotMode ? 8 : isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
-  const bossCount = isTutorialBotMode ? 0 : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
+  const isJuggernautMode = state.battleMode === "juggernaut";
+  const totalBots = isTutorialBotMode ? 8 : isJuggernautMode ? Math.min(48, getTotalBots(currentMap)) : isBossRush ? 12 : (state.customBotCount ?? getTotalBots(currentMap));
+  const bossCount = isTutorialBotMode ? 0 : isJuggernautMode ? Math.min(2, Math.max(0, totalBots)) : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
@@ -858,7 +887,30 @@ export function initRun() {
     if (isLeader && team) assignedLeaders.add(team);
     let tx: number;
     let tz: number;
-    if (isTutorialBotMode) {
+    if (isJuggernautMode) {
+    const crHint = currentMap === "sky" ? SKY_DECK_Y + 4 : currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : 24;
+    const crSpot = findFree(0, 0, 1.5, crHint);
+    const crY = Math.max(currentMap === "sky" ? SKY_DECK_Y : 0, groundAt(crSpot.x, crSpot.z, crHint + 6));
+    runtime.omegaCrown.x = crSpot.x;
+    runtime.omegaCrown.y = crY;
+    runtime.omegaCrown.z = crSpot.z;
+    useGameStore.setState({
+      crownState: {
+        holderKind: "none",
+        holderName: "Unclaimed",
+        holderId: -1,
+        x: crSpot.x,
+        y: crY,
+        z: crSpot.z,
+        playerScore: 0,
+        botTopScore: 0,
+        targetScore: CROWN_TARGET_SCORE,
+      },
+      crownHolderPower: false,
+    });
+  }
+
+  if (isTutorialBotMode) {
       const ang = (i / Math.max(1, totalBots)) * Math.PI * 2;
       const rad = 38 + (i % 3) * 20;
       tx = Math.cos(ang) * rad;
@@ -1100,6 +1152,29 @@ export function initRun() {
       const bot = runtime.bots[i]!;
       summonRandomVehicleForBot(bot, bot.dropX, bot.dropY, bot.dropZ, false);
     }
+  }
+
+  if (isJuggernautMode) {
+    const crHint = currentMap === "sky" ? SKY_DECK_Y + 4 : currentMap === "backrooms" ? BACKROOMS_TOP_Y + 2 : 24;
+    const crSpot = findFree(0, 0, 1.5, crHint);
+    const crY = Math.max(currentMap === "sky" ? SKY_DECK_Y : 0, groundAt(crSpot.x, crSpot.z, crHint + 6));
+    runtime.omegaCrown.x = crSpot.x;
+    runtime.omegaCrown.y = crY;
+    runtime.omegaCrown.z = crSpot.z;
+    useGameStore.setState({
+      crownState: {
+        holderKind: "none",
+        holderName: "Unclaimed",
+        holderId: -1,
+        x: crSpot.x,
+        y: crY,
+        z: crSpot.z,
+        playerScore: 0,
+        botTopScore: 0,
+        targetScore: CROWN_TARGET_SCORE,
+      },
+      crownHolderPower: false,
+    });
   }
 
   if (isTutorialBotMode) {
@@ -2645,9 +2720,127 @@ export function hurtBot(bot: Bot, n: number): boolean {
     if (store.tpRequest?.botId === bot.id) {
       useGameStore.setState({ tpRequest: null });
     }
+    if (runtime.omegaCrown.active && runtime.omegaCrown.holderKind === "bot" && runtime.omegaCrown.holderBotId === bot.id) {
+      const cy = Math.max(0, groundAt(bot.pos.x, bot.pos.z, bot.pos.y + 4));
+      runtime.omegaCrown.holderKind = "none";
+      runtime.omegaCrown.holderBotId = -1;
+      runtime.omegaCrown.x = bot.pos.x;
+      runtime.omegaCrown.y = cy;
+      runtime.omegaCrown.z = bot.pos.z;
+      runtime.omegaCrown.botPickCd = 1.8;
+      addShockwave(bot.pos.x, cy + 0.3, bot.pos.z, 18, "#facc15", 0.7);
+      sound.bossAlert();
+      store.pushFeed(`👑 ${bot.name} FELL! The Omega Crown is dropped & up for grabs!`);
+    }
     return true;
   }
   return false;
+}
+
+export function tickOmegaCrown(dt: number, matchActive: boolean) {
+  const store = useGameStore.getState();
+  const cr = runtime.omegaCrown;
+  if (!cr.active || store.battleMode !== "juggernaut" || !matchActive) return;
+
+  cr.botPickCd = Math.max(0, cr.botPickCd - dt);
+  if (store.kills > cr.lastPlayerKills) {
+    const dk = store.kills - cr.lastPlayerKills;
+    cr.lastPlayerKills = store.kills;
+    if (cr.holderKind === "player") {
+      cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + dk * 25);
+    }
+  }
+
+  if (cr.holderKind === "none") {
+    const pDist = Math.hypot(runtime.player.x - cr.x, runtime.player.z - cr.z);
+    if (pDist < 4.5 && Math.abs(runtime.altitude - cr.y) < 6) {
+      cr.holderKind = "player";
+      cr.holderBotId = -1;
+      store.grantSpecialWeapon("blackhole", "Omega Crown");
+      store.grantSpecialWeapon("omegaLaser", "Omega Crown");
+      store.grantSpecialWeapon("katana", "Omega Crown");
+      store.grantSpecialWeapon("swarm", "Omega Crown");
+      useGameStore.setState({ health: 100, shield: 100, crownHolderPower: true });
+      addShockwave(cr.x, cr.y + 0.3, cr.z, 16, "#facc15", 0.65);
+      addCameraShake(0.25);
+      sound.bossAlert();
+      store.pushFeed(`👑 YOU CLAIMED THE OMEGA CROWN! Reach ${CROWN_TARGET_SCORE} pts while everyone hunts you!`);
+    } else if (cr.botPickCd <= 0) {
+      for (const b of runtime.bots) {
+        if (!b.alive || !b.landed) continue;
+        if (Math.hypot(b.pos.x - cr.x, b.pos.z - cr.z) < 4.8 && Math.abs(b.pos.y - cr.y) < 6) {
+          cr.holderKind = "bot";
+          cr.holderBotId = b.id;
+          b.isBoss = true;
+          b.maxHealth = Math.max(b.maxHealth, 1200);
+          b.health = b.maxHealth;
+          b.maxShield = Math.max(b.maxShield, 500);
+          b.shield = b.maxShield;
+          if (!b.omegaWeapon) b.omegaWeapon = OMEGA_WEAPON_KINDS[b.id % OMEGA_WEAPON_KINDS.length];
+          addShockwave(b.pos.x, b.pos.y + 0.3, b.pos.z, 16, "#facc15", 0.65);
+          sound.bossAlert();
+          store.pushFeed(`👑 ${b.name} claimed the OMEGA CROWN! Hunt them down!`);
+          break;
+        }
+      }
+    }
+  } else if (cr.holderKind === "player") {
+    cr.x = runtime.player.x;
+    cr.y = runtime.altitude;
+    cr.z = runtime.player.z;
+    cr.playerScore = Math.min(CROWN_TARGET_SCORE, cr.playerScore + 5 * dt);
+    if (cr.playerScore >= CROWN_TARGET_SCORE) {
+      sound.matchResult(true);
+      store.recordCareerEnd(true);
+      useGameStore.setState({ phase: "won", alive: 1 });
+      return;
+    }
+  } else if (cr.holderKind === "bot") {
+    const hb = runtime.bots[cr.holderBotId];
+    if (!hb || !hb.alive) {
+      cr.holderKind = "none";
+      cr.holderBotId = -1;
+      cr.botPickCd = 1.8;
+    } else {
+      cr.x = hb.pos.x;
+      cr.y = hb.pos.y;
+      cr.z = hb.pos.z;
+      cr.bestBotName = hb.name;
+      cr.botScore = Math.min(CROWN_TARGET_SCORE, cr.botScore + 4 * dt);
+      if (cr.botScore >= CROWN_TARGET_SCORE) {
+        sound.matchResult(false);
+        store.recordCareerEnd(false);
+        store.pushFeed(`👑 ${hb.name} reached ${CROWN_TARGET_SCORE} Crown Points!`);
+        useGameStore.setState({ phase: "dead" });
+        return;
+      }
+    }
+  }
+
+  cr.hudAccum += dt;
+  if (cr.hudAccum >= 0.2) {
+    cr.hudAccum = 0;
+    const holderName =
+      cr.holderKind === "player"
+        ? "YOU"
+        : cr.holderKind === "bot"
+          ? (runtime.bots[cr.holderBotId]?.name ?? cr.bestBotName ?? "Bot Juggernaut")
+          : "Unclaimed";
+    useGameStore.setState({
+      crownHolderPower: cr.holderKind === "player",
+      crownState: {
+        holderKind: cr.holderKind,
+        holderName,
+        holderId: cr.holderBotId,
+        x: cr.x,
+        y: cr.y,
+        z: cr.z,
+        playerScore: Math.floor(cr.playerScore),
+        botTopScore: Math.floor(cr.botScore),
+        targetScore: CROWN_TARGET_SCORE,
+      },
+    });
+  }
 }
 
 export function hurtAlly(ally: AllyBot, n: number, killerLabel?: string): boolean {

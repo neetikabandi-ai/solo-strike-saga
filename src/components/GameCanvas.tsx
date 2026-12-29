@@ -13,7 +13,7 @@ import { Ground, Structures } from "./Terrain";
 import { Tracers } from "./Tracers";
 import { BattleBus } from "./BattleBus";
 import { ViewModel } from "./ViewModel";
-import { AirSupportGunship, AirportAircraft, AmbientVfxMotes, BlackHoleVortexes, BreakableDebris, BusterMechs, CaptureZones, Deployables, Dynamites, EmpPulses, FuelStations, GalactusEyeLasers, GliderAvatar, IronManSuitMesh, KatanaSlashes, LaunchPads, MaglevTrain, MeteorsAndStars, OmegaChests, PlayerCombatAura, Rockets, ShockwaveRings, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
+import { AirSupportGunship, AirportAircraft, AmbientVfxMotes, BlackHoleVortexes, BreakableDebris, BusterMechs, CaptureZones, Deployables, Dynamites, EmpPulses, FuelStations, GalactusEyeLasers, GliderAvatar, IronManSuitMesh, KatanaSlashes, LaunchPads, MaglevTrain, MeteorsAndStars, OmegaChests, OmegaCrownWorldItem, PlayerCombatAura, Rockets, ShockwaveRings, SupplyDrops, Tanks, TitanMechWorldEvent, Vehicles, WingmanDrone } from "./Extras";
 import { Aircraft, Beacons, Nukes, SkyDreadnought, TransitFleet, VehicleAbilityFx } from "./Fleet";
 import { HydrofoilFleet, NavalScene } from "./NavalScene";
 import { Zone } from "./Zone";
@@ -303,6 +303,7 @@ export function GameCanvas() {
           <TitanMechWorldEvent />
           <GalactusEyeLasers />
           <OmegaChests />
+          <OmegaCrownWorldItem />
           <BlackHoleVortexes />
           <SkyDreadnought />
           <VehicleAbilityFx />

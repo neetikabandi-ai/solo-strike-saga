@@ -1925,13 +1925,13 @@ export function PlayerCombatAura() {
     const active =
       st.phase === "playing" &&
       st.vfxQuality === "high" &&
-      (st.relics.length > 0 || st.overdriveLeft > 0 || st.overchargeLeft > 0 || st.inIronMan || st.gravityPulseActive);
+      (st.relics.length > 0 || st.overdriveLeft > 0 || st.overchargeLeft > 0 || st.inIronMan || st.gravityPulseActive || st.crownHolderPower);
     if (!grp.current) return;
     grp.current.visible = active;
     if (!active) return;
     const t = clock.elapsedTime;
     grp.current.position.set(runtime.player.x, runtime.altitude + 0.1, runtime.player.z);
-    const col = st.inIronMan ? "#facc15" : st.overchargeLeft > 0 ? "#ec4899" : st.overdriveLeft > 0 ? "#22d3ee" : "#a855f7";
+    const col = st.crownHolderPower ? "#facc15" : st.inIronMan ? "#facc15" : st.overchargeLeft > 0 ? "#ec4899" : st.overdriveLeft > 0 ? "#22d3ee" : "#a855f7";
     if (inner.current) {
       inner.current.rotation.z = t * 2.6;
       const m = inner.current.material as THREE.MeshBasicMaterial;
@@ -2008,6 +2008,48 @@ export function AmbientVfxMotes({ mapId }: { mapId: MapId }) {
       <octahedronGeometry args={[1, 0]} />
       <meshBasicMaterial color={color} transparent opacity={0.72} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
     </instancedMesh>
+  );
+}
+
+/** Floating Golden Omega Crown & Sky Beacon for Omega Juggernaut mode. */
+export function OmegaCrownWorldItem() {
+  const grp = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const beacon = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const cr = runtime.omegaCrown;
+    const st = useGameStore.getState();
+    const visible = cr.active && st.battleMode === "juggernaut" && (st.phase === "playing" || st.phase === "dive" || st.phase === "bus");
+    if (!grp.current) return;
+    grp.current.visible = visible;
+    if (!visible) return;
+    const t = clock.elapsedTime;
+    const yOff = cr.holderKind === "none" ? 1.5 + Math.sin(t * 3.5) * 0.25 : cr.holderKind === "bot" ? 3.55 : 2.35;
+    grp.current.position.set(cr.x, cr.y + yOff, cr.z);
+    grp.current.rotation.y = t * 2.2;
+    if (ring.current) {
+      ring.current.rotation.z = -t * 1.8;
+      ring.current.scale.setScalar(1 + Math.sin(t * 5) * 0.1);
+    }
+    if (beacon.current) {
+      beacon.current.visible = cr.holderKind !== "player";
+    }
+  });
+  return (
+    <group ref={grp} visible={false}>
+      <mesh>
+        <octahedronGeometry args={[0.62, 0]} />
+        <meshBasicMaterial color="#fde047" toneMapped={false} />
+      </mesh>
+      <mesh ref={ring} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.92, 0.09, 8, 20]} />
+        <meshBasicMaterial color="#f59e0b" toneMapped={false} />
+      </mesh>
+      <mesh ref={beacon} position={[0, 120, 0]}>
+        <cylinderGeometry args={[0.45, 1.1, 240, 10, 1, true]} />
+        <meshBasicMaterial color="#facc15" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+      </mesh>
+    </group>
   );
 }
 

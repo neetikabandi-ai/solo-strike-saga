@@ -7,7 +7,8 @@ import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team" | "rush" | "tutorial";
+export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "juggernaut";
+export const CROWN_TARGET_SCORE = 250;
 
 export const TUTORIAL_STEPS = [
   { key: "bus_drop", title: "Skydive In", text: "Welcome Cadet! Press [SPACE] (or tap UP) to jump from the Battle Bus and land safely." },
@@ -237,6 +238,18 @@ type Data = {
   tutorialStep: number;
   tutorialStepJustCleared: boolean;
   damagePopups: DamagePopup[];
+  crownState: null | {
+    holderKind: "none" | "player" | "bot";
+    holderName: string;
+    holderId: number;
+    x: number;
+    y: number;
+    z: number;
+    playerScore: number;
+    botTopScore: number;
+    targetScore: number;
+  };
+  crownHolderPower: boolean;
 };
 
 type GameState = Data & {
@@ -350,8 +363,9 @@ function initial(
   vehicleMode: VehicleMode = "all",
 ): Data {
   const isTutorial = battleMode === "tutorial";
+  const isJuggernaut = battleMode === "juggernaut";
   const isBalancedNormal = vehicleMode === "normal" && battleMode !== "rush" && !isTutorial;
-  const totalBots = isTutorial ? 8 : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
+  const totalBots = isTutorial ? 8 : isJuggernaut ? Math.min(48, getTotalBots(mapId)) : battleMode === "rush" ? 12 : (botOverride ?? getTotalBots(mapId));
   return {
     health: 100,
     shield: 0,
@@ -461,6 +475,20 @@ function initial(
     tutorialStep: 0,
     tutorialStepJustCleared: false,
     damagePopups: [],
+    crownState: isJuggernaut
+      ? {
+          holderKind: "none",
+          holderName: "Unclaimed",
+          holderId: -1,
+          x: 0,
+          y: 0,
+          z: 0,
+          playerScore: 0,
+          botTopScore: 0,
+          targetScore: CROWN_TARGET_SCORE,
+        }
+      : null,
+    crownHolderPower: false,
   };
 }
 
@@ -584,7 +612,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
         ...(st.phase === "menu"
           ? {
-              alive: battleMode === "tutorial" ? 9 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
+              alive: battleMode === "tutorial" ? 9 : battleMode === "juggernaut" ? Math.min(48, getTotalBots(st.mapId)) + 1 : battleMode === "rush" ? 13 : (st.customBotCount ?? getTotalBots(st.mapId)) + 1,
               slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
               jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },

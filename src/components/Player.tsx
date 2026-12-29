@@ -2977,10 +2977,13 @@ export function Player() {
 
     if (store.relics.includes("aegis") && store.inZone && store.shield < 100) {
       const nextSh = Math.min(100, store.shield + 3 * dt);
-      if (Math.floor(nextSh) !== Math.floor(store.shield) || nextSh >= 100) {
-        set({ shield: nextSh });
-      } else {
-        set({ shield: nextSh });
+      set({ shield: nextSh });
+    }
+    if (store.crownHolderPower) {
+      const nextSh = Math.min(100, store.shield + 12 * dt);
+      const nextHp = Math.min(100, store.health + 6 * dt);
+      if (nextSh !== store.shield || nextHp !== store.health) {
+        set({ shield: nextSh, health: nextHp });
       }
     }
 
@@ -2989,7 +2992,7 @@ export function Player() {
       const overdriveActive = runtime.overdriveUntil > runtime.clock;
       const jetFlying = runtime.jetpackActive && (runtime.jetpackFuel > 0 || overdriveActive);
       const sprinting = k.has("ShiftLeft") && fwd > 0 && !aiming && !crouching && useT.current <= 0;
-      const thrusterMul = store.relics.includes("thruster") ? 1.28 : 1;
+      const thrusterMul = (store.relics.includes("thruster") ? 1.28 : 1) * (store.crownHolderPower ? 1.35 : 1);
       const speed = (jetFlying ? (overdriveActive ? JETPACK_SPEED * 1.333 : JETPACK_SPEED) : crouching ? CROUCH : aiming ? ADS : sprinting ? SPRINT : useT.current > 0 ? ADS : WALK) * thrusterMul;
       MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
       moving = MOVE.lengthSq() > 0;
@@ -3651,7 +3654,7 @@ export function Player() {
         let hitHead = false;
         let totalDmg = 0;
         if (w.kind === "katana") {
-          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1) * (store.crownHolderPower ? 1.35 : 1);
           const katanaDmg = spec.dmg * RARITY[w.rarity]!.mul * (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           const dashStep = 14;
           moveWithCollision(pos, AIM.x * dashStep, AIM.z * dashStep, 0.45, height.current);
@@ -3763,7 +3766,7 @@ export function Player() {
           const rangeMax = spec.range;
           HIT.copy(EYE).addScaledVector(AIM, rangeMax);
           addTracer(MUZ, HIT, false, "omega");
-          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1) * (store.crownHolderPower ? 1.35 : 1);
           const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           const beamDmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul;
           for (const bot of runtime.bots) {
@@ -3884,7 +3887,7 @@ export function Player() {
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
-          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1);
+          const zoneDmgMul = (store.battleMode === "team" && store.teamZonesOwned >= 2 ? 1.2 : 1) * (store.relics.includes("fury") ? 1.2 : 1) * (store.crownHolderPower ? 1.35 : 1);
           const ocMul = (ocActiveNow ? 1.35 : 1) * zoneDmgMul;
           if (dynCloser && !blocked) {
             detonateDynamite(dynHit.dynamite, null, pos, height.current, false, true);

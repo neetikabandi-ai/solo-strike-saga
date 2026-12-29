@@ -1749,12 +1749,13 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
             {(
               [
                 ["royale", "🏆 Battle Royale"],
                 ["team", "⚔️ Team Battle (4 Teams)"],
                 ["rush", "💀 Boss Rush (5 Waves)"],
+                ["juggernaut", "👑 Omega Juggernaut"],
                 ["tutorial", "🎓 Tutorial Mode"],
               ] as const
             ).map(([bm, label]) => (
@@ -1766,7 +1767,9 @@ export function HUD() {
                   s.battleMode === bm
                     ? bm === "tutorial"
                       ? "border-emerald-400 bg-emerald-500 text-black"
-                      : "border-amber-400 bg-amber-500 text-black"
+                      : bm === "juggernaut"
+                        ? "border-yellow-300 bg-yellow-400 text-black"
+                        : "border-amber-400 bg-amber-500 text-black"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -2187,7 +2190,9 @@ export function HUD() {
       lines.push(
         s.battleMode === "tutorial"
           ? `🎙️ "TRAINING GRADUATED in ${durStr}! Cadet mastered movement, jetpacks, building, shopping, vehicles, and eliminated ${s.kills} targets!"`
-          : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
+          : s.battleMode === "juggernaut"
+            ? `🎙️ "ALL HAIL THE OMEGA JUGGERNAUT in ${mapTitle}! Holding the Crown against the entire lobby with ${s.kills} eliminations for a ${durStr} win!"`
+            : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
       );
     } else {
       lines.push(
@@ -2254,7 +2259,7 @@ export function HUD() {
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
-            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -2852,6 +2857,44 @@ export function HUD() {
             >
               {s.tutorialStepJustCleared ? "✅ NICE! NEXT…" : "⏳ Try it now"}
             </span>
+          </div>
+        </div>
+      )}
+      {s.battleMode === "juggernaut" && s.crownState && (
+        <div className="pointer-events-none fixed left-1/2 top-2 z-20 w-[min(84vw,380px)] -translate-x-1/2 rounded-xl border-2 border-yellow-400/85 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xs sm:top-3">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-black">
+            <span className={s.crownState.holderKind === "player" ? "animate-pulse text-yellow-300" : s.crownState.holderKind === "bot" ? "text-rose-300" : "text-amber-300"}>
+              {s.crownState.holderKind === "player"
+                ? "👑 YOU ARE THE OMEGA JUGGERNAUT!"
+                : s.crownState.holderKind === "bot"
+                  ? `👑 JUGGERNAUT: ${s.crownState.holderName}`
+                  : "👑 OMEGA CROWN DROPPED — GRAB IT!"}
+            </span>
+            {s.crownState.holderKind !== "player" && (
+              <span className="shrink-0 rounded bg-yellow-400/20 px-1.5 py-0.5 text-[10px] text-yellow-200">
+                {Math.round(Math.hypot(s.crownState.x - runtime.player.x, s.crownState.z - runtime.player.z))}m
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-2 text-[10px] font-bold">
+            <div>
+              <div className="flex justify-between text-yellow-300">
+                <span>YOU</span>
+                <span>{s.crownState.playerScore}/{s.crownState.targetScore}</span>
+              </div>
+              <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-black/60">
+                <div className="h-full bg-yellow-400 transition-all" style={{ width: `${Math.min(100, (s.crownState.playerScore / s.crownState.targetScore) * 100)}%` }} />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-rose-300">
+                <span>RIVAL</span>
+                <span>{s.crownState.botTopScore}/{s.crownState.targetScore}</span>
+              </div>
+              <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-black/60">
+                <div className="h-full bg-rose-500 transition-all" style={{ width: `${Math.min(100, (s.crownState.botTopScore / s.crownState.targetScore) * 100)}%` }} />
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -243,14 +243,17 @@ export function Bots() {
     if (matchActive && runtime.grace > 0) runtime.grace -= dt;
     if (matchActive && currentMap === "backrooms") updateBackroomsFlow(store.zoneX, store.zoneZ);
     tickCaptureZones(dt, matchActive);
+    tickOmegaCrown(dt, matchActive);
 
     const player = runtime.player;
     const tune = DIFFICULTY_TUNING[store.difficulty];
     const teamMode = store.battleMode === "team";
+    const juggernautMode = store.battleMode === "juggernaut";
+    const crown = runtime.omegaCrown;
     const playerTeam = store.playerTeam;
     const tribeOrder = store.tribeOrder;
     const onlyVehicles = store.onlyVehiclesMode;
-    const effSight = teamMode ? TEAM_SIGHT : SIGHT;
+    const effSight = teamMode ? TEAM_SIGHT : juggernautMode && crown.holderKind === "player" ? 115 : SIGHT;
     const effFireRange = teamMode ? TEAM_FIRE_RANGE : FIRE_RANGE;
     const teamAlive: Record<TeamColor, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
     let aliveBots = 0;
@@ -638,6 +641,20 @@ export function Bots() {
               const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
               const pushR = Math.min(store.zoneRadius * 0.45, 300);
               bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
+            }
+          } else if (juggernautMode && crown.active) {
+            if (crown.holderKind === "none") {
+              bot.dest.set(clampMap(crown.x + (Math.random() - 0.5) * 4), 0, clampMap(crown.z + (Math.random() - 0.5) * 4));
+            } else if (crown.holderKind === "player") {
+              const huntAng = (bot.id % 12) * (Math.PI / 6);
+              bot.dest.set(clampMap(player.x + Math.cos(huntAng) * 14), 0, clampMap(player.z + Math.sin(huntAng) * 14));
+            } else if (crown.holderKind === "bot" && crown.holderBotId !== bot.id) {
+              const huntAng = (bot.id % 12) * (Math.PI / 6);
+              bot.dest.set(clampMap(crown.x + Math.cos(huntAng) * 14), 0, clampMap(crown.z + Math.sin(huntAng) * 14));
+            } else {
+              const ang = Math.random() * Math.PI * 2;
+              const r = 14 + Math.random() * 28;
+              bot.dest.set(clampMap(store.zoneX + Math.cos(ang) * r), 0, clampMap(store.zoneZ + Math.sin(ang) * r));
             }
           } else {
             const ang = Math.random() * Math.PI * 2;
@@ -1636,6 +1653,9 @@ export function Bots() {
                 if (hurtBot(foe, (9 + Math.random() * 8) * dmgScale)) {
                   bot.kills++;
                   if (bot.isLeader) bot.leaderCredits = (bot.leaderCredits ?? 0) + 50;
+                  if (juggernautMode && crown.holderKind === "bot" && crown.holderBotId === bot.id) {
+                    crown.botScore = Math.min(250, crown.botScore + 20);
+                  }
                   store.pushFeed(`${bot.name} eliminated ${foe.name}`);
                   if (bot.target === foe.id) bot.target = -1;
                 }
@@ -2793,13 +2813,14 @@ function BotView({ bot }: { bot: Bot }) {
   const battleMode = useGameStore((s) => s.battleMode);
   const playerTeam = useGameStore((s) => s.playerTeam);
   const isTribe = battleMode === "team" && bot.team === playerTeam;
-  const botTint = bot.team ? TEAM_COLORS[bot.team].hex : bot.isBoss ? "#f59e0b" : "#b08a6a";
+  const isCrownBot = battleMode === "juggernaut" && runtime.omegaCrown.holderKind === "bot" && runtime.omegaCrown.holderBotId === bot.id;
+  const botTint = isCrownBot ? "#facc15" : bot.team ? TEAM_COLORS[bot.team].hex : bot.isBoss ? "#f59e0b" : "#b08a6a";
 
   useFrame(() => {
     if (!group.current) return;
     group.current.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
     group.current.rotation.y = bot.yaw;
-    group.current.scale.setScalar(bot.isBoss ? 1.32 : bot.isLeader ? 1.24 : 1);
+    group.current.scale.setScalar(isCrownBot ? 1.48 : bot.isBoss ? 1.32 : bot.isLeader ? 1.24 : 1);
     group.current.visible = !bot.inBus && !bot.vehicle && (bot.alive || bot.dying < 6);
     if (chuteRef.current) chuteRef.current.visible = !bot.inBus && !bot.landed && bot.alive;
     const next: SoldierClip = !bot.alive
