@@ -352,7 +352,7 @@ export function Bots() {
         !rayBlocked(EYE, RAY, dist - 0.6);
 
       // find / keep a bot target (O(1) lookup + throttled bounding scan for 500-bot perf)
-      const hunterVsPlayer = juggernautMode && crown.holderKind === "player";
+      const hunterVsPlayer = juggernautMode && (crown.holderKind === "player" || crown.holderKind === "none");
       const hunterVsCrownBot = juggernautMode && crown.holderKind === "bot" && crown.holderBotId !== bot.id;
       let foe = hunterVsPlayer
         ? undefined
@@ -504,6 +504,28 @@ export function Bots() {
             bot.dest.set(store.zoneX, 0, store.zoneZ);
           }
           bot.repath = 0.45;
+        } else if (juggernautMode && crown.active) {
+          bot.repath = 0.45;
+          if (crown.holderKind === "none") {
+            bot.dest.set(clampMap(crown.x + ((bot.id % 5) - 2) * 0.6), 0, clampMap(crown.z + (((bot.id * 3) % 5) - 2) * 0.6));
+          } else if (crown.holderKind === "player") {
+            const huntAng = (bot.id % 12) * (Math.PI / 6);
+            const keep = bot.vehicle ? 12 : 8;
+            bot.dest.set(clampMap(player.x + Math.cos(huntAng) * keep), 0, clampMap(player.z + Math.sin(huntAng) * keep));
+          } else if (crown.holderKind === "bot" && crown.holderBotId !== bot.id) {
+            const huntAng = (bot.id % 12) * (Math.PI / 6);
+            const keep = bot.vehicle ? 12 : 8;
+            bot.dest.set(clampMap(crown.x + Math.cos(huntAng) * keep), 0, clampMap(crown.z + Math.sin(huntAng) * keep));
+          } else if (mustRotate) {
+            bot.dest.set(store.zoneX, 0, store.zoneZ);
+          } else if (engaged) {
+            const ang = Math.atan2(bot.pos.z - enemyZ, bot.pos.x - enemyX) + 0.6;
+            bot.dest.set(clampMap(enemyX + Math.cos(ang) * 14), 0, clampMap(enemyZ + Math.sin(ang) * 14));
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const r = 12 + Math.random() * 24;
+            bot.dest.set(clampMap(store.zoneX + Math.cos(ang) * r), 0, clampMap(store.zoneZ + Math.sin(ang) * r));
+          }
         } else if (engaged && lowHp) {
           if (groundMazeBot) {
             const wp = getBackroomsFlowTarget(bot.pos.x, bot.pos.y, bot.pos.z, store.zoneX, store.zoneZ, !!bot.vehicle);
@@ -650,20 +672,6 @@ export function Bots() {
               const pushAng = teamSector + Math.sin(runtime.clock * 0.2 + bot.id) * 0.85;
               const pushR = Math.min(store.zoneRadius * 0.45, 300);
               bot.dest.set(clampMap(store.zoneX + Math.cos(pushAng) * pushR), 0, clampMap(store.zoneZ + Math.sin(pushAng) * pushR));
-            }
-          } else if (juggernautMode && crown.active) {
-            if (crown.holderKind === "none") {
-              bot.dest.set(clampMap(crown.x + (Math.random() - 0.5) * 4), 0, clampMap(crown.z + (Math.random() - 0.5) * 4));
-            } else if (crown.holderKind === "player") {
-              const huntAng = (bot.id % 12) * (Math.PI / 6);
-              bot.dest.set(clampMap(player.x + Math.cos(huntAng) * 14), 0, clampMap(player.z + Math.sin(huntAng) * 14));
-            } else if (crown.holderKind === "bot" && crown.holderBotId !== bot.id) {
-              const huntAng = (bot.id % 12) * (Math.PI / 6);
-              bot.dest.set(clampMap(crown.x + Math.cos(huntAng) * 14), 0, clampMap(crown.z + Math.sin(huntAng) * 14));
-            } else {
-              const ang = Math.random() * Math.PI * 2;
-              const r = 14 + Math.random() * 28;
-              bot.dest.set(clampMap(store.zoneX + Math.cos(ang) * r), 0, clampMap(store.zoneZ + Math.sin(ang) * r));
             }
           } else {
             const ang = Math.random() * Math.PI * 2;
@@ -1320,7 +1328,7 @@ export function Bots() {
         }
       }
 
-      if (!bot.vehicle && bot.landed && (onlyVehicles || (!engaged && !outside)) && (toPlayer < 95 || (bot.id + Math.floor(runtime.clock * 8)) % 4 === 0)) {
+      if (!bot.vehicle && bot.landed && (onlyVehicles || ((!juggernautMode || crown.holderKind !== "none") && !engaged && !outside)) && (toPlayer < 95 || (bot.id + Math.floor(runtime.clock * 8)) % 4 === 0)) {
         let boardedAircraft = -1;
         let boardedCar = -1;
         let boardedHydrofoil = -1;

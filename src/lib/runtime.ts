@@ -912,9 +912,9 @@ export function initRun() {
     let tz: number;
     if (isJuggernautMode) {
       const ang = (i / Math.max(1, totalBots)) * Math.PI * 2 + (i % 3) * 0.25;
-      const rad = i < 14 || isBoss ? 22 + (i % 7) * 9 : 75 + ((i - 14) / Math.max(1, totalBots - 14)) * Math.min(180, halfSpread * 0.55);
-      tx = Math.cos(ang) * rad;
-      tz = Math.sin(ang) * rad;
+      const rad = i < 16 || isBoss ? 14 + (i % 6) * 6 : 60 + ((i - 16) / Math.max(1, totalBots - 16)) * Math.min(160, halfSpread * 0.45);
+      tx = runtime.omegaCrown.x + Math.cos(ang) * rad;
+      tz = runtime.omegaCrown.z + Math.sin(ang) * rad;
     } else if (isTutorialBotMode) {
       const ang = (i / Math.max(1, totalBots)) * Math.PI * 2;
       const rad = 38 + (i % 3) * 20;
@@ -971,7 +971,7 @@ export function initRun() {
             : 0;
     const projT = THREE.MathUtils.clamp(((spot.x - b.sx) * busDx + (spot.z - b.sz) * busDz) / busLen2, 0.04, 0.9);
     const jumpT = isTutorialBotMode ? 0.12 : THREE.MathUtils.clamp(projT + (Math.random() - 0.5) * 0.16, 0.03, 0.92);
-    const jumpAt = isTutorialBotMode ? 0.4 + i * 0.15 : isJuggernautMode ? 0.25 + (i % 10) * 0.25 : jumpT * b.dur;
+    const jumpAt = isTutorialBotMode ? 0.4 + i * 0.15 : isJuggernautMode ? 0.05 + (i % 8) * 0.15 : jumpT * b.dur;
     const rawName = `${B[Math.floor(Math.random() * B.length)]}${A[i % A.length]}${Math.floor(Math.random() * 99)}`;
     const maxHealth = isTutorialBotMode ? 120 : Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : isLeader ? 650 : BOT_MAX_HEALTH) * tune.hpMul);
     const maxShield = isTutorialBotMode ? 0 : Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : isLeader ? 300 : BOT_MAX_SHIELD) * tune.hpMul);
@@ -981,7 +981,7 @@ export function initRun() {
       isBoss,
       isLeader,
       team,
-      pos: new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
+      pos: isJuggernautMode && (i < 12 || isBoss) ? new THREE.Vector3(spot.x, dropY + 28 + (i % 5) * 6, spot.z) : new THREE.Vector3(b.sx, BUS_ALT - 2, b.sz),
       yaw: Math.random() * Math.PI * 2,
       health: maxHealth,
       maxHealth,
@@ -993,11 +993,11 @@ export function initRun() {
       burst: 0,
       repath: 0,
       scan: Math.random(),
-      dest: new THREE.Vector3(spot.x, dropY, spot.z),
+      dest: isJuggernautMode ? new THREE.Vector3(runtime.omegaCrown.x, dropY, runtime.omegaCrown.z) : new THREE.Vector3(spot.x, dropY, spot.z),
       moving: false,
       aware: false,
       target: -1,
-      inBus: true,
+      inBus: isJuggernautMode && (i < 12 || isBoss) ? false : true,
       jumpAt,
       dropX: spot.x,
       dropY,
