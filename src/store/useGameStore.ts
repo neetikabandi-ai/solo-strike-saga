@@ -133,6 +133,16 @@ export function registerMatchClockHook(fn: (() => number) | null) {
   matchClockHook = fn;
 }
 
+export type DamagePopup = {
+  id: number;
+  text: string;
+  color: string;
+  crit?: boolean;
+  sx: number;
+  sy: number;
+  at: number;
+};
+
 type Data = {
   health: number;
   shield: number;
@@ -226,6 +236,7 @@ type Data = {
   endCinematicAt: number;
   tutorialStep: number;
   tutorialStepJustCleared: boolean;
+  damagePopups: DamagePopup[];
 };
 
 type GameState = Data & {
@@ -254,6 +265,7 @@ type GameState = Data & {
   lowGravityMutator: boolean;
   instantGalactus: boolean;
   dynamicWeather: boolean;
+  vfxQuality: "high" | "perf";
   volume: number;
   muted: boolean;
   toggleMute: () => void;
@@ -279,6 +291,8 @@ type GameState = Data & {
   setLowGravityMutator: (v: boolean) => void;
   setInstantGalactus: (v: boolean) => void;
   setDynamicWeather: (v: boolean) => void;
+  setVfxQuality: (v: "high" | "perf") => void;
+  pushDamagePopup: (text: string, sx: number, sy: number, color: string, crit?: boolean) => void;
   setTribeOrder: (order: TribeOrder) => void;
   spendCredits: (amount: number) => boolean;
   addCredits: (amount: number) => void;
@@ -446,6 +460,7 @@ function initial(
     endCinematicAt: 0,
     tutorialStep: 0,
     tutorialStepJustCleared: false,
+    damagePopups: [],
   };
 }
 
@@ -518,6 +533,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   lowGravityMutator: false,
   instantGalactus: false,
   dynamicWeather: true,
+  vfxQuality: "high",
   volume: sound.getVolume(),
   muted: false,
   toggleMute: () => set({ muted: sound.toggleMute() }),
@@ -627,6 +643,15 @@ export const useGameStore = create<GameState>((set, get) => ({
   setLowGravityMutator: (lowGravityMutator) => set({ lowGravityMutator }),
   setInstantGalactus: (instantGalactus) => set({ instantGalactus }),
   setDynamicWeather: (dynamicWeather) => set({ dynamicWeather }),
+  setVfxQuality: (vfxQuality) => set({ vfxQuality }),
+  pushDamagePopup: (text, sx, sy, color, crit = false) =>
+    set((s) => {
+      const now = Date.now();
+      const fresh = s.damagePopups.filter((p) => now - p.at < 750).slice(-9);
+      return {
+        damagePopups: [...fresh, { id: now + Math.random(), text, color, crit, sx, sy, at: now }],
+      };
+    }),
   setTribeOrder: (tribeOrder) => {
     sound.uiClick();
     const label =

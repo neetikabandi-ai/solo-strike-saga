@@ -5,10 +5,18 @@ import { runtime } from "../lib/runtime";
 import { useGameStore } from "../store/useGameStore";
 
 const MAX = 64;
+const BEAM_POOL = 12;
+const _up = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+const _mid = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
 
-/** Cheap bullet tracers: one line-segment buffer reused every frame. */
+/** Bullet tracers + layered Blox-Fruits-style glowing anime energy beams for Omega/Rail shots. */
 export function Tracers() {
   const ref = useRef<THREE.LineSegments>(null);
+  const beamGroups = useRef<(THREE.Group | null)[]>([]);
+  const outerMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const coreMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   const positions = useMemo(() => new Float32Array(MAX * 6), []);
   const colors = useMemo(() => new Float32Array(MAX * 6), []);
 
@@ -20,7 +28,8 @@ export function Tracers() {
   }, [positions, colors]);
 
   useFrame((_, rawDelta) => {
-    if (useGameStore.getState().paused) return;
+    const st = useGameStore.getState();
+    if (st.paused) return;
     const dt = Math.min(rawDelta, 0.05);
     const list = runtime.tracers;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -29,7 +38,31 @@ export function Tracers() {
     }
 
     let n = 0;
+    let bIdx = 0;
+    const highVfx = st.vfxQuality === "high";
     for (const t of list) {
+      if (highVfx && (t.color === "omega" || t.color === "rail") && bIdx < BEAM_POOL) {
+        const bg = beamGroups.current[bIdx];
+        const om = outerMats.current[bIdx];
+        const cm = coreMats.current[bIdx];
+        if (bg && om && cm) {
+          const len = Math.max(0.5, t.from.distanceTo(t.to));
+          _mid.copy(t.from).add(t.to).multiplyScalar(0.5);
+          _dir.subVectors(t.to, t.from).normalize();
+          _quat.setFromUnitVectors(_up, _dir);
+          bg.visible = true;
+          bg.position.copy(_mid);
+          bg.quaternion.copy(_quat);
+          const maxLife = t.color === "omega" ? 0.34 : 0.24;
+          const k = Math.max(0, Math.min(1, t.life / maxLife));
+          const rad = (t.color === "omega" ? 0.32 : 0.16) * (0.45 + k * 0.55);
+          bg.scale.set(rad, len, rad);
+          om.color.set(t.color === "omega" ? (t.hostile ? "#f43f5e" : "#ec4899") : "#22d3ee");
+          om.opacity = 0.52 * k;
+          cm.opacity = 0.9 * k;
+          bIdx++;
+        }
+      }
       if (n >= MAX) break;
       const o = n * 6;
       positions[o] = t.from.x;
@@ -69,14 +102,49 @@ export function Tracers() {
       }
       n++;
     }
+    for (let i = bIdx; i < BEAM_POOL; i++) {
+      const bg = beamGroups.current[i];
+      if (bg) bg.visible = false;
+    }
     geometry.setDrawRange(0, n * 2);
     geometry.attributes["position"]!.needsUpdate = true;
     geometry.attributes["color"]!.needsUpdate = true;
   });
 
   return (
-    <lineSegments ref={ref} geometry={geometry} frustumCulled={false}>
-      <lineBasicMaterial vertexColors transparent opacity={0.92} />
-    </lineSegments>
+    <group>
+      <lineSegments ref={ref} geometry={geometry} frustumCulled={false}>
+        <lineBasicMaterial vertexColors transparent opacity={0.92} />
+      </lineSegments>
+      {Array.from({ length: BEAM_POOL }, (_, i) => (
+        <group key={`bm-${i}`} ref={(el) => { beamGroups.current[i] = el; }} visible={false}>
+          <mesh>
+            <cylinderGeometry args={[1, 1, 1, 7, 1, true]} />
+            <meshBasicMaterial
+              ref={(el) => { outerMats.current[i] = el; }}
+              color="#ec4899"
+              transparent
+              opacity={0.5}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh scale={[0.38, 1, 0.38]}>
+            <cylinderGeometry args={[1, 1, 1, 6, 1, true]} />
+            <meshBasicMaterial
+              ref={(el) => { coreMats.current[i] = el; }}
+              color="#ffffff"
+              transparent
+              opacity={0.9}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      ))}
+    </group>
   );
 }

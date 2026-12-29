@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { activateVehicleShield, activateVehicleTurbo, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hitPlayerBuildAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, placePlayerBuild, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { activateVehicleShield, activateVehicleTurbo, addCameraShake, addShockwave, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hitPlayerBuildAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, placePlayerBuild, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -3621,6 +3621,21 @@ export function Player() {
         } else fireCd.current = spec.interval;
         sound.gunshot(curWeapon.kind);
         store.completeTutorialAction("shoot");
+        const shakeAmt =
+          curWeapon.kind === "blackhole" || curWeapon.kind === "omegaLaser" || curWeapon.kind === "swarm" || curWeapon.kind === "rpg"
+            ? 0.16
+            : curWeapon.kind === "katana" || curWeapon.kind === "shotgun" || curWeapon.kind === "sniper" || curWeapon.kind === "railgun"
+              ? 0.095
+              : 0;
+        if (shakeAmt > 0) addCameraShake(shakeAmt);
+        const emitDmgPopup = (wx: number, wy: number, wz: number, amount: number, color: string, crit = false) => {
+          BODY.set(wx, wy, wz).project(cam);
+          if (BODY.z > 0 && BODY.z < 1) {
+            const sx = THREE.MathUtils.clamp(50 + BODY.x * 50, 8, 92);
+            const sy = THREE.MathUtils.clamp(50 - BODY.y * 50, 10, 85);
+            store.pushDamagePopup(crit ? `${Math.round(amount)}!` : `${Math.round(amount)}`, sx, sy, color, crit);
+          }
+        };
         if (!store.infiniteAmmoMutator) {
           const afterSnap = useGameStore.getState();
           const slots = [...afterSnap.slots];
@@ -3642,6 +3657,7 @@ export function Player() {
           moveWithCollision(pos, AIM.x * dashStep, AIM.z * dashStep, 0.45, height.current);
           height.current = Math.max(groundAt(pos.x, pos.z, height.current + 3), height.current + AIM.y * 4);
           runtime.slashArcs.push({ id: Date.now() + Math.random(), x: pos.x, y: height.current, z: pos.z, yaw: look.yaw, life: 0.28 });
+          addShockwave(pos.x, height.current + 0.15, pos.z, 7.5, "#22d3ee", 0.3);
           HIT.copy(EYE).addScaledVector(AIM, 8);
           addTracer(MUZ, HIT, false, "rail");
           // Deflect nearby hostile rockets & shells
@@ -3658,12 +3674,14 @@ export function Player() {
               hitAny = true;
               hitHead = true;
               totalDmg += katanaDmg;
+              emitDmgPopup(bot.pos.x, bot.pos.y + 2.0, bot.pos.z, katanaDmg, "#22d3ee", true);
               if (hurtBot(bot, katanaDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
             }
           }
           if (runtime.titanMech.active && !runtime.titanMech.defeated && distToGalactus(pos.x, height.current, pos.z) < 12) {
             hitAny = true;
             totalDmg += katanaDmg * 1.6;
+            emitDmgPopup(runtime.titanMech.x, runtime.titanMech.y + 38, runtime.titanMech.z, katanaDmg * 1.6, "#ec4899", true);
             hurtTitanMech(katanaDmg * 1.6, true);
           }
         } else if (w.kind === "swarm") {
@@ -3755,6 +3773,7 @@ export function Player() {
             if (tHit !== null && tHit <= rangeMax) {
               hitAny = true;
               totalDmg += beamDmg;
+              emitDmgPopup(bot.pos.x, bot.pos.y + 2.0, bot.pos.z, beamDmg, "#ec4899", true);
               if (hurtBot(bot, beamDmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
             }
           }
@@ -3877,6 +3896,7 @@ export function Player() {
             hurtTitanMech(dmg, true);
             hitAny = true;
             totalDmg += dmg;
+            if (p === 0) emitDmgPopup(runtime.titanMech.x, runtime.titanMech.y + 42, runtime.titanMech.z, dmg, "#f0abfc", true);
           } else if (bestVeh && !blocked) {
             const falloff = bestT > spec.range ? 0.5 : 1;
             const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.2 : 0.9);
@@ -3898,6 +3918,7 @@ export function Player() {
             totalDmg += dmg;
             if (head) hitHead = true;
             if (!isBlockedByShieldDome(pos.x, pos.z, bot.pos.x, bot.pos.z, true, dmg)) {
+              if (p === 0 || head) emitDmgPopup(bot.pos.x, bot.pos.y + (head ? 2.1 : 1.6), bot.pos.z, dmg, head ? "#facc15" : "#ffffff", head);
               if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
             }
           } else if (blocked) {
@@ -3927,6 +3948,14 @@ export function Player() {
         store.stormDamage(Math.round((STORM_DPS[store.stormStage] ?? 12) * stormMul * 10) / 10);
       }
     } else zoneTick.current = 0;
+
+    if (runtime.shake > 0.002) {
+      cam.position.x += (Math.random() - 0.5) * runtime.shake;
+      cam.position.y += (Math.random() - 0.5) * runtime.shake * 0.75;
+      runtime.shake *= Math.exp(-16 * dt);
+    } else {
+      runtime.shake = 0;
+    }
 
     pressed.clear();
     mouse.clicked = false;

@@ -1923,6 +1923,15 @@ export function HUD() {
               </button>
               <button
                 type="button"
+                onClick={() => { sound.uiClick(); s.setVfxQuality(s.vfxQuality === "high" ? "perf" : "high"); }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-black ${
+                  s.vfxQuality === "high" ? "border-pink-400 bg-pink-500 text-white" : "border-border bg-card text-muted-foreground"
+                }`}
+              >
+                {s.vfxQuality === "high" ? "✓ ✨ VFX: Anime High" : "⚡ VFX: Performance"}
+              </button>
+              <button
+                type="button"
                 onClick={() => { sound.uiClick(); s.setTouchControls(s.touchControls === "on" ? "auto" : "on"); }}
                 className={`rounded border px-2 py-0.5 text-[10px] font-black ${
                   s.touchControls === "on" ? "border-emerald-400 bg-emerald-500 text-black" : "border-border bg-card text-muted-foreground"
@@ -2911,6 +2920,19 @@ export function HUD() {
       {(s.prompt || s.using) && (
         <div className="absolute left-1/2 top-[58%] -translate-x-1/2 rounded bg-card/85 px-4 py-1.5 text-sm font-bold">
           {s.using ?? s.prompt}
+        </div>
+      )}
+      {s.damagePopups.length > 0 && (
+        <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden">
+          {s.damagePopups.map((dp) => (
+            <div
+              key={dp.id}
+              className={`dmg-float-pop absolute font-black tracking-tight ${dp.crit ? "text-xl sm:text-2xl" : "text-sm sm:text-base"}`}
+              style={{ left: `${dp.sx}%`, top: `${dp.sy}%`, color: dp.color }}
+            >
+              {dp.text}
+            </div>
+          ))}
         </div>
       )}
       {s.inIronMan && (

@@ -2841,6 +2841,18 @@ function BotView({ bot }: { bot: Bot }) {
           <meshBasicMaterial color="#ec4899" toneMapped={false} />
         </mesh>
       )}
+      {(bot.isBoss || bot.isLeader) && (
+        <group position={[0, 0.08, 0]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[1.05, 1.38, 20]} />
+            <meshBasicMaterial color={bot.isBoss ? "#f59e0b" : "#ec4899"} transparent opacity={0.55} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[0.98, 18]} />
+            <meshBasicMaterial color={bot.isBoss ? "#facc15" : "#a855f7"} transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+          </mesh>
+        </group>
+      )}
       <mesh ref={chuteRef} position={[0, 3.35, 0]} visible={false}>
         <boxGeometry args={[2.6, 0.18, 1.3]} />
         <meshStandardMaterial color={bot.team ? botTint : "#475569"} />

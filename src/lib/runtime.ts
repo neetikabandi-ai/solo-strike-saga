@@ -219,6 +219,17 @@ export type SlashArc = {
   yaw: number;
   life: number;
 };
+
+export type Shockwave = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+};
 export type SupplyDrop = {
   id: number;
   x: number;
@@ -369,6 +380,8 @@ export const runtime = {
   meteors: [] as CosmicMeteor[],
   starCores: [] as StarCore[],
   slashArcs: [] as SlashArc[],
+  shockwaves: [] as Shockwave[],
+  shake: 0,
   meteorCd: 18,
   starVersion: 0,
   zoneCreditAccum: 0,
@@ -516,6 +529,8 @@ export function initRun() {
   runtime.meteors = [];
   runtime.starCores = [];
   runtime.slashArcs = [];
+  runtime.shockwaves = [];
+  runtime.shake = 0;
   runtime.meteorCd = 18;
   runtime.starVersion++;
   runtime.gunshipUntil = -1;
@@ -2997,6 +3012,11 @@ export function applyMapExplosion(
 ) {
   const { broken, craterY } = breakWorldAt(x, y, z, radius);
   const defaultColor = currentMap === "backrooms" ? "#c2b36e" : currentMap === "naval" ? "#7a7f85" : currentMap === "sky" ? "#64748b" : "#4b5563";
+  addShockwave(x, Math.max(craterY + 0.3, y), z, power === "mega" ? 36 : power === "nuke" ? 24 : 11, power === "mega" ? "#ec4899" : power === "nuke" ? "#f97316" : "#fb923c", power === "mega" ? 0.8 : 0.55);
+  const distToPl = Math.hypot(x - runtime.player.x, z - runtime.player.z);
+  if (distToPl < (power === "mega" ? 220 : power === "nuke" ? 130 : 48)) {
+    addCameraShake(power === "mega" ? 0.72 : power === "nuke" ? 0.45 : Math.max(0.08, (1 - distToPl / 48) * 0.28));
+  }
 
   runtime.cracks.push({
     x: clampMap(x),
@@ -3355,6 +3375,15 @@ export function hurtTitanMech(dmg: number, byPlayer = true): boolean {
   }
   useGameStore.setState({ titanMechHud: { hp: Math.round(tm.hp), maxHp: tm.maxHp, x: Math.round(tm.x), z: Math.round(tm.z) } });
   return false;
+}
+
+export function addShockwave(x: number, y: number, z: number, maxRadius: number, color: string, life = 0.55) {
+  runtime.shockwaves.push({ id: Date.now() + Math.random(), x, y, z, maxRadius, life, maxLife: life, color });
+  if (runtime.shockwaves.length > 10) runtime.shockwaves.shift();
+}
+
+export function addCameraShake(amount: number) {
+  runtime.shake = Math.min(0.8, Math.max(runtime.shake, amount));
 }
 
 export function addTracer(

@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { IRON_MAN_COUNT, TANK_COUNT } from "../lib/fleet";
+import type { MapId } from "../lib/naval";
 import { CAR_H, CAR_LEN, CAR_W, DYNAMITE_VISUAL_RADIUS, runtime, trainCars, TRAIN_CARS } from "../lib/runtime";
 import { groundAt, PADS, TRAIN_Y, VEHICLE_SPOTS } from "../lib/world";
 import { SUIT_STYLES, TEAM_COLORS, useGameStore } from "../store/useGameStore";
@@ -1795,9 +1796,11 @@ export function MeteorsAndStars() {
   );
 }
 
-/** Energy Katana cyan dash-slash arc waves. */
+/** Blox-Fruits-style dual-layered Energy Katana crescent dash-slash waves. */
 export function KatanaSlashes() {
-  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const groups = useRef<(THREE.Group | null)[]>([]);
+  const outerMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
+  const innerMats = useRef<(THREE.MeshBasicMaterial | null)[]>([]);
   useFrame((_, dt) => {
     for (let i = runtime.slashArcs.length - 1; i >= 0; i--) {
       runtime.slashArcs[i]!.life -= dt;
@@ -1805,26 +1808,206 @@ export function KatanaSlashes() {
     }
     for (let i = 0; i < SLASH_POOL; i++) {
       const sa = runtime.slashArcs[i];
-      const m = refs.current[i];
-      if (!m) continue;
-      m.visible = !!sa;
+      const g = groups.current[i];
+      const om = outerMats.current[i];
+      const im = innerMats.current[i];
+      if (!g) continue;
+      g.visible = !!sa;
       if (!sa) continue;
       const k = 1 - Math.max(0, sa.life / 0.28);
-      m.position.set(sa.x, sa.y + 1.2, sa.z);
-      m.rotation.set(Math.PI / 2, sa.yaw, 0);
-      m.scale.setScalar(2.4 + k * 3.6);
-      (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - k);
+      g.position.set(sa.x, sa.y + 1.25, sa.z);
+      g.rotation.set(Math.PI / 2, sa.yaw, 0);
+      g.scale.setScalar(2.6 + k * 4.8);
+      if (om) om.opacity = 0.72 * (1 - k);
+      if (im) im.opacity = 0.95 * (1 - k);
     }
   });
   return (
     <group>
       {Array.from({ length: SLASH_POOL }, (_, i) => (
-        <mesh key={i} ref={(el) => { refs.current[i] = el; }} visible={false}>
-          <ringGeometry args={[0.65, 1.05, 18, 1, -Math.PI * 0.45, Math.PI * 0.9]} />
-          <meshBasicMaterial color="#22d3ee" transparent opacity={0.85} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-        </mesh>
+        <group key={i} ref={(el) => { groups.current[i] = el; }} visible={false}>
+          <mesh>
+            <ringGeometry args={[0.55, 1.15, 22, 1, -Math.PI * 0.52, Math.PI * 1.04]} />
+            <meshBasicMaterial
+              ref={(el) => { outerMats.current[i] = el; }}
+              color="#ec4899"
+              transparent
+              opacity={0.72}
+              side={THREE.DoubleSide}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, 0, 0.02]}>
+            <ringGeometry args={[0.72, 0.96, 22, 1, -Math.PI * 0.45, Math.PI * 0.9]} />
+            <meshBasicMaterial
+              ref={(el) => { innerMats.current[i] = el; }}
+              color="#67e8f9"
+              transparent
+              opacity={0.95}
+              side={THREE.DoubleSide}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       ))}
     </group>
+  );
+}
+
+const SHOCK_POOL = 10;
+/** Expanding concentric anime impact shockwave rings + domes for explosions & slams. */
+export function ShockwaveRings() {
+  const rings = useRef<(THREE.Mesh | null)[]>([]);
+  const domes = useRef<(THREE.Mesh | null)[]>([]);
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const list = runtime.shockwaves;
+    for (let i = list.length - 1; i >= 0; i--) {
+      list[i]!.life -= dt;
+      if (list[i]!.life <= 0) list.splice(i, 1);
+    }
+    const highVfx = useGameStore.getState().vfxQuality === "high";
+    for (let i = 0; i < SHOCK_POOL; i++) {
+      const sw = list[i];
+      const r = rings.current[i];
+      const d = domes.current[i];
+      if (!r || !d) continue;
+      const show = !!sw;
+      r.visible = show;
+      d.visible = show && highVfx;
+      if (!sw) continue;
+      const k = 1 - Math.max(0, sw.life / Math.max(0.05, sw.maxLife));
+      const easeOut = 1 - Math.pow(1 - k, 2.2);
+      const rad = 1.6 + easeOut * sw.maxRadius;
+      r.position.set(sw.x, sw.y + 0.28, sw.z);
+      r.scale.setScalar(rad);
+      const rMat = r.material as THREE.MeshBasicMaterial;
+      rMat.color.set(sw.color);
+      rMat.opacity = 0.82 * (1 - k);
+      if (highVfx) {
+        d.position.set(sw.x, sw.y + 0.2, sw.z);
+        d.scale.setScalar(rad * 0.72);
+        const dMat = d.material as THREE.MeshBasicMaterial;
+        dMat.color.set(sw.color);
+        dMat.opacity = 0.22 * (1 - k);
+      }
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: SHOCK_POOL }, (_, i) => (
+        <group key={`sw-${i}`}>
+          <mesh ref={(el) => { rings.current[i] = el; }} visible={false} rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.78, 1.0, 28]} />
+            <meshBasicMaterial color="#fb923c" transparent opacity={0.8} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <mesh ref={(el) => { domes.current[i] = el; }} visible={false}>
+            <sphereGeometry args={[1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+            <meshBasicMaterial color="#fb923c" transparent opacity={0.22} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Swirling Haki / Omega ground aura beneath the player when Overdrive, Relics, Overcharge, or Iron Man is active. */
+export function PlayerCombatAura() {
+  const grp = useRef<THREE.Group>(null);
+  const inner = useRef<THREE.Mesh>(null);
+  const outer = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const st = useGameStore.getState();
+    const active =
+      st.phase === "playing" &&
+      st.vfxQuality === "high" &&
+      (st.relics.length > 0 || st.overdriveLeft > 0 || st.overchargeLeft > 0 || st.inIronMan || st.gravityPulseActive);
+    if (!grp.current) return;
+    grp.current.visible = active;
+    if (!active) return;
+    const t = clock.elapsedTime;
+    grp.current.position.set(runtime.player.x, runtime.altitude + 0.1, runtime.player.z);
+    const col = st.inIronMan ? "#facc15" : st.overchargeLeft > 0 ? "#ec4899" : st.overdriveLeft > 0 ? "#22d3ee" : "#a855f7";
+    if (inner.current) {
+      inner.current.rotation.z = t * 2.6;
+      const m = inner.current.material as THREE.MeshBasicMaterial;
+      m.color.set(col);
+      m.opacity = 0.48 + Math.sin(t * 7) * 0.12;
+    }
+    if (outer.current) {
+      outer.current.rotation.z = -t * 1.8;
+      outer.current.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
+      (outer.current.material as THREE.MeshBasicMaterial).color.set(col);
+    }
+  });
+  return (
+    <group ref={grp} visible={false}>
+      <mesh ref={inner} rotation-x={-Math.PI / 2}>
+        <ringGeometry args={[0.85, 1.15, 24]} />
+        <meshBasicMaterial color="#ec4899" transparent opacity={0.5} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh ref={outer} rotation-x={-Math.PI / 2}>
+        <ringGeometry args={[1.38, 1.56, 6]} />
+        <meshBasicMaterial color="#ec4899" transparent opacity={0.35} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+const MOTE_POOL = 110;
+const _moteObj = new THREE.Object3D();
+
+/** Single-draw-call instanced ambient atmosphere motes (embers, ocean sparkles, star motes) around the player. */
+export function AmbientVfxMotes({ mapId }: { mapId: MapId }) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const seeds = useMemo(
+    () =>
+      Array.from({ length: MOTE_POOL }, (_, i) => ({
+        ox: Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1),
+        oz: Math.abs((Math.sin(i * 78.233) * 19341.123) % 1),
+        oy: (i % 19) / 19,
+        spd: 0.55 + (i % 7) * 0.14,
+        phase: i * 0.83,
+        sz: 0.09 + (i % 4) * 0.035,
+      })),
+    [],
+  );
+  const color = mapId === "naval" ? "#67e8f9" : mapId === "backrooms" ? "#fde047" : mapId === "mega" ? "#fb923c" : mapId === "sky" ? "#f0abfc" : "#38bdf8";
+
+  useFrame(({ clock }) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const st = useGameStore.getState();
+    const n = st.vfxQuality === "high" ? MOTE_POOL : 34;
+    mesh.count = n;
+    const t = clock.elapsedTime;
+    const px = runtime.player.x;
+    const py = runtime.altitude;
+    const pz = runtime.player.z;
+    for (let i = 0; i < n; i++) {
+      const s = seeds[i]!;
+      const wx = px + (s.ox - 0.5) * 68 + Math.sin(t * 0.7 + s.phase) * 2.2;
+      const wz = pz + (s.oz - 0.5) * 68 + Math.cos(t * 0.65 + s.phase) * 2.2;
+      const wy = py + ((s.oy * 22 + t * s.spd * 2.1) % 22) - 2;
+      _moteObj.position.set(wx, wy, wz);
+      const pulse = s.sz * (0.75 + 0.35 * Math.sin(t * 4 + s.phase));
+      _moteObj.scale.setScalar(pulse);
+      _moteObj.rotation.set(t * s.spd, t * 0.8, s.phase);
+      _moteObj.updateMatrix();
+      mesh.setMatrixAt(i, _moteObj.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, MOTE_POOL]} frustumCulled={false}>
+      <octahedronGeometry args={[1, 0]} />
+      <meshBasicMaterial color={color} transparent opacity={0.72} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+    </instancedMesh>
   );
 }
 
