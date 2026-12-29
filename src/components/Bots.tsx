@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -102,6 +102,15 @@ function runEnemyLeaderAbilities(
       bot.medkits = Math.min(4, bot.medkits + 1);
       bot.shieldPotions = Math.min(4, bot.shieldPotions + 1);
       store.pushFeed(`🛡 ${bot.name} bought Armor & Med Resupply!`);
+    } else if (
+      engaged &&
+      cr >= 130 &&
+      (bot.health < bot.maxHealth * 0.75 || bot.shield < 95) &&
+      !runtime.shieldDomes.some((dm) => dm.ownerHostile && dm.team === bot.team && Math.hypot(dm.x - bot.pos.x, dm.z - bot.pos.z) < 16)
+    ) {
+      bot.leaderCredits = cr - 130;
+      deployShieldDome(bot.pos.x, bot.pos.y, bot.pos.z, bot.team, true, 12);
+      store.pushFeed(`🌐 ${bot.name} deployed a Tactical Shield Dome!`);
     } else if (engaged && enemyDist < 135 && cr >= 250) {
       bot.leaderCredits = cr - 250;
       triggerLeaderAirstrike(bot, enemyX, enemyZ);
@@ -1517,7 +1526,9 @@ export function Bots() {
               if (omKind === "omegaLaser") {
                 addTracer(EYE, TARGET, true, "omega");
                 sound.gunshot("omegaLaser", 0.8);
-                if (fightPlayer) store.damage(28);
+                if (fightPlayer) {
+                  if (!isBlockedByShieldDome(bot.pos.x, bot.pos.z, player.x, player.z, false, 28)) store.damage(28);
+                }
                 else if (targetingAlly && fightAlly) hurtAlly(fightAlly, 42, bot.name);
                 else if (foe && hurtBot(foe, 68)) {
                   bot.kills++;
@@ -1528,7 +1539,9 @@ export function Bots() {
                 addTracer(EYE, TARGET, true, "omega");
                 runtime.blasts.push({ x: enemyX, y: targetY, z: enemyZ, life: 0.9, radius: 19 });
                 sound.gunshot("blackhole", 0.85);
-                if (!playerCloaked && Math.hypot(player.x - enemyX, player.z - enemyZ) < 16) store.damage(26);
+                if (!playerCloaked && Math.hypot(player.x - enemyX, player.z - enemyZ) < 16) {
+                  if (!isBlockedByShieldDome(bot.pos.x, bot.pos.z, player.x, player.z, false, 26)) store.damage(26);
+                }
                 for (const ally of runtime.allies) {
                   if (ally.alive && Math.hypot(ally.pos.x - enemyX, ally.pos.z - enemyZ) < 16) hurtAlly(ally, 36, bot.name);
                 }
@@ -1554,7 +1567,9 @@ export function Bots() {
                 sound.gunshot("katana", 0.85);
                 const kDmgP = enemyDist < 28 ? 28 : 20;
                 const kDmgB = enemyDist < 28 ? 72 : 48;
-                if (fightPlayer) store.damage(kDmgP);
+                if (fightPlayer) {
+                  if (!isBlockedByShieldDome(bot.pos.x, bot.pos.z, player.x, player.z, false, kDmgP)) store.damage(kDmgP);
+                }
                 else if (targetingAlly && fightAlly) hurtAlly(fightAlly, enemyDist < 28 ? 44 : 30, bot.name);
                 else if (foe && hurtBot(foe, kDmgB)) {
                   bot.kills++;
@@ -1611,7 +1626,8 @@ export function Bots() {
             const dmgScale = bot.isBoss ? 1.35 : bot.isLeader ? (bot.leaderPowerMul ?? 1.2) : 1;
             if (Math.random() < accuracy) {
               if (fightPlayer) {
-                store.damage((runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * dmgScale);
+                const hitDmg = (runtime.tank >= 0 ? 1.5 : 4 + Math.random() * 6) * dmgScale;
+                if (!isBlockedByShieldDome(bot.pos.x, bot.pos.z, player.x, player.z, false, hitDmg)) store.damage(hitDmg);
               } else if (targetingAlly && fightAlly) {
                 hurtAlly(fightAlly, (7 + Math.random() * 5) * dmgScale, bot.name);
               } else if (foe) {
@@ -2246,6 +2262,22 @@ export function Bots() {
         useGameStore.setState({ teamCounts: teamAlive });
       }
     }
+    // ---- Tick Shield Domes ---------------------------------------
+    if (runtime.shieldDomes.length > 0) {
+      let domesChanged = false;
+      for (let di = runtime.shieldDomes.length - 1; di >= 0; di--) {
+        const dm = runtime.shieldDomes[di]!;
+        dm.life -= dt;
+        if (dm.life <= 0 || dm.hp <= 0) {
+          runtime.shieldDomes.splice(di, 1);
+          domesChanged = true;
+        }
+      }
+      if (domesChanged) {
+        runtime.deployVersion++;
+        syncDeployablesHud();
+      }
+    }
     // ---- Auto Defense Laser Turrets AI ---------------------------
     if (runtime.turrets.length > 0) {
       let expiredTurrets = false;
@@ -2260,7 +2292,7 @@ export function Bots() {
         }
         if (tu.fireCd <= 0) {
           let bestB: Bot | null = null;
-          let bestD = 135;
+          let bestD = tu.upgraded ? 165 : 135;
           EYE.set(tu.x, tu.y + 1.5, tu.z);
           for (const b of runtime.bots) {
             if (!b.alive || !b.landed || !isHostileToBot(b, tu.team)) continue;
@@ -2268,26 +2300,26 @@ export function Bots() {
             if (d < bestD) { bestD = d; bestB = b; }
           }
           if (bestB) {
-            tu.fireCd = 0.42;
+            tu.fireCd = tu.upgraded ? 0.24 : 0.42;
             tu.yaw = turnToward(tu.yaw, Math.atan2(-(bestB.pos.x - tu.x), -(bestB.pos.z - tu.z)), 20, dt);
             TARGET.set(bestB.pos.x, bestB.pos.y + 1.1, bestB.pos.z);
-            addTracer(EYE, TARGET, false, "rail");
+            addTracer(EYE, TARGET, false, tu.upgraded ? "omega" : "rail");
             sound.distantShot(Math.hypot(tu.x - player.x, tu.z - player.z));
-            if (hurtBot(bestB, 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader, omegaWeapon: bestB.omegaWeapon });
+            if (hurtBot(bestB, tu.upgraded ? 74 : 38)) store.addKill(bestB.name, { isBoss: bestB.isBoss, isLeader: bestB.isLeader, omegaWeapon: bestB.omegaWeapon });
           } else if (runtime.titanMech.active && !runtime.titanMech.defeated) {
             const tm = runtime.titanMech;
-            if (Math.hypot(tm.x - tu.x, tm.z - tu.z) < 165) {
-              tu.fireCd = 0.45;
+            if (Math.hypot(tm.x - tu.x, tm.z - tu.z) < 180) {
+              tu.fireCd = tu.upgraded ? 0.26 : 0.45;
               tu.yaw = turnToward(tu.yaw, Math.atan2(-(tm.x - tu.x), -(tm.z - tu.z)), 20, dt);
               TARGET.set(tm.x, tm.y + 42, tm.z);
-              addTracer(EYE, TARGET, false, "rail");
-              hurtTitanMech(45, true);
+              addTracer(EYE, TARGET, false, tu.upgraded ? "omega" : "rail");
+              hurtTitanMech(tu.upgraded ? 105 : 45, true);
             }
           }
         }
       }
       if (expiredTurrets) {
-        useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
+        syncDeployablesHud();
       }
     }
 

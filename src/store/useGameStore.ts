@@ -114,6 +114,10 @@ let spectateCheckHook: (() => boolean) | null = null;
 export function registerSpectateCheckHook(fn: (() => boolean) | null) {
   spectateCheckHook = fn;
 }
+let matchClockHook: (() => number) | null = null;
+export function registerMatchClockHook(fn: (() => number) | null) {
+  matchClockHook = fn;
+}
 
 type Data = {
   health: number;
@@ -198,6 +202,14 @@ type Data = {
   vehTurboLeft: number;
   vehTurboCd: number;
   vehPerksUnlocked: boolean;
+  materials: number;
+  buildsPlaced: number;
+  weaponDamage: Partial<Record<WeaponKind, number>>;
+  galactusKilledThisRun: boolean;
+  stormEvent: null | { id: string; title: string; desc: string; endsAt: number; color: string };
+  gravityPulseActive: boolean;
+  matchDurationSec: number;
+  endCinematicAt: number;
 };
 
 type GameState = Data & {
@@ -254,6 +266,9 @@ type GameState = Data & {
   setTribeOrder: (order: TribeOrder) => void;
   spendCredits: (amount: number) => boolean;
   addCredits: (amount: number) => void;
+  addMaterials: (amount: number) => void;
+  spendMaterials: (amount: number) => boolean;
+  setStormEvent: (ev: Data["stormEvent"], gravityPulseActive?: boolean) => void;
   setPaused: (paused: boolean) => void;
   togglePaused: () => void;
   grantSpecialWeapon: (kind: SpecialWeaponKind, sourceLabel: string) => void;
@@ -262,7 +277,7 @@ type GameState = Data & {
   damage: (n: number) => void;
   stormDamage: (n: number) => void;
   addKill: (name: string, opts?: { isBoss?: boolean; isLeader?: boolean; omegaWeapon?: SpecialWeaponKind }) => void;
-  recordShot: (hit: boolean, dmg?: number) => void;
+  recordShot: (hit: boolean, dmg?: number, weaponKind?: WeaponKind) => void;
   recordDamageDealt: (dmg: number) => void;
   recordVehicleDestroyed: (name: string) => void;
   recordDynamiteDetonation: (count?: number) => void;
@@ -401,6 +416,14 @@ function initial(
     vehTurboLeft: 0,
     vehTurboCd: 0,
     vehPerksUnlocked: !isBalancedNormal,
+    materials: isBalancedNormal ? 60 : 120,
+    buildsPlaced: 0,
+    weaponDamage: {},
+    galactusKilledThisRun: false,
+    stormEvent: null,
+    gravityPulseActive: false,
+    matchDurationSec: 0,
+    endCinematicAt: 0,
   };
 }
 
@@ -546,10 +569,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (galactusKill) {
       const next: CareerStats = { ...s.career, totalGalactusKills: s.career.totalGalactusKills + 1 };
       saveCareer(next);
-      set({ career: next });
+      set({ career: next, galactusKilledThisRun: true });
       return;
     }
     if (s.careerRecorded) return;
+    const durSec = Math.max(1, Math.round(matchClockHook?.() ?? 0));
     const next: CareerStats = {
       matches: s.career.matches + 1,
       wins: s.career.wins + (won ? 1 : 0),
@@ -559,7 +583,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       bestKills: Math.max(s.career.bestKills, s.kills),
     };
     saveCareer(next);
-    set({ career: next, careerRecorded: true });
+    set({ career: next, careerRecorded: true, matchDurationSec: durSec, endCinematicAt: Date.now() });
   },
   cycleSpectate: (dir) => set((s) => ({ spectateIdx: Math.max(0, s.spectateIdx + dir) })),
   exitSpectate: () => {
@@ -598,6 +622,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
   addCredits: (amount) => set((s) => ({ credits: s.credits + Math.max(0, Math.round(amount)) })),
+  addMaterials: (amount) => set((s) => ({ materials: Math.min(999, s.materials + Math.max(0, Math.round(amount))) })),
+  spendMaterials: (amount) => {
+    const s = get();
+    if (s.materials < amount) return false;
+    set({ materials: s.materials - amount });
+    return true;
+  },
+  setStormEvent: (stormEvent, gravityPulseActive) =>
+    set((s) => ({ stormEvent, gravityPulseActive: gravityPulseActive ?? s.gravityPulseActive })),
   setPaused: (paused) => set({ paused }),
   togglePaused: () =>
     set((st) => (st.phase === "playing" || st.phase === "dive" || st.phase === "bus" ? { paused: !st.paused } : st)),
@@ -775,6 +808,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       bossKills: s.bossKills + (isBoss ? 1 : 0),
       leaderKills: s.leaderKills + (isLeader ? 1 : 0),
       credits: s.credits + earnedCredits,
+      materials: Math.min(999, s.materials + (isBoss || isLeader ? 50 : 30)),
       relics: nextRelics,
       health: nextHp,
       shield: nextSh,
@@ -808,11 +842,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
   },
-  recordShot: (hit, dmg = 0) =>
+  recordShot: (hit, dmg = 0, weaponKind) =>
     set((s) => ({
       shotsFired: s.shotsFired + 1,
       shotsHit: s.shotsHit + (hit ? 1 : 0),
       damageDealt: s.damageDealt + Math.round(dmg),
+      ...(weaponKind && dmg > 0
+        ? { weaponDamage: { ...s.weaponDamage, [weaponKind]: (s.weaponDamage[weaponKind] ?? 0) + Math.round(dmg) } }
+        : {}),
     })),
   recordDamageDealt: (dmg) =>
     set((s) => ({ damageDealt: s.damageDealt + Math.max(0, Math.round(dmg)) })),

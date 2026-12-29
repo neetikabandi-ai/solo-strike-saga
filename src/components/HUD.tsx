@@ -6,7 +6,7 @@ import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { SKY_HANGAR_Y, SKY_WORLD } from "../lib/sky";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { allyIdFromTag, buyShopReward, initRun, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
+import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
 import { BOSS_RELIC_INFO, getBossCount, getTotalBots, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
@@ -977,6 +977,7 @@ function MobileTouchControls({
   jetpackActive,
   vehicleName,
   grappleReadyIn,
+  materials,
   vehPerksUnlocked,
   vehShieldLeft,
   vehShieldCd,
@@ -992,6 +993,7 @@ function MobileTouchControls({
   jetpackActive: boolean;
   vehicleName: string | null;
   grappleReadyIn: number;
+  materials: number;
   vehPerksUnlocked: boolean;
   vehShieldLeft: number;
   vehShieldCd: number;
@@ -1005,6 +1007,7 @@ function MobileTouchControls({
   const joyPid = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [aimOn, setAimOn] = useState(() => mouse.aiming);
+  const [buildMenu, setBuildMenu] = useState(false);
   const [fireHeld, setFireHeld] = useState(false);
   const [boostHeld, setBoostHeld] = useState(false);
   const [upHeld, setUpHeld] = useState(false);
@@ -1125,7 +1128,43 @@ function MobileTouchControls({
         className="pointer-events-auto fixed bottom-24 right-3 z-20 flex touch-none select-none flex-col items-end gap-2 sm:bottom-5 sm:right-5"
         onContextMenu={(e) => e.preventDefault()}
       >
+        {buildMenu && phase === "playing" && (
+          <div className="flex flex-wrap justify-end gap-1.5 rounded-lg border border-sky-400/60 bg-black/80 p-1.5 backdrop-blur-xs">
+            <button
+              type="button"
+              onClick={() => { sound.unlock(); placePlayerBuild("wall"); }}
+              className="rounded border border-sky-400/70 bg-sky-950/90 px-2 py-1 text-[10px] font-black text-sky-200 active:scale-95"
+            >
+              🧱 WALL ({BUILD_COSTS.wall})
+            </button>
+            <button
+              type="button"
+              onClick={() => { sound.unlock(); placePlayerBuild("ramp"); }}
+              className="rounded border border-amber-400/70 bg-amber-950/90 px-2 py-1 text-[10px] font-black text-amber-200 active:scale-95"
+            >
+              📐 RAMP ({BUILD_COSTS.ramp})
+            </button>
+            <button
+              type="button"
+              onClick={() => { sound.unlock(); placePlayerBuild("pod"); }}
+              className="rounded border border-emerald-400/70 bg-emerald-950/90 px-2 py-1 text-[10px] font-black text-emerald-200 active:scale-95"
+            >
+              🛡️ POD ({BUILD_COSTS.pod})
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-1.5">
+          {phase === "playing" && (
+            <button
+              type="button"
+              onClick={() => { sound.unlock(); setBuildMenu((v) => !v); }}
+              className={`rounded-lg border px-2 py-1.5 text-[10px] font-black ${
+                buildMenu ? "border-sky-300 bg-sky-400 text-black" : "border-sky-400/60 bg-black/70 text-sky-200"
+              }`}
+            >
+              🧱 {materials}
+            </button>
+          )}
           {inIronMan && (
             <button
               type="button"
@@ -1539,6 +1578,22 @@ export function HUD() {
     };
   }, []);
   const [hit, setHit] = useState(false);
+  const [aiSpeaking, setAiSpeaking] = useState(false);
+  const [skipCinematic, setSkipCinematic] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (s.phase !== "won" || skipCinematic || !s.endCinematicAt) return;
+    setNowTick(Date.now());
+    const t = setTimeout(() => setNowTick(Date.now()), 2300);
+    return () => clearTimeout(t);
+  }, [s.phase, s.endCinematicAt, skipCinematic]);
+  useEffect(() => {
+    if (s.phase === "bus" || s.phase === "menu") {
+      setSkipCinematic(false);
+      setAiSpeaking(false);
+      try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+    }
+  }, [s.phase]);
   useEffect(() => {
     if (!s.hitMarker) return;
     setHit(true);
@@ -1921,6 +1976,7 @@ export function HUD() {
             <li>Visit green ⛽ <b>Refuelling Stations</b> to top up Fuel · 📦 <b>Supply Drops &amp; Meteors</b> grant RPG, Katana &amp; Swarm Launcher!</li>
             <li>Mouse look · Left click fire · Right click aim (<b>Sniper = 4x/8x/14x Scope + Rangefinder</b>) · R reload</li>
             <li>1-3, 6-9 weapons · 4 shield · 5 medkit · 0 Dynamite (∞, click place, shoot boom!) · F open chest / drop</li>
+            <li><b>Z Wall (15) · X Sky-Ramp (20) · K Bunker Pod (35)</b> tactical building (🧱 Mats from chests, kills &amp; rubble) · <b>B</b> Shop (Shield Dome &amp; Twin-Omega Turret)</li>
             {(s.vehicleMode === "all" || s.vehicleMode === "only") && (
               <>
                 <li>E enter/exit Iron Man suits (1-9 powers), Hulkbuster Mechs, buses, taxis, tanks, hydrofoils, ships, subs, or cars</li>
@@ -2053,11 +2109,105 @@ export function HUD() {
   }
 
   if (s.phase === "dead" || s.phase === "won") {
+    const inVictorySlowMo = s.phase === "won" && !skipCinematic && s.endCinematicAt > 0 && nowTick - s.endCinematicAt < 2200;
+    if (inVictorySlowMo) {
+      return (
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between py-10 font-mono text-white">
+          <div className="animate-pulse rounded-xl border-2 border-amber-400 bg-black/75 px-8 py-4 text-center shadow-2xl backdrop-blur-xs">
+            <div className="text-xs font-black uppercase tracking-[0.3em] text-amber-300">⚡ FINAL BLOW · VICTORY CINEMATIC</div>
+            <div className="mt-1 text-3xl font-black tracking-wider text-white sm:text-5xl">
+              {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!` : "VICTORY ROYALE!"}
+            </div>
+            <div className="mt-1 text-sm font-bold text-emerald-300">{s.kills} Eliminations · {s.damageDealt.toLocaleString()} Damage</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSkipCinematic(true)}
+            className="pointer-events-auto rounded-lg border border-amber-300/70 bg-black/80 px-5 py-2 text-xs font-black text-amber-200 hover:bg-amber-400 hover:text-black"
+          >
+            Skip to Match Summary &amp; AI Commentator →
+          </button>
+        </div>
+      );
+    }
+
     const acc = s.shotsFired > 0 ? Math.round((s.shotsHit / s.shotsFired) * 100) : 0;
+    const mapTitle =
+      s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : s.mapId === "sky" ? "Orbital Sky Citadel" : "Neon City";
+    const durMin = Math.floor(s.matchDurationSec / 60);
+    const durSec = s.matchDurationSec % 60;
+    const durStr = durMin > 0 ? `${durMin}m ${durSec}s` : `${s.matchDurationSec}s`;
+    const weaponEntries = Object.entries(s.weaponDamage) as [WeaponKind, number][];
+    weaponEntries.sort((a, b) => b[1] - a[1]);
+    const favWeapon = weaponEntries[0]?.[0] ? WEAPONS[weaponEntries[0][0]].name : (s.slots[s.slot] ? WEAPONS[s.slots[s.slot]!.kind].name : "Combat Kit");
+    const grade =
+      s.phase === "won" && (s.kills >= 15 || s.galactusKilledThisRun || s.bossKills >= 2) ? "S+" :
+      s.phase === "won" || s.kills >= 12 ? "S" :
+      s.kills >= 6 || acc >= 35 ? "A" :
+      s.kills >= 2 ? "B" : "C";
+
+    const lines: string[] = [];
+    if (s.phase === "won") {
+      lines.push(
+        `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
+      );
+    } else {
+      lines.push(
+        `🎙️ "Tough break at rank #${s.alive} after ${durStr} in ${mapTitle}, battling through ${s.kills} eliminations before going down swinging!"`,
+      );
+    }
+    const highlightBits: string[] = [];
+    if (s.galactusKilledThisRun) highlightBits.push("vanquishing Colossal Galactus himself");
+    if (s.bossKills > 0) highlightBits.push(`taking down ${s.bossKills} Omega-armed Boss${s.bossKills > 1 ? "es" : ""}`);
+    if (s.leaderKills > 0) highlightBits.push(`eliminating ${s.leaderKills} Enemy Team Leader${s.leaderKills > 1 ? "s" : ""}`);
+    if (s.vehiclesDestroyed > 0) highlightBits.push(`wrecking ${s.vehiclesDestroyed} hostile vehicle${s.vehiclesDestroyed > 1 ? "s" : ""}`);
+    if (s.buildsPlaced > 0) highlightBits.push(`snapping up ${s.buildsPlaced} tactical fortification${s.buildsPlaced > 1 ? "s" : ""}`);
+    lines.push(
+      highlightBits.length > 0
+        ? `📊 Analyst Desk: "The turning point was ${highlightBits.slice(0, 3).join(", ")} while leaning heavily on the ${favWeapon} (${s.damageDealt.toLocaleString()} total damage)!"`
+        : `📊 Analyst Desk: "The ${favWeapon} did the heavy lifting with ${s.damageDealt.toLocaleString()} damage and a peak velocity of ${s.maxSpeedKmh.toLocaleString()} km/h!"`,
+    );
+    lines.push(
+      acc >= 40
+        ? `⭐ Verdict (Grade ${grade}): "Laser precision at ${acc}% accuracy! That aim belongs in the Champion bracket."`
+        : s.maxSpeedKmh >= 300
+          ? `⭐ Verdict (Grade ${grade}): "Pure supersonic chaos hitting ${s.maxSpeedKmh.toLocaleString()} km/h — nonstop highlight-reel aggression!"`
+          : `⭐ Verdict (Grade ${grade}): "${s.dynamiteDetonated > 3 ? `Explosive demolition with ${s.dynamiteDetonated} dynamites blown sky-high!` : "Solid combat fundamentals — queue back in and grab an Omega Drop early!"}"`,
+    );
+
+    const speakCommentary = () => {
+      try {
+        const synth = window.speechSynthesis;
+        if (!synth) return;
+        if (aiSpeaking) {
+          synth.cancel();
+          setAiSpeaking(false);
+          return;
+        }
+        synth.cancel();
+        const plain = lines.map((l) => l.replace(/^[^"]*"|"/g, "")).join(" ");
+        const utt = new SpeechSynthesisUtterance(plain);
+        utt.rate = 1.06;
+        utt.pitch = 1.02;
+        utt.onend = () => setAiSpeaking(false);
+        utt.onerror = () => setAiSpeaking(false);
+        setAiSpeaking(true);
+        synth.speak(utt);
+      } catch {
+        setAiSpeaking(false);
+      }
+    };
+
     return (
-      <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/75">
-        <div className="w-[min(460px,92vw)] rounded-lg border border-border bg-card p-8 text-center text-card-foreground shadow-2xl">
-          <h2 className="text-3xl font-black">
+      <div className="fixed inset-0 z-10 flex items-center justify-center overflow-y-auto bg-background/80 p-3">
+        <div className="my-auto max-h-[94vh] w-[min(580px,95vw)] overflow-y-auto rounded-xl border border-border bg-card p-5 text-center text-card-foreground shadow-2xl sm:p-7">
+          <div className="mb-1 inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-amber-500/15 px-3 py-0.5 text-[11px] font-black text-amber-300">
+            <span>MATCH GRADE {grade}</span>
+            <span>·</span>
+            <span>⏱ {durStr}</span>
+            {s.galactusKilledThisRun && <span className="text-fuchsia-300">· 🌌 GALACTUS SLAYER</span>}
+          </div>
+          <h2 className="text-2xl font-black sm:text-3xl">
             {s.phase === "won"
               ? s.battleMode === "team"
                 ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
@@ -2065,43 +2215,68 @@ export function HUD() {
               : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
-            {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
-            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : ""}
+            {mapTitle} ·{" "}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
-          <div className="mt-5 grid grid-cols-2 gap-2.5 text-left text-sm">
+          <div className="mt-4 grid grid-cols-2 gap-2 text-left text-sm sm:grid-cols-4">
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Eliminations</div>
-              <div className="text-xl font-black">{s.kills}</div>
+              <div className="text-[10px] text-muted-foreground">Eliminations</div>
+              <div className="text-lg font-black">{s.kills}</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Bosses Slain</div>
-              <div className="text-xl font-black text-amber-400">{s.bossKills} / {getBossCount(s.mapId)}</div>
+              <div className="text-[10px] text-muted-foreground">Bosses / Leaders</div>
+              <div className="text-lg font-black text-amber-400">{s.bossKills} / {s.leaderKills}</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Accuracy</div>
-              <div className="text-xl font-black">{acc}% <span className="text-xs font-normal text-muted-foreground">({s.shotsHit}/{s.shotsFired})</span></div>
+              <div className="text-[10px] text-muted-foreground">Accuracy</div>
+              <div className="text-lg font-black">{acc}%</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Damage Dealt</div>
-              <div className="text-xl font-black">{s.damageDealt.toLocaleString()}</div>
+              <div className="text-[10px] text-muted-foreground">Damage Dealt</div>
+              <div className="text-lg font-black">{s.damageDealt.toLocaleString()}</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Vehicles Destroyed</div>
-              <div className="text-xl font-black">{s.vehiclesDestroyed}</div>
+              <div className="text-[10px] text-muted-foreground">MVP Weapon</div>
+              <div className="truncate text-xs font-black text-pink-300">{favWeapon}</div>
             </div>
             <div className="rounded bg-secondary/70 px-3 py-2">
-              <div className="text-[11px] text-muted-foreground">Peak Speed</div>
-              <div className="text-xl font-black">{s.maxSpeedKmh.toLocaleString()} km/h</div>
+              <div className="text-[10px] text-muted-foreground">Builds Placed</div>
+              <div className="text-lg font-black text-sky-300">{s.buildsPlaced}</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[10px] text-muted-foreground">Vehicles Wrecked</div>
+              <div className="text-lg font-black">{s.vehiclesDestroyed}</div>
+            </div>
+            <div className="rounded bg-secondary/70 px-3 py-2">
+              <div className="text-[10px] text-muted-foreground">Peak Speed</div>
+              <div className="text-lg font-black">{s.maxSpeedKmh.toLocaleString()} km/h</div>
             </div>
           </div>
-          <div className="mt-3 text-xs text-muted-foreground">
-            Dynamites Detonated: {s.dynamiteDetonated}
-            {s.battleMode === "team" ? ` · Enemy Leaders Slain: ${s.leaderKills} / 3` : ""}
+
+          <div className="mt-4 rounded-lg border border-cyan-400/45 bg-cyan-950/35 p-3 text-left">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase tracking-wider text-cyan-300">🎙️ AI Match Commentator</span>
+              <button
+                type="button"
+                onClick={speakCommentary}
+                className={`rounded border px-2.5 py-0.5 text-[10px] font-black transition-colors ${
+                  aiSpeaking ? "border-rose-400 bg-rose-500 text-white" : "border-cyan-400/70 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500 hover:text-black"
+                }`}
+              >
+                {aiSpeaking ? "⏹ Stop Voice" : "🔊 Play Voice Recap"}
+              </button>
+            </div>
+            <div className="space-y-1.5 text-xs leading-relaxed text-slate-200">
+              {lines.map((ln, idx) => (
+                <p key={idx}>{ln}</p>
+              ))}
+            </div>
           </div>
+
           {s.topKillers.length > 0 && (
-            <div className="mt-4 rounded-lg border border-amber-400/40 bg-secondary/50 p-3 text-left text-xs">
+            <div className="mt-3 rounded-lg border border-amber-400/40 bg-secondary/50 p-3 text-left text-xs">
               <div className="mb-1.5 font-black uppercase tracking-wider text-amber-300">🏆 Top Eliminators Podium</div>
               <div className="space-y-1">
                 {s.topKillers.map((tk, idx) => (
@@ -2121,8 +2296,12 @@ export function HUD() {
             </div>
           )}
           <button
-            onClick={returnToMenu}
-            className="mt-6 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
+            onClick={() => {
+              try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+              setAiSpeaking(false);
+              returnToMenu();
+            }}
+            className="mt-5 rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
           >
             MAIN MENU
           </button>
@@ -2497,6 +2676,15 @@ export function HUD() {
             ⚡ {s.stormLabel}
           </div>
         )}
+        {s.stormEvent && (
+          <div
+            className="animate-pulse rounded border-2 bg-black/85 px-2.5 py-1 text-[11px] font-black shadow-lg"
+            style={{ borderColor: s.stormEvent.color, color: s.stormEvent.color }}
+          >
+            <div>{s.stormEvent.title}</div>
+            <div className="text-[9px] font-bold text-slate-200">{s.stormEvent.desc}</div>
+          </div>
+        )}
         {s.supplyDropsActive > 0 && (
           <div className="rounded border border-sky-400/70 bg-sky-950/80 px-2.5 py-0.5 text-[11px] font-bold text-sky-200">
             📦 {s.supplyDropsActive} Supply Drop{s.supplyDropsActive > 1 ? "s" : ""} Active
@@ -2761,6 +2949,34 @@ export function HUD() {
             <span>❤ {Math.round(s.health)}</span>
           </div>
         </div>
+        {s.phase === "playing" && (
+          <div className="pointer-events-auto hidden flex-wrap items-center justify-center gap-1.5 text-[10px] font-black sm:flex">
+            <span className="rounded border border-amber-400/50 bg-black/75 px-2 py-0.5 text-amber-300">
+              🧱 {s.materials} Mats
+            </span>
+            <button
+              type="button"
+              onClick={() => placePlayerBuild("wall")}
+              className="rounded border border-sky-400/60 bg-sky-950/85 px-2 py-0.5 text-sky-200 hover:bg-sky-500 hover:text-black active:scale-95"
+            >
+              [Z] Wall ({BUILD_COSTS.wall})
+            </button>
+            <button
+              type="button"
+              onClick={() => placePlayerBuild("ramp")}
+              className="rounded border border-amber-400/60 bg-amber-950/85 px-2 py-0.5 text-amber-200 hover:bg-amber-500 hover:text-black active:scale-95"
+            >
+              [X] Ramp ({BUILD_COSTS.ramp})
+            </button>
+            <button
+              type="button"
+              onClick={() => placePlayerBuild("pod")}
+              className="rounded border border-emerald-400/60 bg-emerald-950/85 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500 hover:text-black active:scale-95"
+            >
+              [K] Pod ({BUILD_COSTS.pod})
+            </button>
+          </div>
+        )}
         {s.inIronMan && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
             <button
@@ -2915,6 +3131,7 @@ export function HUD() {
           jetpackActive={s.jetpackActive}
           vehicleName={s.vehicleName}
           grappleReadyIn={s.grappleReadyIn}
+          materials={s.materials}
           vehPerksUnlocked={s.vehPerksUnlocked}
           vehShieldLeft={s.vehShieldLeft}
           vehShieldCd={s.vehShieldCd}

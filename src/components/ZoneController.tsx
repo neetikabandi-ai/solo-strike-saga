@@ -1,6 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
-import { runtime, spawnSupplyDrop } from "../lib/runtime";
+import { runtime, spawnSupplyDrop, triggerCosmicStormEvent } from "../lib/runtime";
 import { getStartZone, START_ZONE, STORM_DPS, useGameStore } from "../store/useGameStore";
 
 /** Minimum final safe-zone radius so the storm never finishes closing the entire map. */
@@ -41,6 +41,7 @@ export function ZoneController() {
   const target = useRef({ x: 0, z: 0, fromX: 0, fromZ: 0, fromR: START_ZONE });
   const dpsTick = useRef(0);
   const dropCd = useRef(16);
+  const eventCd = useRef(36);
 
   useEffect(() => {
     const startR = getStartZone(useGameStore.getState().mapId);
@@ -49,8 +50,9 @@ export function ZoneController() {
     t.current = 0;
     const nt = nextTarget(0, 0, startR, stages[0]!.nextR);
     target.current = { x: nt.x, z: nt.z, fromX: 0, fromZ: 0, fromR: startR };
-    useGameStore.setState({ zoneNext: stages[0]!.nextR, nextX: nt.x, nextZ: nt.z, stormStage: 0, stormLabel: "" });
+    useGameStore.setState({ zoneNext: stages[0]!.nextR, nextX: nt.x, nextZ: nt.z, stormStage: 0, stormLabel: "", stormEvent: null, gravityPulseActive: false });
     dropCd.current = 16;
+    eventCd.current = 34;
   }, [seed]);
 
   useFrame((_, dt) => {
@@ -65,6 +67,18 @@ export function ZoneController() {
         dropCd.current = store.mapId === "mega" ? 28 : 34;
         if (runtime.supplyDrops.filter((d) => !d.opened).length < 4) {
           spawnSupplyDrop(store.zoneX, store.zoneZ, store.zoneRadius);
+        }
+      }
+      if (store.stormEvent && runtime.clock >= store.stormEvent.endsAt) {
+        store.setStormEvent(null, runtime.gravityPulseUntil > runtime.clock);
+      } else if (store.gravityPulseActive && runtime.clock >= runtime.gravityPulseUntil) {
+        useGameStore.setState({ gravityPulseActive: false });
+      }
+      if (store.dynamicWeather) {
+        eventCd.current -= dt;
+        if (eventCd.current <= 0) {
+          eventCd.current = store.difficulty === "chaos" || store.battleMode === "rush" ? 38 : 54;
+          triggerCosmicStormEvent();
         }
       }
     }

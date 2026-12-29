@@ -147,6 +147,21 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
   );
 }
 
+function VictoryOrbitCamera() {
+  const phase = useGameStore((s) => s.phase);
+  const endCinematicAt = useGameStore((s) => s.endCinematicAt);
+  useFrame(({ camera, clock }) => {
+    if (phase !== "won" || Date.now() - endCinematicAt > 2500) return;
+    const t = clock.elapsedTime * 0.65;
+    const px = runtime.player.x;
+    const py = runtime.altitude;
+    const pz = runtime.player.z;
+    camera.position.set(px + Math.cos(t) * 8.5, py + 4.2, pz + Math.sin(t) * 8.5);
+    camera.lookAt(px, py + 1.5, pz);
+  });
+  return null;
+}
+
 function DynamicAtmosphere({ mapId }: { mapId: MapId }) {
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
@@ -292,6 +307,7 @@ export function GameCanvas() {
         </Suspense>
         <Zone />
         <ZoneController />
+        <VictoryOrbitCamera />
         <DynamicAtmosphere mapId={mapId} />
         <Tracers />
       </Canvas>

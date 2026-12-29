@@ -1581,44 +1581,69 @@ export function GalactusEyeLasers() {
   );
 }
 
-/** Player-deployed Auto Laser Turrets, Armored Steel Bunkers & Portable Launch Pads. */
+/** Player-deployed Auto Laser Turrets, Twin-Omega Turrets, Shield Domes, Tactical Builds, Bunkers & Launch Pads. */
 export function Deployables() {
   useGameStore((s) => s.deployablesCount);
   const runSeed = useGameStore((s) => s.runSeed);
   const turretHeads = useRef<(THREE.Group | null)[]>([]);
   const turretGroups = useRef<(THREE.Group | null)[]>([]);
+  const domeGroups = useRef<(THREE.Group | null)[]>([]);
   useFrame(() => {
     runtime.turrets.forEach((tu, i) => {
       const g = turretGroups.current[i];
-      if (g) g.visible = tu.life > 0;
+      if (g) g.visible = tu.life > 0 && tu.hp > 0;
       const h = turretHeads.current[i];
       if (h) h.rotation.y = tu.yaw;
+    });
+    runtime.shieldDomes.forEach((dm, i) => {
+      const dg = domeGroups.current[i];
+      if (dg) dg.visible = dm.life > 0 && dm.hp > 0;
     });
   });
   return (
     <group key={`${runSeed}-${runtime.deployVersion}`}>
-      {runtime.turrets.map((tu, i) => (
-        <group key={tu.id} ref={(el) => { turretGroups.current[i] = el; }} position={[tu.x, tu.y, tu.z]}>
-          <mesh position={[0, 0.55, 0]} castShadow>
-            <cylinderGeometry args={[0.5, 0.85, 1.1, 8]} />
-            <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.3} />
-          </mesh>
-          <group ref={(el) => { turretHeads.current[i] = el; }} position={[0, 1.35, 0]}>
-            <mesh castShadow>
-              <boxGeometry args={[0.95, 0.65, 1.1]} />
-              <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.22} />
+      {runtime.turrets.map((tu, i) => {
+        const up = !!tu.upgraded;
+        return (
+          <group key={tu.id} ref={(el) => { turretGroups.current[i] = el; }} position={[tu.x, tu.y, tu.z]}>
+            <mesh position={[0, 0.55, 0]} castShadow>
+              <cylinderGeometry args={[0.5, 0.85, 1.1, 8]} />
+              <meshStandardMaterial color={up ? "#4a044e" : "#334155"} metalness={0.8} roughness={0.28} />
             </mesh>
-            <mesh position={[0, 0.1, -0.75]} rotation-x={Math.PI / 2}>
-              <cylinderGeometry args={[0.12, 0.15, 0.9, 8]} />
-              <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.2} />
-            </mesh>
-            <mesh position={[0, 0.36, 0]}>
-              <sphereGeometry args={[0.22, 10, 8]} />
-              <meshBasicMaterial color="#22d3ee" toneMapped={false} />
-            </mesh>
+            <group ref={(el) => { turretHeads.current[i] = el; }} position={[0, 1.35, 0]}>
+              <mesh castShadow>
+                <boxGeometry args={[up ? 1.15 : 0.95, 0.65, 1.1]} />
+                <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.22} />
+              </mesh>
+              {up ? (
+                <>
+                  {[-0.24, 0.24].map((bx) => (
+                    <mesh key={bx} position={[bx, 0.1, -0.82]} rotation-x={Math.PI / 2}>
+                      <cylinderGeometry args={[0.11, 0.14, 1.05, 8]} />
+                      <meshStandardMaterial color="#ec4899" emissive="#be185d" emissiveIntensity={0.6} metalness={0.9} roughness={0.18} />
+                    </mesh>
+                  ))}
+                  <mesh position={[0, 0.4, 0]}>
+                    <sphereGeometry args={[0.26, 10, 8]} />
+                    <meshBasicMaterial color="#f0abfc" toneMapped={false} />
+                  </mesh>
+                </>
+              ) : (
+                <>
+                  <mesh position={[0, 0.1, -0.75]} rotation-x={Math.PI / 2}>
+                    <cylinderGeometry args={[0.12, 0.15, 0.9, 8]} />
+                    <meshStandardMaterial color="#64748b" metalness={0.9} roughness={0.2} />
+                  </mesh>
+                  <mesh position={[0, 0.36, 0]}>
+                    <sphereGeometry args={[0.22, 10, 8]} />
+                    <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+                  </mesh>
+                </>
+              )}
+            </group>
           </group>
-        </group>
-      ))}
+        );
+      })}
       {runtime.bunkers.map((bk) => (
         <group key={bk.id}>
           {bk.boxes.map((bx, j) => (
@@ -1635,6 +1660,49 @@ export function Deployables() {
           ))}
         </group>
       ))}
+      {runtime.builds.map((bd) => {
+        const hpRatio = Math.max(0.2, bd.hp / Math.max(1, bd.maxHp));
+        const trimCol = hpRatio < 0.4 ? "#f97316" : bd.kind === "ramp" ? "#fbbf24" : bd.kind === "pod" ? "#34d399" : "#38bdf8";
+        return (
+          <group key={bd.id}>
+            {bd.boxes.map((bx, j) => (
+              <group key={j} position={[bx.x, bx.y0 + bx.h / 2, bx.z]}>
+                <mesh castShadow receiveShadow>
+                  <boxGeometry args={[bx.w, bx.h, bx.d]} />
+                  <meshStandardMaterial
+                    color={bd.kind === "ramp" ? "#1e293b" : "#0f172a"}
+                    metalness={0.72}
+                    roughness={0.32}
+                  />
+                </mesh>
+                <mesh position={[0, bx.h / 2 + 0.03, 0]}>
+                  <boxGeometry args={[bx.w + 0.06, 0.07, bx.d + 0.06]} />
+                  <meshBasicMaterial color={trimCol} toneMapped={false} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        );
+      })}
+      {runtime.shieldDomes.map((dm, i) => {
+        const col = dm.ownerHostile ? "#f43f5e" : "#22d3ee";
+        return (
+          <group key={dm.id} ref={(el) => { domeGroups.current[i] = el; }} position={[dm.x, dm.y, dm.z]}>
+            <mesh>
+              <sphereGeometry args={[dm.radius, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+              <meshBasicMaterial color={col} transparent opacity={0.18} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[dm.radius, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52]} />
+              <meshBasicMaterial color={col} wireframe transparent opacity={0.38} depthWrite={false} toneMapped={false} />
+            </mesh>
+            <mesh position={[0, 0.12, 0]} rotation-x={-Math.PI / 2}>
+              <ringGeometry args={[dm.radius - 0.35, dm.radius, 36]} />
+              <meshBasicMaterial color={col} transparent opacity={0.75} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
+            </mesh>
+          </group>
+        );
+      })}
       {runtime.portablePads.map((pd) => (
         <group key={pd.id} position={[pd.x, pd.y, pd.z]}>
           <mesh position={[0, 0.15, 0]} receiveShadow>

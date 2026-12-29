@@ -6,7 +6,7 @@ import { addDynamicBox, breakWorldAt, CHEST_SPOTS, currentMap, clampMap, findFre
 import { makeAircraft, makeBusterMechs, makeIronManSuits, makeTanks, makeTransit, type Aircraft, type Blast, type Bomb, type BusterMech, type IronManSuit, type Tank, type TankShell, type Transit } from "./fleet";
 import { BOT_BOSS_MAX_HEALTH, BOT_BOSS_MAX_SHIELD, BOT_MAX_HEALTH, BOT_MAX_SHIELD, DIFFICULTY_TUNING } from "./botActions";
 import { sound } from "./sound";
-import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
+import { getBossCount, getTotalBots, JETPACK_MAX_FUEL, registerMatchClockHook, registerSpectateCheckHook, registerSquadReviveHook, TEAMS, useGameStore, type TeamColor } from "../store/useGameStore";
 import { isInMegaLava } from "./mega";
 import { OMEGA_WEAPON_KINDS, RARITY, SPECIAL_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind } from "./weapons";
 
@@ -112,6 +112,33 @@ export type DeployableTurret = {
   fireCd: number;
   life: number;
   team: TeamColor | null;
+  upgraded?: boolean;
+};
+
+export type PlayerBuild = {
+  id: number;
+  kind: "wall" | "ramp" | "pod";
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  boxes: Box[];
+};
+
+export type ShieldDome = {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  life: number;
+  maxLife: number;
+  team: TeamColor | null;
+  ownerHostile: boolean;
 };
 
 export type DeployableBunker = {
@@ -335,6 +362,9 @@ export const runtime = {
   turrets: [] as DeployableTurret[],
   bunkers: [] as DeployableBunker[],
   portablePads: [] as PortablePad[],
+  builds: [] as PlayerBuild[],
+  shieldDomes: [] as ShieldDome[],
+  gravityPulseUntil: -1,
   deployVersion: 0,
   meteors: [] as CosmicMeteor[],
   starCores: [] as StarCore[],
@@ -431,6 +461,7 @@ export function busPos(t: number, out: THREE.Vector3) {
 const TMP = new THREE.Vector3();
 
 export function initRun() {
+  registerMatchClockHook(() => runtime.clock);
   const state = useGameStore.getState();
   const vehicleMode = state.vehicleMode;
   const onlyVehiclesMode = vehicleMode === "only";
@@ -478,6 +509,9 @@ export function initRun() {
   runtime.turrets = [];
   runtime.bunkers = [];
   runtime.portablePads = [];
+  runtime.builds = [];
+  runtime.shieldDomes = [];
+  runtime.gravityPulseUntil = -1;
   runtime.deployVersion++;
   runtime.meteors = [];
   runtime.starCores = [];
@@ -1167,6 +1201,8 @@ export const SHOP_CATALOG = [
   { id: "wingman", name: "Wingman Laser Drone (35s)", cost: 225, desc: "Autonomous shoulder drone auto-fires lasers at enemies for 35s", icon: "🤖" },
   { id: "airstrike", name: "Tactical Airstrike", cost: 250, desc: "7-bomb explosive barrage ahead of you / nearest cluster", icon: "☄️" },
   { id: "turret", name: "Deploy Laser Turret (65s)", cost: 140, desc: "Auto-aiming defense turret blasts enemies & Galactus (135m)", icon: "🗼" },
+  { id: "upgradeTurret", name: "Twin-Omega Turret", cost: 150, desc: "Deploys or upgrades a Turret into dual Omega Laser Beams!", icon: "🔮" },
+  { id: "dome", name: "Team Shield Dome (16s)", cost: 130, desc: "8.5m Energy Dome blocks outside gunfire & Omega beams!", icon: "🌐" },
   { id: "bunker", name: "Deploy Steel Bunker", cost: 90, desc: "Fortified 3-wall steel bunker with real bullet & collision cover", icon: "🏰" },
   { id: "launchpad", name: "Portable Launch Pad", cost: 80, desc: "Drop an instant skydive bounce pad anywhere for fast rotation", icon: "🔼" },
   { id: "reinforce", name: "Call Squad Reinforcement", cost: 240, desc: "Parachutes a brand-new AI Squadmate right onto your position", icon: "🪂" },
@@ -1175,6 +1211,17 @@ export const SHOP_CATALOG = [
 ] as const;
 
 export type ShopPerkId = (typeof SHOP_CATALOG)[number]["id"];
+
+export function syncDeployablesHud() {
+  useGameStore.setState({
+    deployablesCount:
+      runtime.turrets.length +
+      runtime.bunkers.length +
+      runtime.portablePads.length +
+      runtime.builds.length +
+      runtime.shieldDomes.length,
+  });
+}
 
 export function deployLaserTurret(px: number, py: number, pz: number, yaw: number) {
   const st = useGameStore.getState();
@@ -1196,8 +1243,322 @@ export function deployLaserTurret(px: number, py: number, pz: number, yaw: numbe
   });
   if (runtime.turrets.length > 8) runtime.turrets.shift();
   runtime.deployVersion++;
-  useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
+  syncDeployablesHud();
   st.pushFeed("🗼 Auto-Defense Laser Turret deployed ahead of you (65s)!");
+}
+
+export function deployOrUpgradeOmegaTurret(px: number, py: number, pz: number, yaw: number) {
+  const st = useGameStore.getState();
+  let bestTu: DeployableTurret | null = null;
+  let bestD = 22;
+  for (const tu of runtime.turrets) {
+    if (tu.upgraded) continue;
+    const d = Math.hypot(tu.x - px, tu.z - pz);
+    if (d < bestD) { bestD = d; bestTu = tu; }
+  }
+  if (bestTu) {
+    bestTu.upgraded = true;
+    bestTu.hp = 520;
+    bestTu.maxHp = 520;
+    bestTu.life = Math.max(bestTu.life, 75);
+    runtime.deployVersion++;
+    syncDeployablesHud();
+    st.pushFeed("🔮 Upgraded Laser Turret to TWIN-OMEGA TURRET!");
+    return;
+  }
+  const tx = clampMap(px - Math.sin(yaw) * 3.8);
+  const tz = clampMap(pz - Math.cos(yaw) * 3.8);
+  const spot = findFree(tx, tz, 1.2, py + 2);
+  const ty = Math.max(0, groundAt(spot.x, spot.z, py + 4));
+  runtime.turrets.push({
+    id: Date.now() + Math.random(),
+    x: spot.x,
+    y: ty,
+    z: spot.z,
+    yaw,
+    hp: 520,
+    maxHp: 520,
+    fireCd: 0.25,
+    life: 75,
+    team: st.battleMode === "team" ? st.playerTeam : null,
+    upgraded: true,
+  });
+  if (runtime.turrets.length > 8) runtime.turrets.shift();
+  runtime.deployVersion++;
+  syncDeployablesHud();
+  st.pushFeed("🔮 Deployed TWIN-OMEGA Defense Turret (75s)!");
+}
+
+export function deployShieldDome(
+  px: number,
+  py: number,
+  pz: number,
+  team: TeamColor | null,
+  ownerHostile = false,
+  life = 16,
+) {
+  const st = useGameStore.getState();
+  const dy = groundAt(px, pz, py + 3);
+  const radius = ownerHostile ? 7.5 : 8.5;
+  const maxHp = ownerHostile ? 480 : 750;
+  runtime.shieldDomes.push({
+    id: Date.now() + Math.random(),
+    x: px,
+    y: dy,
+    z: pz,
+    radius,
+    hp: maxHp,
+    maxHp,
+    life,
+    maxLife: life,
+    team,
+    ownerHostile,
+  });
+  if (runtime.shieldDomes.length > 6) runtime.shieldDomes.shift();
+  runtime.deployVersion++;
+  syncDeployablesHud();
+  if (!ownerHostile) {
+    sound.consumableDone("shield");
+    st.pushFeed("🌐 TEAM SHIELD DOME deployed — outside shots & Omega beams blocked!");
+  }
+}
+
+export function isBlockedByShieldDome(
+  attackerX: number,
+  attackerZ: number,
+  targetX: number,
+  targetZ: number,
+  targetIsHostileBot: boolean,
+  dmg: number,
+): boolean {
+  const playerTeam = useGameStore.getState().playerTeam;
+  for (let i = runtime.shieldDomes.length - 1; i >= 0; i--) {
+    const dm = runtime.shieldDomes[i]!;
+    if (dm.hp <= 0 || dm.life <= 0) continue;
+    const protectsTarget = targetIsHostileBot ? dm.ownerHostile : !dm.ownerHostile || (dm.team !== null && dm.team === playerTeam);
+    if (!protectsTarget) continue;
+    const targetInside = Math.hypot(targetX - dm.x, targetZ - dm.z) <= dm.radius;
+    const attackerOutside = Math.hypot(attackerX - dm.x, attackerZ - dm.z) > dm.radius;
+    if (targetInside && attackerOutside) {
+      dm.hp = Math.max(0, dm.hp - dmg);
+      if (dm.hp <= 0) {
+        runtime.shieldDomes.splice(i, 1);
+        runtime.deployVersion++;
+        syncDeployablesHud();
+        sound.explosion("dynamite", Math.hypot(dm.x - runtime.player.x, dm.z - runtime.player.z));
+        useGameStore.getState().pushFeed(dm.ownerHostile ? "💥 Enemy Shield Dome shattered!" : "💥 Friendly Shield Dome shattered!");
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+export const BUILD_COSTS = { wall: 15, ramp: 20, pod: 35 } as const;
+
+export function placePlayerBuild(kind: "wall" | "ramp" | "pod"): boolean {
+  const st = useGameStore.getState();
+  const cost = BUILD_COSTS[kind];
+  if (!st.spendMaterials(cost)) {
+    sound.emptyClick();
+    st.pushFeed(`🧱 Need ${cost} Materials for ${kind.toUpperCase()}! Loot chests, break rubble or score kills.`);
+    return false;
+  }
+  const px = runtime.player.x;
+  const py = runtime.altitude;
+  const pz = runtime.player.z;
+  const yaw = runtime.playerYaw;
+  const quad = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
+  const fx = -Math.sin(quad);
+  const fz = -Math.cos(quad);
+  const rx = Math.cos(quad);
+  const rz = -Math.sin(quad);
+  const horizFront = Math.abs(fz) > 0.5;
+  const boxes: Box[] = [];
+  let bx = clampMap(px + fx * 3.1);
+  let bz = clampMap(pz + fz * 3.1);
+  const baseY = groundAt(bx, bz, py + 2.5);
+
+  if (kind === "wall") {
+    boxes.push({
+      x: bx,
+      z: bz,
+      w: horizFront ? 4.6 : 0.65,
+      d: horizFront ? 0.65 : 4.6,
+      h: 3.4,
+      y0: baseY,
+      kind: "bldg",
+      color: "#1e293b",
+      g: 0,
+      visual: false,
+    });
+  } else if (kind === "ramp") {
+    const startX = clampMap(px + fx * 1.9);
+    const startZ = clampMap(pz + fz * 1.9);
+    bx = clampMap(startX + fx * 2.0);
+    bz = clampMap(startZ + fz * 2.0);
+    const rampBaseY = groundAt(startX, startZ, py + 1.5);
+    const steps = 5;
+    const stepLen = 0.95;
+    const stepRise = 0.6;
+    for (let s = 0; s < steps; s++) {
+      const sx = clampMap(startX + fx * (s + 0.5) * stepLen);
+      const sz = clampMap(startZ + fz * (s + 0.5) * stepLen);
+      boxes.push({
+        x: sx,
+        z: sz,
+        w: horizFront ? 3.8 : stepLen,
+        d: horizFront ? stepLen : 3.8,
+        h: (s + 1) * stepRise,
+        y0: rampBaseY,
+        kind: "bldg",
+        color: "#0f172a",
+        g: 0,
+        visual: false,
+      });
+    }
+    const maxHp = 260;
+    for (const box of boxes) addDynamicBox(box);
+    runtime.builds.push({ id: Date.now() + Math.random(), kind, x: bx, y: rampBaseY, z: bz, yaw: quad, hp: maxHp, maxHp, boxes });
+  } else {
+    bx = clampMap(px + fx * 1.2);
+    bz = clampMap(pz + fz * 1.2);
+    const podY = groundAt(bx, bz, py + 2.5);
+    boxes.push(
+      { x: bx + fx * 2.3, z: bz + fz * 2.3, w: horizFront ? 5.2 : 0.7, d: horizFront ? 0.7 : 5.2, h: 3.1, y0: podY, kind: "bldg", color: "#1e293b", g: 0, visual: false },
+      { x: bx - rx * 2.4, z: bz - rz * 2.4, w: horizFront ? 0.7 : 4.6, d: horizFront ? 4.6 : 0.7, h: 3.1, y0: podY, kind: "bldg", color: "#1e293b", g: 0, visual: false },
+      { x: bx + rx * 2.4, z: bz + rz * 2.4, w: horizFront ? 0.7 : 4.6, d: horizFront ? 4.6 : 0.7, h: 3.1, y0: podY, kind: "bldg", color: "#1e293b", g: 0, visual: false },
+      { x: bx, z: bz, w: 5.2, d: 4.8, h: 0.45, y0: podY + 3.1, kind: "floor", color: "#334155", g: 0, visual: false },
+    );
+    const maxHp = 420;
+    for (const box of boxes) addDynamicBox(box);
+    runtime.builds.push({ id: Date.now() + Math.random(), kind, x: bx, y: podY, z: bz, yaw: quad, hp: maxHp, maxHp, boxes });
+  }
+
+  if (kind === "wall") {
+    const maxHp = 300;
+    for (const box of boxes) addDynamicBox(box);
+    runtime.builds.push({ id: Date.now() + Math.random(), kind, x: bx, y: baseY, z: bz, yaw: quad, hp: maxHp, maxHp, boxes });
+  }
+
+  while (runtime.builds.length > 28) {
+    const old = runtime.builds.shift();
+    if (old) for (const ob of old.boxes) removeDynamicBox(ob);
+  }
+  sound.dynamitePlace();
+  runtime.deployVersion++;
+  useGameStore.setState((cur) => ({ buildsPlaced: cur.buildsPlaced + 1 }));
+  syncDeployablesHud();
+  return true;
+}
+
+export function damageBuildsInRadius(x: number, y: number, z: number, radius: number, dmg: number) {
+  let changed = false;
+  for (let i = runtime.builds.length - 1; i >= 0; i--) {
+    const b = runtime.builds[i]!;
+    if (Math.hypot(b.x - x, b.y + 1.4 - y, b.z - z) <= radius + 2.8) {
+      b.hp -= dmg;
+      if (b.hp <= 0) {
+        for (const ob of b.boxes) removeDynamicBox(ob);
+        runtime.builds.splice(i, 1);
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    runtime.deployVersion++;
+    syncDeployablesHud();
+  }
+}
+
+export function hitPlayerBuildAlongRay(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, dmg: number): number | null {
+  let bestT: number | null = null;
+  let bestIdx = -1;
+  const center = new THREE.Vector3();
+  for (let i = 0; i < runtime.builds.length; i++) {
+    const b = runtime.builds[i]!;
+    const r = b.kind === "pod" ? 3.2 : 2.5;
+    center.set(b.x, b.y + 1.6, b.z);
+    const t = raySphere(origin, dir, center, r);
+    if (t !== null && t <= maxDist && (bestT === null || t < bestT)) {
+      bestT = t;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx >= 0) {
+    const hitB = runtime.builds[bestIdx]!;
+    hitB.hp -= dmg;
+    if (hitB.hp <= 0) {
+      for (const ob of hitB.boxes) removeDynamicBox(ob);
+      runtime.builds.splice(bestIdx, 1);
+      runtime.deployVersion++;
+      syncDeployablesHud();
+    }
+  }
+  return bestT;
+}
+
+const COSMIC_EVENTS = ["meteor", "gravity", "emp", "loot"] as const;
+let cosmicEventCounter = 0;
+
+export function triggerCosmicStormEvent() {
+  const st = useGameStore.getState();
+  const kind = COSMIC_EVENTS[cosmicEventCounter++ % COSMIC_EVENTS.length]!;
+  if (kind === "meteor") {
+    for (let i = 0; i < 3; i++) spawnCosmicMeteor(st.zoneX, st.zoneZ, st.zoneRadius);
+    st.setStormEvent({ id: "meteor", title: "☄️ METEOR STORM!", desc: "3 Cosmic Meteors incoming — dodge rings & grab Star-Cores!", endsAt: runtime.clock + 12, color: "#fb923c" });
+    st.pushFeed("☄️ STORM EVENT: METEOR STORM — 3 Star-Core Meteors inbound!");
+  } else if (kind === "gravity") {
+    runtime.gravityPulseUntil = runtime.clock + 18;
+    sound.ironManPower(true);
+    st.setStormEvent({ id: "gravity", title: "🌙 GRAVITY INVERSION PULSE (0.42g)", desc: "Low-gravity leaps & floating combat for 18s!", endsAt: runtime.clock + 18, color: "#a78bfa" }, true);
+    st.pushFeed("🌙 STORM EVENT: GRAVITY INVERSION PULSE active for 18s!");
+  } else if (kind === "emp") {
+    const pulseR = Math.min(260, st.zoneRadius);
+    runtime.empPulses.push({ x: st.zoneX, y: Math.max(4, runtime.altitude), z: st.zoneZ, life: 1.1, maxRadius: pulseR });
+    let stalled = 0;
+    for (const c of runtime.vehicles) {
+      if (!c.destroyed && runtime.driving !== c.id && c.botDriver !== null && c.botDriver >= 0) {
+        c.speed = 0;
+        runtime.empStuns.set(`car:${c.id}`, runtime.clock + 7);
+        stalled++;
+      }
+    }
+    for (const tk of runtime.tanks) {
+      if (!tk.destroyed && runtime.tank !== tk.id && tk.driverBotId !== null && tk.driverBotId >= 0) {
+        tk.speed = 0;
+        runtime.empStuns.set(`tank:${tk.id}`, runtime.clock + 7);
+        stalled++;
+      }
+    }
+    for (const ac of runtime.aircraft) {
+      if (!ac.destroyed && runtime.piloting !== ac.id && ac.pilotBotId !== null && ac.pilotBotId >= 0) {
+        ac.speed = 0;
+        runtime.empStuns.set(`aircraft:${ac.id}`, runtime.clock + 7);
+        stalled++;
+      }
+    }
+    for (const b of runtime.bots) {
+      if (b.alive && isHostileToBot(b, st.playerTeam)) b.shield = Math.max(0, b.shield - 45);
+    }
+    sound.explosion("dynamite", 0);
+    st.setStormEvent({ id: "emp", title: "⚡ COSMIC EMP BLACKOUT!", desc: `Stalled ${stalled} enemy vehicles & stripped hostile shields!`, endsAt: runtime.clock + 9, color: "#22d3ee" });
+    st.pushFeed(`⚡ STORM EVENT: COSMIC EMP BLACKOUT stalled ${stalled} enemy rides!`);
+  } else {
+    for (let i = 0; i < 2; i++) spawnSupplyDrop(st.zoneX, st.zoneZ, st.zoneRadius);
+    for (let i = 0; i < 2; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 12 + Math.random() * Math.max(20, st.zoneRadius * 0.55);
+      const ox = clampMap(st.zoneX + Math.cos(ang) * dist);
+      const oz = clampMap(st.zoneZ + Math.sin(ang) * dist);
+      const oy = Math.max(0, groundAt(ox, oz, 65));
+      runtime.omegaChests.push({ id: Date.now() + Math.random() + i, x: ox, y: oy, z: oz, opened: false });
+    }
+    runtime.omegaChestVersion++;
+    sound.supplyDropSignal();
+    st.setStormEvent({ id: "loot", title: "💎 OMEGA LOOT RAIN!", desc: "2 Supply Drops & 2 Omega Chests dropped inside Safe Zone!", endsAt: runtime.clock + 12, color: "#ec4899" });
+    st.pushFeed("💎 STORM EVENT: OMEGA LOOT RAIN — Supply Drops & Omega Chests spawned!");
+  }
 }
 
 export function deploySteelBunker(px: number, py: number, pz: number, yaw: number) {
@@ -1243,7 +1604,7 @@ export function deploySteelBunker(px: number, py: number, pz: number, yaw: numbe
     for (const ob of old.boxes) removeDynamicBox(ob);
   }
   runtime.deployVersion++;
-  useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
+  syncDeployablesHud();
   st.pushFeed("🏰 Armored Steel Bunker constructed ahead of you!");
 }
 
@@ -1255,7 +1616,7 @@ export function deployPortablePad(px: number, py: number, pz: number, yaw: numbe
   runtime.portablePads.push({ id: Date.now() + Math.random(), x: tx, y: ty, z: tz });
   if (runtime.portablePads.length > 8) runtime.portablePads.shift();
   runtime.deployVersion++;
-  useGameStore.setState({ deployablesCount: runtime.turrets.length + runtime.bunkers.length + runtime.portablePads.length });
+  syncDeployablesHud();
   st.pushFeed("🔼 Portable Launch Pad placed — step on it to redeploy!");
 }
 
@@ -1596,6 +1957,10 @@ export function buyShopReward(perkId: ShopPerkId): boolean {
     st.pushFeed("☄️ Tactical Airstrike inbound on target area!");
   } else if (perkId === "turret") {
     deployLaserTurret(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
+  } else if (perkId === "upgradeTurret") {
+    deployOrUpgradeOmegaTurret(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
+  } else if (perkId === "dome") {
+    deployShieldDome(runtime.player.x, runtime.altitude, runtime.player.z, st.battleMode === "team" ? st.playerTeam : null, false, 16);
   } else if (perkId === "bunker") {
     deploySteelBunker(runtime.player.x, runtime.altitude, runtime.player.z, runtime.playerYaw);
   } else if (perkId === "launchpad") {
@@ -2662,6 +3027,10 @@ export function applyMapExplosion(
     });
   }
 
+  damageBuildsInRadius(x, y, z, radius, power === "mega" ? 900 : power === "nuke" ? 420 : 190);
+  if (broken.length > 0 && useGameStore.getState().phase === "playing") {
+    useGameStore.getState().addMaterials(Math.min(28, 8 + broken.length * 2));
+  }
   if (bumpVersion) runtime.worldVersion++;
 }
 

@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { keys, look, mouse, pressed, wheelZoom } from "../lib/input";
-import { activateVehicleShield, activateVehicleTurbo, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hurtAlly, hurtBot, hurtTitanMech, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
+import { activateVehicleShield, activateVehicleTurbo, addTracer, allyIdFromTag, applyMapExplosion, attackerTeamForTag, BUS_ALT, busPos, carUnder, clearDriverOccupant, damageAlliesInRadius, damageVehicle, detonateAllDynamite, detonateDynamite, detonateRocket, distToGalactus, hitDynamiteAlongRay, hitGalactusRay, hitPlayerBuildAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isHostileToBot, JETPACK_MAX_FUEL, JETPACK_SPEED, mountPlayerInBestVehicle, openSkyCarrierVault, placeDynamite, placePlayerBuild, runtime, spawnCosmicMeteor, spawnTitanMech, syncAlliesToPlayer, teleportAllyNear, teleportTeamBotNear, trainCars, TRAIN_ROOF, TRAIN_Y, updateSkyCarrier, updateTrain, type Chest, type SupplyDrop } from "../lib/runtime";
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
@@ -350,6 +350,7 @@ export function Player() {
         cur.grantSpecialWeapon("katana", "Omega Chest");
         cur.grantSpecialWeapon("swarm", "Omega Chest");
         cur.addCredits(200);
+        cur.addMaterials(90);
         runtime.jetpackFuel = JETPACK_MAX_FUEL;
         set({ health: 100, shield: 100, jetpackFuel: JETPACK_MAX_FUEL });
       } else if (loot.nearDrop) {
@@ -361,6 +362,7 @@ export function Player() {
         cancelActions();
         const cur = useGameStore.getState();
         cur.grantSpecialWeapon(loot.nearDrop.reward, `Supply Drop #${loot.nearDrop.id}`);
+        cur.addMaterials(45);
         const curAfter = useGameStore.getState();
         runtime.jetpackFuel = JETPACK_MAX_FUEL;
         set({
@@ -384,7 +386,8 @@ export function Player() {
         if (maxed || Math.random() < 0.6) { potions.shield++; extras.push("Shield Potion"); }
         if (maxed || Math.random() < 0.3) { potions.med++; extras.push("Medkit"); }
         set({ slots: res.slots, ammo, potions });
-        cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""}`);
+        cur.addMaterials(25);
+        cur.pushFeed(`Chest: ${res.text}${extras.length ? " + " + extras.join(" + ") : ""} (+25 Mats)`);
       }
     };
 
@@ -425,6 +428,9 @@ export function Player() {
     if (phase === "playing") {
       if (pressed.has("KeyG") && store.vehPerksUnlocked) activateVehicleShield();
       if (pressed.has("KeyH") && store.vehPerksUnlocked) activateVehicleTurbo();
+      if (pressed.has("KeyZ")) placePlayerBuild("wall");
+      if (pressed.has("KeyX") && !store.tpRequest) placePlayerBuild("ramp");
+      if (pressed.has("KeyK")) placePlayerBuild("pod");
       const shLeft = Math.max(0, Math.ceil(runtime.vehShieldUntil - runtime.clock));
       const shCd = Math.max(0, Math.ceil(runtime.vehShieldCdUntil - runtime.clock));
       const tbLeft = Math.max(0, Math.ceil(runtime.vehTurboUntil - runtime.clock));
@@ -3080,13 +3086,14 @@ export function Player() {
       if (jetFlying) store.updateMaxSpeed(overdriveActive ? 240 : 180);
     }
     const bInfo = mega ? megaBiomeAt(pos.x, pos.z) : null;
+    const inPulseLowG = runtime.gravityPulseUntil > runtime.clock;
     const inSkyLowG = sky && isInSkyLowGravity(pos.x, height.current, pos.z);
     const inMoonLowG = (mega && bInfo?.id === "moon") || store.lowGravityMutator;
-    const effGravity = inSkyLowG ? GRAVITY * 0.55 : inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
+    const effGravity = inPulseLowG ? GRAVITY * 0.42 : inSkyLowG ? GRAVITY * 0.55 : inMoonLowG ? GRAVITY * 0.5 : GRAVITY;
     if (mega && bInfo) {
       const lavaNow = isInMegaLava(pos.x, height.current, pos.z);
-      if (store.biomeLabel !== bInfo.label || store.lowGravity !== inMoonLowG || store.inLava !== lavaNow) {
-        set({ biomeLabel: bInfo.label, lowGravity: inMoonLowG, inLava: lavaNow });
+      if (store.biomeLabel !== bInfo.label || store.lowGravity !== (inMoonLowG || inPulseLowG) || store.inLava !== lavaNow) {
+        set({ biomeLabel: bInfo.label, lowGravity: inMoonLowG || inPulseLowG, inLava: lavaNow });
       }
       if (lavaNow) {
         lavaTick.current += dt;
@@ -3099,11 +3106,11 @@ export function Player() {
       }
     } else if (sky) {
       const skyLabel = inSkyLowG ? "Orbital Starfighter Ring (0.55g)" : "Aether Sky Citadel";
-      if (store.biomeLabel !== skyLabel || store.lowGravity !== inSkyLowG || store.inLava) {
-        set({ biomeLabel: skyLabel, lowGravity: inSkyLowG, inLava: false });
+      if (store.biomeLabel !== skyLabel || store.lowGravity !== (inSkyLowG || inPulseLowG) || store.inLava) {
+        set({ biomeLabel: skyLabel, lowGravity: inSkyLowG || inPulseLowG, inLava: false });
       }
-    } else if (store.biomeLabel !== "" || store.inLava || store.lowGravity) {
-      set({ biomeLabel: "", inLava: false, lowGravity: false });
+    } else if (store.biomeLabel !== "" || store.inLava || store.lowGravity !== inPulseLowG) {
+      set({ biomeLabel: "", inLava: false, lowGravity: inPulseLowG });
     }
     const onGround = height.current <= floor + 0.001;
     if (runtime.grapplePull) {
@@ -3126,7 +3133,7 @@ export function Player() {
           store.pushFeed("Jetpack fuel depleted! Find a ⛽ Refuel Station.");
         }
       } else if (k.has("Space") && onGround && vy.current <= 0) {
-        vy.current = inSkyLowG ? 10.6 : inMoonLowG ? 9.8 : 7.2;
+        vy.current = inPulseLowG ? 11.2 : inSkyLowG ? 10.6 : inMoonLowG ? 9.8 : 7.2;
         sound.jump();
       }
       lastVy.current = vy.current;
@@ -3867,10 +3874,14 @@ export function Player() {
             hitAny = true;
             totalDmg += dmg;
             if (head) hitHead = true;
-            if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
+            if (!isBlockedByShieldDome(pos.x, pos.z, bot.pos.x, bot.pos.z, true, dmg)) {
+              if (hurtBot(bot, dmg)) store.addKill(bot.name, { isBoss: bot.isBoss, isLeader: bot.isLeader, omegaWeapon: bot.omegaWeapon });
+            }
+          } else if (blocked) {
+            hitPlayerBuildAlongRay(EYE, DIR, reach, spec.dmg * RARITY[w.rarity]!.mul * ocMul);
           }
         }
-        store.recordShot(hitAny, totalDmg);
+        store.recordShot(hitAny, totalDmg, w.kind);
         if (hitAny) {
           sound.hitmarker(hitHead);
           store.markHit();
