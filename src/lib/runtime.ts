@@ -655,7 +655,7 @@ export function initRun() {
     addDeckBox(-16, 52, 12, 3.5, 4.5, "#0f172a");
     addDeckBox(16, 52, 12, 3.5, 4.5, "#0f172a");
     for (const tur of runtime.skyCarrier.aaTurrets) {
-      addDeckBox(tur.lx, tur.lz, 5.2, 5.2, 3.2, "#4c0519");
+      addDeckBox(tur.lx, tur.lz, 3.6, 3.6, 1.8, "#4c0519");
     }
     runtime.portablePads.push(
       { id: 9001, x: 0, y: deckY0, z: -26 },
@@ -4141,7 +4141,10 @@ export function damageCarrierTurret(turretId: number, dmg: number): boolean {
   if (!tur || tur.destroyed) return false;
   tur.hp = Math.max(0, tur.hp - dmg);
   sound.hit(false);
+  sound.hitmarker(false);
   const st = useGameStore.getState();
+  st.markHit();
+  st.recordDamageDealt(dmg);
   if (tur.hp <= 0) {
     tur.destroyed = true;
     const tx = sc.x + tur.lx;
@@ -4221,6 +4224,9 @@ export function damageSkyCarrierVault(dmg: number): boolean {
   }
   sc.vaultHp = Math.max(0, sc.vaultHp - dmg);
   sound.hit(false);
+  sound.hitmarker(false);
+  st.markHit();
+  st.recordDamageDealt(dmg);
   useGameStore.setState({ heistVaultHp: Math.ceil(sc.vaultHp) });
   if (sc.vaultHp <= 0) {
     openSkyCarrierVault();
