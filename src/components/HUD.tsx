@@ -3023,6 +3023,20 @@ export function HUD() {
               </div>
             </>
           )}
+          {s.heistTargetTurret && Date.now() - s.heistTargetTurret.at < 4500 && (
+            <div className="mt-1.5 border-t border-white/10 pt-1">
+              <div className="flex items-center justify-between text-[10px] font-black text-rose-300">
+                <span>🎯 AA TURRET #{s.heistTargetTurret.id + 1}</span>
+                <span>{s.heistTargetTurret.hp} / {s.heistTargetTurret.maxHp} HP</span>
+              </div>
+              <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-black/70">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all"
+                  style={{ width: `${Math.max(0, Math.min(100, (s.heistTargetTurret.hp / Math.max(1, s.heistTargetTurret.maxHp)) * 100))}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
       {s.titanMechHud && (

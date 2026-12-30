@@ -192,7 +192,7 @@ export type Rocket = {
   shooterBotId: number | null;
   shooterAllyId?: number | null;
   shooterMechId?: number | null;
-  homing?: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech"; id: number };
+  homing?: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech" | "turret" | "vault"; id: number };
 };
 export type CosmicMeteor = {
   id: number;
@@ -4145,6 +4145,9 @@ export function damageCarrierTurret(turretId: number, dmg: number): boolean {
   const st = useGameStore.getState();
   st.markHit();
   st.recordDamageDealt(dmg);
+  useGameStore.setState({
+    heistTargetTurret: tur.hp > 0 ? { id: tur.id, hp: Math.ceil(tur.hp), maxHp: tur.maxHp, at: Date.now() } : null,
+  });
   if (tur.hp <= 0) {
     tur.destroyed = true;
     const tx = sc.x + tur.lx;
@@ -4227,6 +4230,9 @@ export function damageSkyCarrierVault(dmg: number): boolean {
   sound.hitmarker(false);
   st.markHit();
   st.recordDamageDealt(dmg);
+  useGameStore.setState({
+    heistTargetTurret: tur.hp > 0 ? { id: tur.id, hp: Math.ceil(tur.hp), maxHp: tur.maxHp, at: Date.now() } : null,
+  });
   useGameStore.setState({ heistVaultHp: Math.ceil(sc.vaultHp) });
   if (sc.vaultHp <= 0) {
     openSkyCarrierVault();
@@ -4254,6 +4260,9 @@ export function tickHeistMode(dt: number, matchActive: boolean) {
     }
     const radarNow = runtime.clock < sc.radarUntil;
     if (radarNow !== st.heistRadarActive) useGameStore.setState({ heistRadarActive: radarNow });
+  }
+  if (st.heistTargetTurret && Date.now() - st.heistTargetTurret.at >= 4200) {
+    useGameStore.setState({ heistTargetTurret: null });
   }
 
   if (st.heistStage !== "extract") return;

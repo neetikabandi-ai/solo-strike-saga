@@ -889,8 +889,9 @@ export function raySphere(origin: THREE.Vector3, dir: THREE.Vector3, center: THR
   const ox = origin.x - center.x;
   const oy = origin.y - center.y;
   const oz = origin.z - center.z;
-  const b = ox * dir.x + oy * dir.y + oz * dir.z;
   const c = ox * ox + oy * oy + oz * oz - radius * radius;
+  if (c <= 0) return 0.1;
+  const b = ox * dir.x + oy * dir.y + oz * dir.z;
   const disc = b * b - c;
   if (disc < 0) return null;
   const t = -b - Math.sqrt(disc);

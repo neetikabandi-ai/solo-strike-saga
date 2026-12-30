@@ -269,6 +269,7 @@ type Data = {
   heistTurretsNeeded: number;
   heistDrillPct: number;
   heistRadarActive: boolean;
+  heistTargetTurret: { id: number; hp: number; maxHp: number; at: number } | null;
   vehShieldLeft: number;
   vehShieldCd: number;
   vehTurboLeft: number;
@@ -530,6 +531,7 @@ function initial(
     heistTurretsNeeded: battleMode === "heist_tutorial" ? 1 : 3,
     heistDrillPct: 0,
     heistRadarActive: false,
+    heistTargetTurret: null,
     vehShieldLeft: 0,
     vehShieldCd: 0,
     vehTurboLeft: 0,
@@ -699,6 +701,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               heistTurretsNeeded: battleMode === "heist_tutorial" ? 1 : 3,
               heistDrillPct: 0,
               heistRadarActive: false,
+              heistTargetTurret: null,
             }
           : {}),
       };

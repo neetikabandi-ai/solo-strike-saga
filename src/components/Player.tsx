@@ -1753,12 +1753,44 @@ export function Player() {
           ) {
             hurtTitanMech(55, v.ownerPlayer);
           }
+          if (v.ownerPlayer && runtime.skyCarrier.active) {
+            const scV = runtime.skyCarrier;
+            for (const tur of scV.aaTurrets) {
+              if (!tur.destroyed && Math.hypot(scV.x + tur.lx - v.x, scV.y + scV.deckY + 3.2 - v.y, scV.z + tur.lz - v.z) < VORTEX_R) {
+                damageCarrierTurret(tur.id, 55);
+              }
+            }
+            if (!scV.vaultOpened) {
+              const scScale = scV.scale || 1;
+              const vx = scV.x + Math.sin(scV.yaw) * 30 * scScale;
+              const vz = scV.z + Math.cos(scV.yaw) * 30 * scScale;
+              if (Math.hypot(vx - v.x, scV.y + 6.2 * scScale - v.y, vz - v.z) < VORTEX_R) {
+                damageSkyCarrierVault(55);
+              }
+            }
+          }
         }
         if (v.life <= 0) {
           runtime.vortexes.splice(i, 1);
           sound.explosion("nuke", Math.hypot(v.x - pos.x, v.z - pos.z));
           runtime.blasts.push({ x: v.x, y: v.y, z: v.z, life: 1.2, radius: 40 });
           applyMapExplosion(v.x, v.y, v.z, 26, "nuke");
+          if (v.ownerPlayer && runtime.skyCarrier.active) {
+            const scV = runtime.skyCarrier;
+            for (const tur of scV.aaTurrets) {
+              if (!tur.destroyed && Math.hypot(scV.x + tur.lx - v.x, scV.y + scV.deckY + 3.2 - v.y, scV.z + tur.lz - v.z) <= 38) {
+                damageCarrierTurret(tur.id, 280);
+              }
+            }
+            if (!scV.vaultOpened) {
+              const scScale = scV.scale || 1;
+              const vx = scV.x + Math.sin(scV.yaw) * 30 * scScale;
+              const vz = scV.z + Math.cos(scV.yaw) * 30 * scScale;
+              if (Math.hypot(vx - v.x, scV.y + 6.2 * scScale - v.y, vz - v.z) <= 38) {
+                damageSkyCarrierVault(280);
+              }
+            }
+          }
           for (const b of runtime.bots) {
             if (!b.alive || !b.landed || !isHostileToBot(b, store.playerTeam)) continue;
             if (Math.hypot(b.pos.x - v.x, b.pos.z - v.z) <= 38 && hurtBot(b, 340)) {
@@ -1863,6 +1895,22 @@ export function Player() {
         } else if (r.homing.kind === "mech") {
           const bm = runtime.mechs[r.homing.id];
           if (bm && !bm.destroyed) { tx = bm.x; ty = bm.y + 2.2; tz = bm.z; }
+        } else if (r.homing.kind === "turret") {
+          const scH = runtime.skyCarrier;
+          const tur = scH.aaTurrets[r.homing.id];
+          if (scH.active && tur && !tur.destroyed) {
+            tx = scH.x + tur.lx;
+            ty = scH.y + scH.deckY + 3.2;
+            tz = scH.z + tur.lz;
+          }
+        } else if (r.homing.kind === "vault") {
+          const scH = runtime.skyCarrier;
+          if (scH.active && !scH.vaultOpened) {
+            const scScale = scH.scale || 1;
+            tx = scH.x + Math.sin(scH.yaw) * 30 * scScale;
+            ty = scH.y + 6.2 * scScale;
+            tz = scH.z + Math.cos(scH.yaw) * 30 * scScale;
+          }
         }
         if (!Number.isNaN(tx)) {
           const dx = tx - r.x, dy = ty - r.y, dz = tz - r.z;
@@ -1887,8 +1935,24 @@ export function Player() {
       }
       HIT.set(r.x, r.y, r.z);
       addTracer(MUZ, HIT, r.shooterBotId !== null, r.shooterAllyId !== undefined && r.shooterAllyId !== null ? "ally" : undefined);
-      const rg = groundAt(r.x, r.z, r.y + 1);
+      const rDeckY = carrierDeckFloorAt(r.x, r.z, r.y + 1);
+      const rg = Math.max(groundAt(r.x, r.z, r.y + 1), rDeckY ?? -999);
       let boom = r.life <= 0 || r.y <= rg || collides(r.x, r.z, 0.35, r.y);
+      if (!boom && runtime.skyCarrier.active && (r.shooterBotId === null || allyIdFromTag(r.shooterBotId) !== null)) {
+        const scR = runtime.skyCarrier;
+        for (const tur of scR.aaTurrets) {
+          if (!tur.destroyed && Math.hypot(scR.x + tur.lx - r.x, scR.y + scR.deckY + 3.0 - r.y, scR.z + tur.lz - r.z) < 5.0) {
+            boom = true;
+            break;
+          }
+        }
+        if (!boom && !scR.vaultOpened) {
+          const scScale = scR.scale || 1;
+          const vx = scR.x + Math.sin(scR.yaw) * 30 * scScale;
+          const vz = scR.z + Math.cos(scR.yaw) * 30 * scScale;
+          if (Math.hypot(vx - r.x, scR.y + 6.2 * scScale - r.y, vz - r.z) < 5.2 * scScale) boom = true;
+        }
+      }
       if (!boom) {
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed || bot.id === r.shooterBotId) continue;
@@ -1912,6 +1976,22 @@ export function Player() {
         runtime.rockets.splice(i, 1);
         if (runtime.titanMech.active && !runtime.titanMech.defeated && r.shooterBotId !== -1 && distToGalactus(r.x, r.y, r.z) < 18) {
           hurtTitanMech(320, r.shooterBotId === null);
+        }
+        if (runtime.skyCarrier.active && (r.shooterBotId === null || allyIdFromTag(r.shooterBotId) !== null)) {
+          const scR = runtime.skyCarrier;
+          for (const tur of scR.aaTurrets) {
+            if (!tur.destroyed && Math.hypot(scR.x + tur.lx - r.x, scR.y + scR.deckY + 3.0 - r.y, scR.z + tur.lz - r.z) < 14) {
+              damageCarrierTurret(tur.id, 260);
+            }
+          }
+          if (!scR.vaultOpened) {
+            const scScale = scR.scale || 1;
+            const vx = scR.x + Math.sin(scR.yaw) * 30 * scScale;
+            const vz = scR.z + Math.cos(scR.yaw) * 30 * scScale;
+            if (Math.hypot(vx - r.x, scR.y + 6.2 * scScale - r.y, vz - r.z) < 15 * scScale) {
+              damageSkyCarrierVault(260);
+            }
+          }
         }
         detonateRocket(r.x, Math.max(rg, r.y), r.z, r.shooterBotId, r.shooterAllyId ?? null, pos, height.current, inAnyVehicle, true, r.shooterMechId ?? null);
       }
@@ -2747,9 +2827,10 @@ export function Player() {
           for (const tur of scMech.aaTurrets) {
             if (tur.destroyed) continue;
             const tx = scMech.x + tur.lx;
-            const ty = scMech.y + scMech.deckY + 3.6;
             const tz = scMech.z + tur.lz;
-            const tTur = raySphere(MUZ, DIR, BODY.set(tx, ty, tz), 4.0);
+            const t1 = raySphere(MUZ, DIR, BODY.set(tx, scMech.y + scMech.deckY + 2.2, tz), 4.2);
+            const t2 = raySphere(MUZ, DIR, BODY.set(tx, scMech.y + scMech.deckY + 4.2, tz), 4.2);
+            const tTur = t1 !== null && t2 !== null ? Math.min(t1, t2) : (t1 ?? t2);
             if (tTur !== null && tTur < bestT) {
               bestT = tTur;
               hitTurMech = tur.id;
@@ -3847,8 +3928,30 @@ export function Player() {
             emitDmgPopup(runtime.titanMech.x, runtime.titanMech.y + 38, runtime.titanMech.z, katanaDmg * 1.6, "#ec4899", true);
             hurtTitanMech(katanaDmg * 1.6, true);
           }
+          if (runtime.skyCarrier.active && (store.battleMode === "heist" || store.battleMode === "heist_tutorial")) {
+            const scK = runtime.skyCarrier;
+            for (const tur of scK.aaTurrets) {
+              if (!tur.destroyed && Math.hypot(scK.x + tur.lx - pos.x, scK.z + tur.lz - pos.z) < 9.0 && Math.abs(scK.y + scK.deckY + 2 - height.current) < 6) {
+                if (damageCarrierTurret(tur.id, katanaDmg * 1.4)) {
+                  hitAny = true;
+                  totalDmg += katanaDmg * 1.4;
+                  emitDmgPopup(scK.x + tur.lx, scK.y + scK.deckY + 5, scK.z + tur.lz, katanaDmg * 1.4, "#fb7185", true);
+                }
+              }
+            }
+            if (!scK.vaultOpened) {
+              const scScale = scK.scale || 1;
+              const vx = scK.x + Math.sin(scK.yaw) * 30 * scScale;
+              const vz = scK.z + Math.cos(scK.yaw) * 30 * scScale;
+              if (Math.hypot(vx - pos.x, vz - pos.z) < 6.5 * scScale && Math.abs(scK.y + scK.deckY + 2 - height.current) < 7 && damageSkyCarrierVault(katanaDmg * 1.4)) {
+                hitAny = true;
+                totalDmg += katanaDmg * 1.4;
+                emitDmgPopup(vx, scK.y + 6.2 * scScale + 4, vz, katanaDmg * 1.4, "#f472b6", true);
+              }
+            }
+          }
         } else if (w.kind === "swarm") {
-          let bestTarget: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech"; id: number } | undefined;
+          let bestTarget: { kind: "bot" | "titan" | "tank" | "aircraft" | "mech" | "turret" | "vault"; id: number } | undefined;
           let bestScore = Infinity;
           for (const b of runtime.bots) {
             if (!b.alive || !b.landed || !isHostileToBot(b, store.playerTeam)) continue;
@@ -3871,6 +3974,28 @@ export function Player() {
           }
           if (!bestTarget && runtime.titanMech.active && !runtime.titanMech.defeated && Math.hypot(runtime.titanMech.x - EYE.x, runtime.titanMech.z - EYE.z) < 280) {
             bestTarget = { kind: "titan", id: 0 };
+          }
+          if (!bestTarget && runtime.skyCarrier.active && (store.battleMode === "heist" || store.battleMode === "heist_tutorial")) {
+            const scSw = runtime.skyCarrier;
+            for (const tur of scSw.aaTurrets) {
+              if (tur.destroyed) continue;
+              const dx = scSw.x + tur.lx - EYE.x, dy = scSw.y + scSw.deckY + 3.2 - EYE.y, dz = scSw.z + tur.lz - EYE.z;
+              const d = Math.hypot(dx, dy, dz);
+              if (d < 240 && (dx * AIM.x + dy * AIM.y + dz * AIM.z) / Math.max(1, d) > 0.78) {
+                bestTarget = { kind: "turret", id: tur.id };
+                break;
+              }
+            }
+            if (!bestTarget && !scSw.vaultOpened && !scSw.vaultShielded) {
+              const scScale = scSw.scale || 1;
+              const vx = scSw.x + Math.sin(scSw.yaw) * 30 * scScale;
+              const vz = scSw.z + Math.cos(scSw.yaw) * 30 * scScale;
+              const dx = vx - EYE.x, dy = scSw.y + 6.2 * scScale - EYE.y, dz = vz - EYE.z;
+              const d = Math.hypot(dx, dy, dz);
+              if (d < 240 && (dx * AIM.x + dy * AIM.y + dz * AIM.z) / Math.max(1, d) > 0.78) {
+                bestTarget = { kind: "vault", id: 0 };
+              }
+            }
           }
           sound.missileLaunch();
           for (let sIdx = 0; sIdx < 4; sIdx++) {
@@ -3967,14 +4092,15 @@ export function Player() {
             for (const tur of scBeam.aaTurrets) {
               if (tur.destroyed) continue;
               const tx = scBeam.x + tur.lx;
-              const ty = scBeam.y + scBeam.deckY + 3.6;
               const tz = scBeam.z + tur.lz;
-              const tTur = raySphere(EYE, AIM, BODY.set(tx, ty, tz), 4.0);
+              const t1 = raySphere(EYE, AIM, BODY.set(tx, scBeam.y + scBeam.deckY + 2.2, tz), 4.2);
+              const t2 = raySphere(EYE, AIM, BODY.set(tx, scBeam.y + scBeam.deckY + 4.2, tz), 4.2);
+              const tTur = t1 !== null && t2 !== null ? Math.min(t1, t2) : (t1 ?? t2);
               if (tTur !== null && tTur <= rangeMax) {
                 damageCarrierTurret(tur.id, beamDmg * 1.9);
                 hitAny = true;
                 totalDmg += beamDmg * 1.9;
-                emitDmgPopup(tx, ty + 3.5, tz, beamDmg * 1.9, "#fb7185", true);
+                emitDmgPopup(tx, scBeam.y + scBeam.deckY + 5.5, tz, beamDmg * 1.9, "#fb7185", true);
               }
             }
           }
@@ -4015,9 +4141,10 @@ export function Player() {
             for (const tur of scShot.aaTurrets) {
               if (tur.destroyed) continue;
               const tx = scShot.x + tur.lx;
-              const ty = scShot.y + scShot.deckY + 3.6;
               const tz = scShot.z + tur.lz;
-              const tTur = raySphere(EYE, DIR, BODY.set(tx, ty, tz), 4.0);
+              const t1 = raySphere(EYE, DIR, BODY.set(tx, scShot.y + scShot.deckY + 2.2, tz), 4.2);
+              const t2 = raySphere(EYE, DIR, BODY.set(tx, scShot.y + scShot.deckY + 4.2, tz), 4.2);
+              const tTur = t1 !== null && t2 !== null ? Math.min(t1, t2) : (t1 ?? t2);
               if (tTur !== null && tTur < bestT) {
                 bestT = tTur;
                 hitTurretId = tur.id;
@@ -4119,10 +4246,10 @@ export function Player() {
             const tur = scShot.aaTurrets[hitTurretId];
             if (tur) {
               const tx = scShot.x + tur.lx;
-              const ty = scShot.y + scShot.deckY + 3.6;
+              const ty = scShot.y + scShot.deckY + 3.4;
               const tz = scShot.z + tur.lz;
               const turCenterDist = Math.hypot(tx - EYE.x, ty - EYE.y, tz - EYE.z);
-              const turWallBlocked = turCenterDist > 4.2 && rayBlocked(EYE, DIR, turCenterDist - 4.0);
+              const turWallBlocked = turCenterDist > 4.6 && rayBlocked(EYE, DIR, turCenterDist - 4.4);
               if (!turWallBlocked) {
                 const falloff = bestT > spec.range ? 0.7 : 1;
                 const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.0 : 1.15);
