@@ -61,6 +61,13 @@ export function ZoneController() {
     if (paused) return;
     if (phase !== "playing" && phase !== "dive") return;
 
+    if (store.battleMode === "amongus") {
+      if (store.stormLabel !== "Among Us Protocol · No Storm") {
+        useGameStore.setState({ stormLabel: "Among Us Protocol · No Storm", inZone: true });
+      }
+      return;
+    }
+
     if (store.battleMode === "tutorial") {
       if (store.stormLabel !== "Training Range · Storm Disabled") {
         useGameStore.setState({ stormLabel: "Training Range · Storm Disabled" });

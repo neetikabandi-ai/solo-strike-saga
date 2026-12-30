@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
 import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageCarrierTurret, damageSkyCarrierVault, damageVehicle, deployShieldDome, detonateDynamite, groundOrDeckAt, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, respawnGunGameWave, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportAllyNear, teleportTeamBotNear, tickCaptureZones, tickHeistMode, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { tickAmongUs } from "../lib/amongus";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -235,6 +236,10 @@ export function Bots() {
     const dt = Math.min(rawDelta, 0.05);
     const store = useGameStore.getState();
     if (store.paused || (store.phase !== "playing" && store.phase !== "bus" && store.phase !== "dive" && store.phase !== "spectating")) return;
+    if (store.battleMode === "amongus") {
+      tickAmongUs(dt, runtime.player);
+      return;
+    }
     const matchActive = store.phase === "playing" || store.phase === "spectating";
     const busFrac = Math.min(1.15, runtime.clock / Math.max(1, runtime.bus.dur));
     busPos(busFrac, TARGET);

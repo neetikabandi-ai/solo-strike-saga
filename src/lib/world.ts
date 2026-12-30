@@ -973,6 +973,18 @@ export function setWorldMap(id: MapId, force = false) {
   rebuildGrid();
 }
 
+export function setCustomWorldBoxes(boxes: Box[], customPois: Poi[] = []) {
+  swap(OBSTACLES, boxes.map((b, i) => ({ ...b, g: i })));
+  swap(CHEST_SPOTS, []);
+  swap(PADS, []);
+  swap(VEHICLE_SPOTS, []);
+  swap(TOWER_TOPS, []);
+  swap(POIS, customPois);
+  swap(NEON, []);
+  swap(LAMPS, []);
+  rebuildGrid();
+}
+
 export function addDynamicBox(b: Box) {
   const idx = activeGroups.length;
   b.g = idx;

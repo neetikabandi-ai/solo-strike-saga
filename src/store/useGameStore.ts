@@ -7,7 +7,155 @@ import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "heist_tutorial" | "juggernaut" | "gungame" | "heist";
+export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "heist_tutorial" | "juggernaut" | "gungame" | "heist" | "amongus";
+
+export type AmongUsMapId = "skeld" | "mini_backrooms";
+export type AmongUsRole =
+  | "crewmate"
+  | "engineer"
+  | "scientist"
+  | "noisemaker"
+  | "tracker"
+  | "detective"
+  | "guardian_angel"
+  | "impostor"
+  | "shapeshifter"
+  | "phantom"
+  | "viper"
+  | "jester";
+export type AmongUsRolePref = "random" | "crewmate" | "impostor" | AmongUsRole;
+export type AmongUsSabotageKind = "lights" | "reactor" | "o2" | "comms";
+
+export type AmongUsRoleInfo = {
+  id: AmongUsRole;
+  name: string;
+  team: "crewmate" | "impostor" | "neutral";
+  color: string;
+  abilityName: string;
+  desc: string;
+};
+
+export const AMONGUS_ROLE_INFO: Record<AmongUsRole, AmongUsRoleInfo> = {
+  crewmate: { id: "crewmate", name: "Crewmate", team: "crewmate", color: "#38bdf8", abilityName: "None", desc: "Complete all tasks, use Admin & Cams, report bodies, and vote out Impostors." },
+  engineer: { id: "engineer", name: "Engineer", team: "crewmate", color: "#22d3ee", abilityName: "Vent [V]", desc: "Can enter and travel through ship vents like an Impostor (with vent timer)." },
+  scientist: { id: "scientist", name: "Scientist", team: "crewmate", color: "#34d399", abilityName: "Vitals [T]", desc: "Open portable Vitals anywhere to track who is ALIVE or DEAD in real time." },
+  noisemaker: { id: "noisemaker", name: "Noisemaker", team: "crewmate", color: "#fde047", abilityName: "Death Siren", desc: "Passive: When eliminated, emits a loud 3D Distress Alarm Beacon guiding everyone to your body." },
+  tracker: { id: "tracker", name: "Tracker", team: "crewmate", color: "#a3e635", abilityName: "Track [T]", desc: "Tag a close player to monitor their live position & room on your radar for 25s." },
+  detective: { id: "detective", name: "Detective", team: "crewmate", color: "#60a5fa", abilityName: "Forensics [T]", desc: "Inspect dead bodies or rooms to reveal Time Since Death, Visitors, & glowing Killer Footprints." },
+  guardian_angel: { id: "guardian_angel", name: "Guardian Angel", team: "crewmate", color: "#bae6fd", abilityName: "Protect [T]", desc: "Ghost role: shield a living Crewmate for 6s to block an Impostor strike!" },
+  impostor: { id: "impostor", name: "Impostor", team: "impostor", color: "#ef4444", abilityName: "Sabotage [B]", desc: "Eliminate Crewmates silently [Q], vent [V], sabotage systems [B], and fake tasks." },
+  shapeshifter: { id: "shapeshifter", name: "Shapeshifter", team: "impostor", color: "#f43f5e", abilityName: "Morph [T]", desc: "Disguise yourself into any living player's exact suit color & nameplate to frame them!" },
+  phantom: { id: "phantom", name: "Phantom", team: "impostor", color: "#c084fc", abilityName: "Vanish [T]", desc: "Turn invisible with +25% sprint speed for 12s to escape murder scenes unseen." },
+  viper: { id: "viper", name: "Viper", team: "impostor", color: "#84cc16", abilityName: "Acid Kill", desc: "Passive: Victims dissolve in Acid over 15s (Fresh -> Skeleton -> Gone Forever)!" },
+  jester: { id: "jester", name: "Jester", team: "neutral", color: "#ec4899", abilityName: "Chaos Bait", desc: "Neutral: Act suspicious and trick the lobby into voting YOU out to steal an instant Solo Win!" },
+};
+
+export type AmongUsTaskHud = {
+  id: number;
+  kind: "wires" | "reactor_seq" | "upload" | "medbay" | "asteroids" | "shields" | "filter";
+  label: string;
+  room: string;
+  x: number;
+  z: number;
+  done: boolean;
+  visual?: boolean;
+};
+
+export type AmongUsBodyHud = {
+  id: number;
+  colorName: string;
+  colorHex: string;
+  room: string;
+  x: number;
+  z: number;
+  stage: "fresh" | "dissolving" | "skeleton";
+  dissolveLeft: number;
+  noisemakerLeft: number;
+};
+
+export type AmongUsChatMsg = { id: number; sender: string; colorHex: string; text: string };
+
+export type AmongUsMeetingHud = {
+  reason: "body" | "emergency";
+  callerName: string;
+  callerColorHex: string;
+  bodyColorName?: string;
+  bodyColorHex?: string;
+  bodyRoom?: string;
+  timer: number;
+  phase: "voting" | "results";
+  chat: AmongUsChatMsg[];
+  participants: {
+    id: number;
+    name: string;
+    colorName: string;
+    colorHex: string;
+    alive: boolean;
+    hasVoted: boolean;
+    votedFor: number | null;
+  }[];
+  playerVoted: number | null;
+  ejectText: string | null;
+};
+
+export type AmongUsPopup =
+  | null
+  | { type: "task"; taskId: number; kind: AmongUsTaskHud["kind"]; label: string; room: string }
+  | { type: "sabotage" }
+  | { type: "morph" }
+  | { type: "vitals" }
+  | { type: "admin" }
+  | { type: "cameras"; camIdx: number }
+  | { type: "forensics"; report: { victimName: string; colorHex: string; room: string; ageSec: number; killerHint: string; visitors: string[] } };
+
+export type AmongUsHudState = {
+  arena: AmongUsMapId;
+  role: AmongUsRole;
+  team: "crewmate" | "impostor" | "neutral";
+  playerColorName: string;
+  playerColorHex: string;
+  alive: boolean;
+  roleBannerLeft: number;
+  killCd: number;
+  abilityCd: number;
+  abilityActiveLeft: number;
+  ventInside: boolean;
+  ventCd: number;
+  ventStayLeft: number;
+  sabotageCd: number;
+  doorCd: number;
+  meetingsLeft: number;
+  meetingCd: number;
+  disguisedAs: { name: string; colorName: string; colorHex: string } | null;
+  trackedTarget: { name: string; colorHex: string; room: string; dist: number; angle: number; left: number } | null;
+  tasks: AmongUsTaskHud[];
+  globalTasksDone: number;
+  globalTasksTotal: number;
+  sabotage: null | { kind: AmongUsSabotageKind; timer: number; maxTimer: number; fixA: boolean; fixB: boolean; label: string };
+  lightsOut: boolean;
+  commsJammed: boolean;
+  bodies: AmongUsBodyHud[];
+  meeting: AmongUsMeetingHud | null;
+  popup: AmongUsPopup;
+  nearbyPrompt: string | null;
+  canKillId: number | null;
+  canReportBodyId: number | null;
+  canVentId: number | null;
+  canTaskId: number | null;
+  canFixSabotageSlot: "a" | "b" | null;
+  canEmergency: boolean;
+  canAdmin: boolean;
+  canCameras: boolean;
+  canTrackId: number | null;
+  canInspectBodyId: number | null;
+  canProtectId: number | null;
+  vitals: { id: number; name: string; colorName: string; colorHex: string; alive: boolean; recentlyDead: boolean }[];
+  adminRooms: { name: string; count: number; hasDead: boolean }[];
+  cameras: { name: string; x: number; z: number; occupants: { name: string; colorHex: string }[] }[];
+  crewAliveCount: number;
+  impostorAliveCount: number;
+  winnerBanner: null | { winner: "crewmate" | "impostor" | "jester"; title: string; subtitle: string };
+};
 export const CROWN_TARGET_SCORE = 450;
 export const GUN_GAME_LADDER: WeaponKind[] = [
   "handcannon",
@@ -139,6 +287,7 @@ export function getEffectiveBotCount(
 ): number {
   if (battleMode === "tutorial") return 8;
   if (battleMode === "heist_tutorial") return 6;
+  if (battleMode === "amongus") return 9;
   if (customBotCount !== null) return customBotCount;
   if (battleMode === "gungame") return Math.min(180, Math.max(96, getTotalBots(mapId)));
   if (battleMode === "juggernaut") return Math.min(48, getTotalBots(mapId));
@@ -298,6 +447,7 @@ type Data = {
     targetScore: number;
   };
   crownHolderPower: boolean;
+  amongUsState: AmongUsHudState | null;
 };
 
 type GameState = Data & {
@@ -305,6 +455,22 @@ type GameState = Data & {
   paused: boolean;
   runSeed: number;
   mapId: MapId;
+  amongUsMap: AmongUsMapId;
+  amongUsRolePref: AmongUsRolePref;
+  amongUsImpostors: 1 | 2 | 3;
+  amongUsPlayers: number;
+  amongUsJesterEnabled: boolean;
+  amongUsVisualTasks: boolean;
+  amongUsConfirmEjects: boolean;
+  amongUsKillCd: number;
+  setAmongUsMap: (m: AmongUsMapId) => void;
+  setAmongUsRolePref: (r: AmongUsRolePref) => void;
+  setAmongUsImpostors: (n: 1 | 2 | 3) => void;
+  setAmongUsPlayers: (n: number) => void;
+  setAmongUsJesterEnabled: (v: boolean) => void;
+  setAmongUsVisualTasks: (v: boolean) => void;
+  setAmongUsConfirmEjects: (v: boolean) => void;
+  setAmongUsKillCd: (sec: number) => void;
   vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
   opVehiclesEnabled: boolean;
@@ -562,6 +728,7 @@ function initial(
         }
       : null,
     crownHolderPower: false,
+    amongUsState: null,
   };
 }
 
@@ -613,6 +780,30 @@ export const useGameStore = create<GameState>((set, get) => ({
   paused: false,
   runSeed: 0,
   mapId: "city",
+  amongUsMap: "skeld",
+  amongUsRolePref: "random",
+  amongUsImpostors: 2,
+  amongUsPlayers: 10,
+  amongUsJesterEnabled: true,
+  amongUsVisualTasks: true,
+  amongUsConfirmEjects: true,
+  amongUsKillCd: 18,
+  setAmongUsMap: (amongUsMap) =>
+    set((st) => ({
+      amongUsMap,
+      ...(st.battleMode === "amongus" ? { mapId: amongUsMap === "mini_backrooms" ? "backrooms" : "sky" } : {}),
+    })),
+  setAmongUsRolePref: (amongUsRolePref) => set({ amongUsRolePref }),
+  setAmongUsImpostors: (amongUsImpostors) => set({ amongUsImpostors }),
+  setAmongUsPlayers: (amongUsPlayers) =>
+    set((st) => ({
+      amongUsPlayers,
+      ...(st.phase === "menu" && st.battleMode === "amongus" ? { alive: amongUsPlayers } : {}),
+    })),
+  setAmongUsJesterEnabled: (amongUsJesterEnabled) => set({ amongUsJesterEnabled }),
+  setAmongUsVisualTasks: (amongUsVisualTasks) => set({ amongUsVisualTasks }),
+  setAmongUsConfirmEjects: (amongUsConfirmEjects) => set({ amongUsConfirmEjects }),
+  setAmongUsKillCd: (amongUsKillCd) => set({ amongUsKillCd }),
   vehicleMode: "all",
   vehiclesEnabled: true,
   opVehiclesEnabled: true,
@@ -679,13 +870,18 @@ export const useGameStore = create<GameState>((set, get) => ({
   setBattleMode: (battleMode) =>
     set((st) => {
       const isBalancedNormal = st.vehicleMode === "normal" && battleMode !== "rush";
+      const nextMapId =
+        battleMode === "amongus"
+          ? (st.amongUsMap === "mini_backrooms" ? "backrooms" : "sky")
+          : st.mapId;
       return {
         battleMode,
+        mapId: nextMapId,
         vehPerksUnlocked: !isBalancedNormal,
-        ...(battleMode === "team" ? { squadSize: 1 as SquadSize } : {}),
+        ...(battleMode === "team" || battleMode === "amongus" ? { squadSize: 1 as SquadSize } : {}),
         ...(st.phase === "menu"
           ? {
-              alive: getEffectiveBotCount(st.mapId, battleMode, st.customBotCount) + 1,
+              alive: battleMode === "amongus" ? st.amongUsPlayers : getEffectiveBotCount(nextMapId, battleMode, st.customBotCount) + 1,
               slots: buildInitialSlots(st.customLoadout, st.vehicleMode, battleMode),
               jetpackFuel: isBalancedNormal ? 100 : JETPACK_MAX_FUEL,
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
@@ -853,9 +1049,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   start: () => {
     lastKillAt = 0;
     const st = get();
+    const isAmong = st.battleMode === "amongus";
+    const startMap = isAmong ? (st.amongUsMap === "mini_backrooms" ? "backrooms" : "sky") : st.mapId;
     set({
-      ...initial(st.mapId, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout, st.vehicleMode),
-      phase: "bus",
+      ...initial(startMap, st.startingCredits, st.customBotCount, st.battleMode, st.customLoadout, st.vehicleMode),
+      mapId: startMap,
+      phase: isAmong ? "playing" : "bus",
       paused: false,
       careerRecorded: false,
       runSeed: Date.now(),

@@ -115,6 +115,8 @@ function FastTexturedOcean() {
 
 export function Ground() {
   const mapId = useGameStore((s) => s.mapId);
+  const battleMode = useGameStore((s) => s.battleMode);
+  const amongUsMap = useGameStore((s) => s.amongUsMap);
   const tex = useMemo(() => {
     const t = makeGroundTexture();
     t.repeat.set(160, 160);
@@ -162,6 +164,15 @@ export function Ground() {
           <MegaGroundTextured />
         </Suspense>
       </AssetBoundary>
+    );
+  }
+
+  if (battleMode === "amongus" && amongUsMap === "skeld") {
+    return (
+      <mesh rotation-x={-Math.PI / 2} position-y={-2}>
+        <planeGeometry args={[1800, 1800]} />
+        <meshBasicMaterial color="#020617" />
+      </mesh>
     );
   }
 
@@ -1000,7 +1011,8 @@ function ProceduralStructures({ mapId }: { mapId: MapId }) {
 
 export function Structures() {
   const mapId = useGameStore((s) => s.mapId);
-  if (mapId === "naval" || mapId === "sky") {
+  const battleMode = useGameStore((s) => s.battleMode);
+  if (battleMode !== "amongus" && (mapId === "naval" || mapId === "sky")) {
     return (
       <AssetBoundary fallback={<ProceduralStructures mapId={mapId} />}>
         <Suspense fallback={<ProceduralStructures mapId={mapId} />}>

@@ -33,7 +33,7 @@ export function ViewModel() {
       runtime.mooredShip >= 0 ||
       runtime.riding >= 0 ||
       runtime.ridingTrain >= 0;
-    root.current.visible = phase === "playing" && !paused && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
+    root.current.visible = phase === "playing" && !paused && useGameStore.getState().battleMode !== "amongus" && (inIronMan || !!weapon || dynamiteSelected) && !inOtherVehicle;
     root.current.position.copy(camera.position);
     root.current.quaternion.copy(camera.quaternion);
     const ads = (!inIronMan || ironManWeapons) && !dynamiteSelected && runtime.view.ads;

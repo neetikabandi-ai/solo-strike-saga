@@ -6,10 +6,12 @@ import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { SKY_HANGAR_Y, SKY_WORLD } from "../lib/sky";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
+import { amongUsRuntime, closeAmongUsPopup, triggerPlayerAmongUsAction } from "../lib/amongus";
+import { AmongUsOverlay } from "./AmongUsUI";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, HEIST_TUTORIAL_STEPS, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { AMONGUS_ROLE_INFO, BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, HEIST_TUTORIAL_STEPS, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type AmongUsRolePref, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1518,12 +1520,17 @@ export function HUD() {
           setCmdOpen(false);
           return;
         }
+        if (st.battleMode === "amongus" && amongUsRuntime.popup) {
+          closeAmongUsPopup();
+          return;
+        }
         st.togglePaused();
       },
       () => {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
         if (st.touchControls === "on" || isTouchDevice()) return;
+        if (st.battleMode === "amongus" && (amongUsRuntime.meeting || amongUsRuntime.popup)) return;
         if (!runtime.tpOpen && !runtime.shopOpen && !runtime.cmdOpen && !st.paused) {
           st.setPaused(true);
         }
@@ -1560,6 +1567,12 @@ export function HUD() {
         return;
       }
       if (e.code === "KeyB") {
+        if (st.battleMode === "amongus") {
+          const pAu = amongUsRuntime.actors[0];
+          if (pAu?.team === "impostor") triggerPlayerAmongUsAction("emergency");
+          else if (pAu?.role === "scientist") triggerPlayerAmongUsAction("ability");
+          return;
+        }
         toggleShopMenu();
         return;
       }
@@ -1684,57 +1697,65 @@ export function HUD() {
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
           <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
-          <p className="mt-2 text-muted-foreground">Solo vs {getEffectiveBotCount(s.mapId, s.battleMode, s.customBotCount)} bots. Stay in the zone. Be the last one standing.</p>
+          <p className="mt-2 text-muted-foreground">
+            {s.battleMode === "amongus"
+              ? `Among Us Social Deduction (${s.amongUsPlayers} Players · ${s.amongUsImpostors} Impostor${s.amongUsImpostors > 1 ? "s" : ""}). Complete Tasks or find the Impostors!`
+              : `Solo vs ${getEffectiveBotCount(s.mapId, s.battleMode, s.customBotCount)} bots. Stay in the zone. Be the last one standing.`}
+          </p>
 
-          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {(
-              [
-                ["city", "Neon City"],
-                ["naval", "Archipelago"],
-                ["backrooms", "The Backrooms"],
-                ["mega", "5×5 km Mega"],
-                ["sky", "☁️ Sky Citadel"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => selectMap(id)}
-                className={`rounded border px-2 py-2.5 text-xs font-bold transition-colors ${
-                  s.mapId === id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(
-              [
-                ["all", "All Vehicles (OP)"],
-                ["only", "🔥 Only Vehicles!"],
-                ["normal", "Normal"],
-                ["off", "Without Vehicles"],
-              ] as const
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => selectVehicleMode(mode)}
-                className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
-                  s.vehicleMode === mode
-                    ? mode === "only"
-                      ? "border-orange-400 bg-orange-500 text-black"
-                      : "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {s.battleMode !== "amongus" && (
+            <>
+              <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {(
+                  [
+                    ["city", "Neon City"],
+                    ["naval", "Archipelago"],
+                    ["backrooms", "The Backrooms"],
+                    ["mega", "5×5 km Mega"],
+                    ["sky", "☁️ Sky Citadel"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => selectMap(id)}
+                    className={`rounded border px-2 py-2.5 text-xs font-bold transition-colors ${
+                      s.mapId === id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    ["all", "All Vehicles (OP)"],
+                    ["only", "🔥 Only Vehicles!"],
+                    ["normal", "Normal"],
+                    ["off", "Without Vehicles"],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => selectVehicleMode(mode)}
+                    className={`rounded border px-2 py-2 text-xs font-bold transition-colors ${
+                      s.vehicleMode === mode
+                        ? mode === "only"
+                          ? "border-orange-400 bg-orange-500 text-black"
+                          : "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="mt-2.5 grid grid-cols-3 gap-2">
             {(["chill", "normal", "chaos"] as Difficulty[]).map((d) => (
               <button
@@ -1751,7 +1772,7 @@ export function HUD() {
               </button>
             ))}
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {(
               [
                 ["royale", "🏆 Battle Royale"],
@@ -1760,6 +1781,7 @@ export function HUD() {
                 ["juggernaut", "👑 Omega Juggernaut"],
                 ["gungame", "🔫 Gun Game (11 Tiers)"],
                 ["heist", "🛸 Dreadnought Heist"],
+                ["amongus", "🕵️ Among Us Classic"],
                 ["heist_tutorial", "🎓 Heist Tutorial"],
                 ["tutorial", "🎓 Core Tutorial"],
               ] as const
@@ -1780,7 +1802,9 @@ export function HUD() {
                             ? "border-cyan-300 bg-cyan-400 text-black"
                             : bm === "heist"
                               ? "border-pink-400 bg-pink-500 text-black"
-                              : "border-amber-400 bg-amber-500 text-black"
+                              : bm === "amongus"
+                                ? "border-rose-400 bg-rose-500 text-white"
+                                : "border-amber-400 bg-amber-500 text-black"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -1788,6 +1812,140 @@ export function HUD() {
               </button>
             ))}
           </div>
+          {s.battleMode === "amongus" && (
+            <div className="mt-3 space-y-3 rounded-xl border-2 border-rose-500/50 bg-slate-950/75 p-3.5 text-left text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black uppercase tracking-wider text-rose-400">🕵️ Among Us Protocol · Classic Settings</span>
+                <span className="text-[10px] text-slate-400">Mini-Task Popups · Admin &amp; Cams · Meetings</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { sound.uiClick(); s.setAmongUsMap("skeld"); }}
+                  className={`rounded-lg border px-3 py-2 text-xs font-black ${
+                    s.amongUsMap === "skeld" ? "border-cyan-400 bg-cyan-500 text-black" : "border-white/15 bg-slate-900 text-slate-200"
+                  }`}
+                >
+                  🚀 THE SKELD (Spaceship)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { sound.uiClick(); s.setAmongUsMap("mini_backrooms"); }}
+                  className={`rounded-lg border px-3 py-2 text-xs font-black ${
+                    s.amongUsMap === "mini_backrooms" ? "border-amber-400 bg-amber-400 text-black" : "border-white/15 bg-slate-900 text-slate-200"
+                  }`}
+                >
+                  🟨 MINI BACKROOMS (Maze)
+                </button>
+              </div>
+
+              <div>
+                <div className="mb-1 text-[10px] font-black uppercase text-sky-300">Role Selection (Your Guaranteed Role or Random)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["random", "🎲 Random"],
+                      ["crewmate", "👨‍🚀 Crewmate"],
+                      ["engineer", "🔧 Engineer"],
+                      ["scientist", "💓 Scientist"],
+                      ["noisemaker", "📢 Noisemaker"],
+                      ["tracker", "📍 Tracker"],
+                      ["detective", "🔍 Detective"],
+                      ["impostor", "🔪 Impostor"],
+                      ["shapeshifter", "🎭 Shapeshifter"],
+                      ["phantom", "👻 Phantom"],
+                      ["viper", "🧪 Viper"],
+                      ["jester", "🃏 Jester"],
+                    ] as [AmongUsRolePref, string][]
+                  ).map(([rk, rlabel]) => {
+                    const info = rk !== "random" ? AMONGUS_ROLE_INFO[rk] : null;
+                    return (
+                      <button
+                        key={rk}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsRolePref(rk); }}
+                        className={`rounded border px-2 py-1 text-[11px] font-bold transition-all ${
+                          s.amongUsRolePref === rk
+                            ? "border-white bg-white text-black shadow"
+                            : "border-white/15 bg-slate-900 text-slate-200 hover:border-white/40"
+                        }`}
+                        title={info?.desc ?? "Randomly roll Crewmate, Special Role, Impostor, or Jester"}
+                      >
+                        {rlabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="rounded bg-slate-900/90 p-2">
+                  <div className="mb-1 text-[10px] font-bold text-slate-400">Lobby Players</div>
+                  <div className="flex gap-1">
+                    {[8, 10, 12, 14].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsPlayers(cnt); }}
+                        className={`flex-1 rounded py-1 font-black ${s.amongUsPlayers === cnt ? "bg-sky-400 text-black" : "bg-slate-800 text-slate-300"}`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-900/90 p-2">
+                  <div className="mb-1 text-[10px] font-bold text-slate-400">Impostors &amp; Kill CD</div>
+                  <div className="flex gap-1">
+                    {([1, 2, 3] as const).map((ic) => (
+                      <button
+                        key={ic}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsImpostors(ic); }}
+                        className={`flex-1 rounded py-1 font-black ${s.amongUsImpostors === ic ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-300"}`}
+                      >
+                        {ic} Imp
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsKillCd(s.amongUsKillCd === 12 ? 18 : s.amongUsKillCd === 18 ? 24 : 12); }}
+                      className="rounded bg-slate-800 px-2 py-1 font-black text-amber-300"
+                    >
+                      {s.amongUsKillCd}s
+                    </button>
+                  </div>
+                </div>
+                <div className="rounded bg-slate-900/90 p-2">
+                  <div className="mb-1 text-[10px] font-bold text-slate-400">Optional Rules</div>
+                  <div className="flex flex-wrap gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsJesterEnabled(!s.amongUsJesterEnabled); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsJesterEnabled ? "bg-fuchsia-500 text-white" : "bg-slate-800 text-slate-400"}`}
+                    >
+                      Jester: {s.amongUsJesterEnabled ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsVisualTasks(!s.amongUsVisualTasks); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsVisualTasks ? "bg-emerald-500 text-black" : "bg-slate-800 text-slate-400"}`}
+                    >
+                      Visual: {s.amongUsVisualTasks ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsConfirmEjects(!s.amongUsConfirmEjects); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsConfirmEjects ? "bg-cyan-400 text-black" : "bg-slate-800 text-slate-400"}`}
+                    >
+                      Ejects: {s.amongUsConfirmEjects ? "ON" : "OFF"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {(s.battleMode === "gungame" || s.battleMode === "heist" || s.battleMode === "heist_tutorial") && (
             <div className="mt-2 rounded border border-white/10 bg-secondary/60 px-3 py-1.5 text-[11px] text-muted-foreground">
               {s.battleMode === "gungame"
@@ -1816,7 +1974,7 @@ export function HUD() {
               ))}
             </div>
           )}
-          {s.battleMode !== "team" && (
+          {s.battleMode !== "team" && s.battleMode !== "amongus" && (
             <div className="mt-2.5 grid grid-cols-3 gap-2">
               {(
                 [
@@ -2285,18 +2443,23 @@ export function HUD() {
             {s.galactusKilledThisRun && <span className="text-fuchsia-300">· 🌌 GALACTUS SLAYER</span>}
           </div>
           <h2 className="text-2xl font-black sm:text-3xl">
-            {s.phase === "won"
-              ? s.battleMode === "team"
-                ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
-                : s.battleMode === "gungame"
-                  ? "GUN GAME CHAMPION!"
-                  : s.battleMode === "heist"
-                    ? "SKY-DREADNOUGHT HEIST COMPLETE!"
-                    : s.battleMode === "heist_tutorial"
-                      ? "HEIST TRAINING COMPLETE!"
-                      : "WINNER WINNER CHICKEN DINNER!"
-              : `You placed #${s.alive}`}
+            {s.battleMode === "amongus" && s.amongUsState?.winnerBanner
+              ? s.amongUsState.winnerBanner.title
+              : s.phase === "won"
+                ? s.battleMode === "team"
+                  ? `${TEAM_COLORS[s.playerTeam].name.toUpperCase()} VICTORY!`
+                  : s.battleMode === "gungame"
+                    ? "GUN GAME CHAMPION!"
+                    : s.battleMode === "heist"
+                      ? "SKY-DREADNOUGHT HEIST COMPLETE!"
+                      : s.battleMode === "heist_tutorial"
+                        ? "HEIST TRAINING COMPLETE!"
+                        : "WINNER WINNER CHICKEN DINNER!"
+                : `You placed #${s.alive}`}
           </h2>
+          {s.battleMode === "amongus" && s.amongUsState?.winnerBanner && (
+            <p className="mt-1 text-sm font-bold text-cyan-300">{s.amongUsState.winnerBanner.subtitle}</p>
+          )}
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
             {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "gungame" ? "Gun Game · " : s.battleMode === "heist" ? "Hardcore Heist · " : s.battleMode === "heist_tutorial" ? "Heist Academy · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
@@ -2663,7 +2826,7 @@ export function HUD() {
         </div>
       )}
       <div className="absolute right-2 top-2 flex flex-col items-end gap-1.5 sm:right-4 sm:top-4 sm:gap-2">
-        <Minimap />
+        {s.battleMode !== "amongus" && <Minimap />}
         <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
           <button
             type="button"
@@ -3219,6 +3382,7 @@ export function HUD() {
             </div>
           </div>
         )}
+        {s.battleMode !== "amongus" && (
         <div className="w-60 space-y-1 sm:w-80">
           <div className="h-2 overflow-hidden rounded bg-card/70">
             <div
@@ -3242,7 +3406,8 @@ export function HUD() {
             <span>❤ {Math.round(s.health)}</span>
           </div>
         </div>
-        {s.phase === "playing" && (
+        )}
+        {s.phase === "playing" && s.battleMode !== "amongus" && (
           <div className="pointer-events-auto hidden flex-wrap items-center justify-center gap-1.5 text-[10px] font-black sm:flex">
             <span className="rounded border border-amber-400/50 bg-black/75 px-2 py-0.5 text-amber-300">
               🧱 {s.materials} Mats
@@ -3270,7 +3435,7 @@ export function HUD() {
             </button>
           </div>
         )}
-        {s.inIronMan && (
+        {s.inIronMan && s.battleMode !== "amongus" && (
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
@@ -3302,7 +3467,7 @@ export function HUD() {
               )}
           </div>
         )}
-        {s.inIronMan && !s.ironManWeapons ? (
+        {s.battleMode !== "amongus" && (s.inIronMan && !s.ironManWeapons ? (
           <div className="pointer-events-auto flex max-w-[96vw] flex-wrap justify-center gap-1 sm:gap-1.5">
             {[
               { k: 1, icon: "☢", label: "Mega Nuke", on: false, col: "border-orange-500" },
@@ -3402,8 +3567,9 @@ export function HUD() {
               <span className="text-sm sm:text-xl">🧨</span>∞
             </button>
           </div>
-        )}
+        ))}
       </div>
+      {s.battleMode !== "amongus" && (
       <div className={`absolute bottom-6 right-6 text-right ${touchHudActive ? "hidden sm:block" : ""}`}>
         {s.inIronMan && !s.ironManWeapons ? (
           <div className="text-xl font-black text-amber-400">IRON MAN MK-85</div>
@@ -3416,7 +3582,11 @@ export function HUD() {
         )}
         {(!s.inIronMan || s.ironManWeapons) && s.reloading && <div className="text-sm">Reloading…</div>}
       </div>
-      {touchHudActive && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
+      )}
+      {s.battleMode === "amongus" && s.amongUsState && !s.paused && (
+        <AmongUsOverlay au={s.amongUsState} />
+      )}
+      {touchHudActive && s.battleMode !== "amongus" && !tp && !shopOpen && !cmdOpen && !s.paused && (s.phase === "playing" || s.phase === "dive" || s.phase === "bus") && (
         <MobileTouchControls
           phase={s.phase}
           inIronMan={s.inIronMan}

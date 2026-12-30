@@ -6,6 +6,7 @@ import { activateVehicleShield, activateVehicleTurbo, addCameraShake, addShockwa
 import { clampMap, collides, findFree, groundAt, PADS, moveWithCollision, rayBlocked, raySphere } from "../lib/world";
 import { DIFFICULTY_TUNING } from "../lib/botActions";
 import { sound, type ContinuousAudioState } from "../lib/sound";
+import { amongUsRuntime, triggerPlayerAmongUsAction } from "../lib/amongus";
 import { chestLoot, RARITY, WEAPONS } from "../lib/weapons";
 import { IRON_MAN_MACH40_SPEED, IRON_MAN_NORMAL_SPEED, MEGA_NUKE_RADIUS, NUKE_COOLDOWN, NUKE_RADIUS, SPEED_OF_SOUND, updateJetSpeed, updateTransit } from "../lib/fleet";
 import { ARCHIPELAGO_WORLD, HYDROFOIL_MACH30_SPEED, makeHydrofoilShot, makeNavalMissile, makeVesselShot, navalFleet, SPEED_OF_SOUND_NAVAL, updateHydrofoilSpeed, updateNavalFleet, updateShipSpeed, updateSubmarineSpeed, NAVAL_SUBSONIC_SPEED } from "../lib/naval";
@@ -107,7 +108,7 @@ export function Player() {
       set({ jetpackActive: false });
     }
     let nearFuelName: string | null = null;
-    if (phase === "playing") {
+    if (phase === "playing" && store.battleMode !== "amongus") {
       const refuelRange =
         runtime.piloting >= 0 || runtime.hydrofoil >= 0 || runtime.ironManMounted ? 14 : 7.5;
       for (const fs of runtime.fuelStations) {
@@ -466,7 +467,7 @@ export function Player() {
     updateTrain(phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateTransit(runtime.transit, phase === "menu" ? clock.elapsedTime : runtime.clock);
     updateSkyCarrier(phase === "menu" ? clock.elapsedTime : runtime.clock);
-    if (phase === "playing") {
+    if (phase === "playing" && store.battleMode !== "amongus") {
       if (pressed.has("KeyG") && store.vehPerksUnlocked) activateVehicleShield();
       if (pressed.has("KeyH") && store.vehPerksUnlocked) activateVehicleTurbo();
       if (pressed.has("KeyZ")) placePlayerBuild("wall");
@@ -1387,6 +1388,52 @@ export function Player() {
     }
 
     if (phase !== "playing") {
+      pressed.clear();
+      mouse.clicked = false;
+      return;
+    }
+
+    if (store.battleMode === "amongus") {
+      const pActor = amongUsRuntime.actors[0];
+      if (!amongUsRuntime.meeting && !amongUsRuntime.popup && pActor) {
+        if (pActor.ventId === null) {
+          MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
+          const sprinting = k.has("ShiftLeft") || k.has("ShiftRight");
+          const phantomBoost = pActor.role === "phantom" && amongUsRuntime.clock < pActor.invisibleUntil ? 1.25 : 1;
+          const spd = (!pActor.alive ? 9.5 : sprinting ? 8.2 : 5.8) * phantomBoost;
+          if (MOVE.lengthSq() > 0) {
+            MOVE.normalize().multiplyScalar(spd * dt);
+            if (!pActor.alive) {
+              // Ghosts glide freely through walls
+              pos.x += MOVE.x;
+              pos.z += MOVE.z;
+            } else {
+              moveWithCollision(pos, MOVE.x, MOVE.z, 0.42, 0);
+            }
+          }
+          pActor.moving = MOVE.lengthSq() > 0.0001;
+          pActor.yaw = look.yaw;
+        } else {
+          pActor.moving = false;
+          const curVent = amongUsRuntime.vents[pActor.ventId];
+          if (curVent) {
+            if (pressed.has("Digit1") && curVent.links[0] !== undefined) triggerPlayerAmongUsAction("vent", curVent.links[0]);
+            else if (pressed.has("Digit2") && curVent.links[1] !== undefined) triggerPlayerAmongUsAction("vent", curVent.links[1]);
+            else if (pressed.has("Digit3") && curVent.links[2] !== undefined) triggerPlayerAmongUsAction("vent", curVent.links[2]);
+          }
+        }
+        if (pressed.has("KeyF")) triggerPlayerAmongUsAction("task");
+        if (pressed.has("KeyR")) triggerPlayerAmongUsAction("report");
+        if (pressed.has("KeyV")) triggerPlayerAmongUsAction("vent");
+        if (pressed.has("KeyT")) triggerPlayerAmongUsAction("ability");
+        if (pressed.has("KeyQ") || (mouse.clicked && pActor.team === "impostor")) triggerPlayerAmongUsAction("kill");
+      }
+      const eyeY = pActor?.ventId !== null ? 0.95 : pActor && !pActor.alive ? 2.15 : 1.65;
+      EYE.set(pos.x, eyeY, pos.z);
+      cam.position.copy(EYE);
+      cam.lookAt(EYE.x + AIM.x, EYE.y + AIM.y, EYE.z + AIM.z);
+      setFov(72);
+      runtime.altitude = eyeY;
       pressed.clear();
       mouse.clicked = false;
       return;

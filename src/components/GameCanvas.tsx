@@ -7,6 +7,7 @@ import type { MapId } from "../lib/naval";
 import { initRun, runtime } from "../lib/runtime";
 import { useGameStore } from "../store/useGameStore";
 import { Bots } from "./Bots";
+import { AmongUsScene } from "./AmongUsScene";
 import { HUD } from "./HUD";
 import { Player } from "./Player";
 import { Ground, Structures } from "./Terrain";
@@ -179,6 +180,7 @@ function DynamicAtmosphere({ mapId }: { mapId: MapId }) {
   const tmpColor = useMemo(() => new THREE.Color(), []);
 
   useFrame(({ scene, clock }) => {
+    if (useGameStore.getState().battleMode === "amongus") return;
     const fog = scene.fog as THREE.Fog | null;
     if (!fog) return;
     const enabled = useGameStore.getState().dynamicWeather;
@@ -201,8 +203,10 @@ function DynamicAtmosphere({ mapId }: { mapId: MapId }) {
 export function GameCanvas() {
   const mapId = useGameStore((s) => s.mapId);
   const vehicleMode = useGameStore((s) => s.vehicleMode);
-  const vehiclesEnabled = useGameStore((s) => s.vehiclesEnabled);
-  const opVehiclesEnabled = useGameStore((s) => s.opVehiclesEnabled);
+  const battleMode = useGameStore((s) => s.battleMode);
+  const inAmongUs = battleMode === "amongus";
+  const vehiclesEnabled = !inAmongUs && useGameStore((s) => s.vehiclesEnabled);
+  const opVehiclesEnabled = !inAmongUs && useGameStore((s) => s.opVehiclesEnabled);
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
@@ -267,11 +271,12 @@ export function GameCanvas() {
         </Environment>
         <Suspense fallback={null}>
           <Ground />
-          <Structures key={mapId} />
+          <Structures key={`${mapId}-${battleMode}`} />
           <Player />
           <Bots />
+          <AmongUsScene />
           <ViewModel />
-          <BattleBus />
+          {!inAmongUs && <BattleBus />}
           <LaunchPads key={`pads-${mapId}`} />
           <FuelStations key={`fuel-${mapId}`} />
           {vehiclesEnabled && <Vehicles key={`cars-${mapId}-${vehicleMode}`} />}
@@ -305,11 +310,11 @@ export function GameCanvas() {
           <OmegaChests />
           <OmegaCrownWorldItem />
           <BlackHoleVortexes />
-          <SkyDreadnought />
-          <VehicleAbilityFx />
-          {!naval && <Beacons />}
+          {!inAmongUs && <SkyDreadnought />}
+          {!inAmongUs && <VehicleAbilityFx />}
+          {!naval && !inAmongUs && <Beacons />}
         </Suspense>
-        <Zone />
+        {!inAmongUs && <Zone />}
         <ZoneController />
         <VictoryOrbitCamera />
         <DynamicAtmosphere mapId={mapId} />
