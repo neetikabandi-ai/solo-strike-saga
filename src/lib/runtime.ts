@@ -500,6 +500,23 @@ export function busPos(t: number, out: THREE.Vector3) {
 
 const TMP = new THREE.Vector3();
 
+export function groundOrDeckAt(x: number, z: number, hintY = 999): number {
+  const base = groundAt(x, z, hintY);
+  const sc = runtime.skyCarrier;
+  if (sc.active && hintY >= sc.y + sc.deckY - 6) {
+    const cosY = Math.cos(sc.yaw);
+    const sinY = Math.sin(sc.yaw);
+    const dx = x - sc.x;
+    const dz = z - sc.z;
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+    if (Math.abs(lx) <= sc.deckW * 0.5 - 1.2 && Math.abs(lz) <= sc.deckL * 0.5 - 1.2) {
+      return Math.max(base, sc.y + sc.deckY);
+    }
+  }
+  return base;
+}
+
 export function initRun() {
   registerMatchClockHook(() => runtime.clock);
   const state = useGameStore.getState();
@@ -604,7 +621,7 @@ export function initRun() {
   runtime.skyCarrier.vaultShielded = isHeistMode;
   runtime.skyCarrier.vaultOpened = false;
   runtime.skyCarrier.drillProgress = 0;
-  runtime.skyCarrier.fireCd = isHeistMain ? 0.55 : isHeistTut ? 1.6 : 1.5;
+  runtime.skyCarrier.fireCd = isHeistMain ? 10.0 : isHeistTut ? 12.0 : 1.5;
   runtime.skyCarrier.radarCd = 5;
   runtime.skyCarrier.radarUntil = -1;
   runtime.skyCarrier.extractLeft = isHeistTut ? 18 : 65;
@@ -614,17 +631,17 @@ export function initRun() {
   runtime.skyCarrier.heistHudAccum = 0;
   runtime.skyCarrier.aaTurrets = isHeistTut
     ? [
-        { id: 0, lx: -26, lz: -54, hp: 220, maxHp: 220, destroyed: false },
-        { id: 1, lx: 26, lz: -54, hp: 220, maxHp: 220, destroyed: false },
+        { id: 0, lx: -26, lz: -54, hp: 100, maxHp: 100, destroyed: false },
+        { id: 1, lx: 26, lz: -54, hp: 100, maxHp: 100, destroyed: false },
       ]
     : isHeistMain
       ? [
-          { id: 0, lx: -26, lz: -84, hp: 450, maxHp: 450, destroyed: false },
-          { id: 1, lx: 26, lz: -84, hp: 450, maxHp: 450, destroyed: false },
-          { id: 2, lx: -32, lz: 0, hp: 450, maxHp: 450, destroyed: false },
-          { id: 3, lx: 32, lz: 0, hp: 450, maxHp: 450, destroyed: false },
-          { id: 4, lx: -24, lz: 82, hp: 450, maxHp: 450, destroyed: false },
-          { id: 5, lx: 24, lz: 82, hp: 450, maxHp: 450, destroyed: false },
+          { id: 0, lx: -26, lz: -84, hp: 180, maxHp: 180, destroyed: false },
+          { id: 1, lx: 26, lz: -84, hp: 180, maxHp: 180, destroyed: false },
+          { id: 2, lx: -32, lz: 0, hp: 180, maxHp: 180, destroyed: false },
+          { id: 3, lx: 32, lz: 0, hp: 180, maxHp: 180, destroyed: false },
+          { id: 4, lx: -24, lz: 82, hp: 180, maxHp: 180, destroyed: false },
+          { id: 5, lx: 24, lz: 82, hp: 180, maxHp: 180, destroyed: false },
         ]
       : [{ id: 0, lx: 0, lz: 0, hp: 999, maxHp: 999, destroyed: false }];
   runtime.skyCarrier.laserGates = isHeistMode
@@ -1288,9 +1305,58 @@ export function initRun() {
     }
   }
 
-  const ALLY_NAMES = ["Valkyrie", "Nomad", "Echo"];
-  const allyCount = isTeamBattle ? 0 : Math.max(0, state.squadSize - 1);
+  const ALLY_NAMES = [
+    "Valkyrie", "Nomad", "Echo", "Vanguard", "Specter",
+    "Nova", "Falcon", "Phoenix", "Apex", "Raven",
+    "Strike-1", "Strike-2", "Titan", "Ghost", "Orion",
+  ];
+  const allyCount = isTeamBattle
+    ? 0
+    : state.squadSize === 4
+      ? (isHeistMain ? 15 : isHeistTut ? 5 : 3)
+      : Math.max(0, state.squadSize - 1);
   runtime.allies = Array.from({ length: allyCount }, (_, i) => {
+    if (isHeistMode) {
+      const deckY0 = runtime.skyCarrier.y + runtime.skyCarrier.deckY;
+      const laneX = ((i % 5) - 2) * 8.5 + (Math.random() - 0.5) * 2.5;
+      const rowZ = -94 + Math.floor(i / 5) * 9 + (Math.random() - 0.5) * 2.5;
+      const cosC = Math.cos(runtime.skyCarrier.yaw);
+      const sinC = Math.sin(runtime.skyCarrier.yaw);
+      const ax = runtime.skyCarrier.x + laneX * cosC + rowZ * sinC;
+      const az = runtime.skyCarrier.z - laneX * sinC + rowZ * cosC;
+      return {
+        id: i,
+        name: ALLY_NAMES[i] ?? `Strike-${i + 1}`,
+        pos: new THREE.Vector3(ax, deckY0 + 26 + (i % 5) * 3.5, az),
+        yaw: Math.random() * Math.PI * 2,
+        health: 320,
+        maxHealth: 320,
+        shield: 150,
+        maxShield: 150,
+        alive: true,
+        dying: 0,
+        fireCd: 0.25,
+        burst: 0,
+        repath: 0,
+        scan: 0,
+        dest: new THREE.Vector3(ax, deckY0, az),
+        moving: false,
+        targetBotId: -1,
+        revivesLeft: 2,
+        medkits: 3,
+        healCooldown: 0,
+        lastHurtAt: -99,
+        tpRequestCd: 0,
+        inBus: false,
+        landed: false,
+        jumpAt: 0,
+        dropX: ax,
+        dropZ: az,
+        vehicle: null,
+        vehicleTime: 0,
+        kills: 0,
+      };
+    }
     // Stagger random Battle Bus deboard times so each squadmate jumps visibly at different times
     const slotFrac = (i + 0.25 + Math.random() * 0.5) / Math.max(1, allyCount);
     const jumpT = THREE.MathUtils.clamp(0.08 + slotFrac * 0.68, 0.06, 0.85);
@@ -1603,7 +1669,7 @@ export const SHOP_CATALOG = [
   { id: "bunker", name: "Deploy Steel Bunker", cost: 90, desc: "Fortified 3-wall steel bunker with real bullet & collision cover", icon: "🏰" },
   { id: "launchpad", name: "Portable Launch Pad", cost: 80, desc: "Drop an instant skydive bounce pad anywhere for fast rotation", icon: "🔼" },
   { id: "reinforce", name: "Call Squad Reinforcement", cost: 240, desc: "Parachutes a brand-new AI Squadmate right onto your position", icon: "🪂" },
-  { id: "reboot", name: "Squad Reboot Beacon", cost: 200, desc: "Revives all downed/eliminated Squadmates at full HP & Shield!", icon: "🧬" },
+  { id: "reboot", name: "Squad Reboot Beacon", cost: 150, desc: "Reviving Beacon: revives all downed/eliminated Squadmates on deck/ground at full HP & Shield!", icon: "🧬" },
   { id: "gunship", name: "Air-Support Gunship (30s)", cost: 260, desc: "Heavy orbiting gunship rains explosive cannons on enemies & Galactus", icon: "🛸" },
 ] as const;
 
@@ -1625,7 +1691,7 @@ export function deployLaserTurret(px: number, py: number, pz: number, yaw: numbe
   const tx = clampMap(px - Math.sin(yaw) * 3.8);
   const tz = clampMap(pz - Math.cos(yaw) * 3.8);
   const spot = findFree(tx, tz, 1.2, py + 2);
-  const ty = Math.max(0, groundAt(spot.x, spot.z, py + 4));
+  const ty = Math.max(0, groundOrDeckAt(spot.x, spot.z, py + 4));
   runtime.turrets.push({
     id: Date.now() + Math.random(),
     x: spot.x,
@@ -1666,7 +1732,7 @@ export function deployOrUpgradeOmegaTurret(px: number, py: number, pz: number, y
   const tx = clampMap(px - Math.sin(yaw) * 3.8);
   const tz = clampMap(pz - Math.cos(yaw) * 3.8);
   const spot = findFree(tx, tz, 1.2, py + 2);
-  const ty = Math.max(0, groundAt(spot.x, spot.z, py + 4));
+  const ty = Math.max(0, groundOrDeckAt(spot.x, spot.z, py + 4));
   runtime.turrets.push({
     id: Date.now() + Math.random(),
     x: spot.x,
@@ -2042,9 +2108,20 @@ export function spawnReinforcementAlly(px: number, py: number, pz: number) {
   const CALLSIGNS = ["Vanguard", "Specter", "Nova", "Titan-2", "Falcon", "Phoenix"];
   const id = runtime.allies.length;
   const ang = Math.random() * Math.PI * 2;
-  const ax = clampMap(px + Math.cos(ang) * 7);
-  const az = clampMap(pz + Math.sin(ang) * 7);
-  const gy = Math.max(0, groundAt(ax, az, py + 8));
+  let ax = clampMap(px + Math.cos(ang) * 7);
+  let az = clampMap(pz + Math.sin(ang) * 7);
+  const sc = runtime.skyCarrier;
+  if (sc.active && py >= sc.y + sc.deckY - 6) {
+    const cosY = Math.cos(sc.yaw);
+    const sinY = Math.sin(sc.yaw);
+    const dx = ax - sc.x;
+    const dz = az - sc.z;
+    const lx = THREE.MathUtils.clamp(dx * cosY - dz * sinY, -(sc.deckW * 0.5 - 3), sc.deckW * 0.5 - 3);
+    const lz = THREE.MathUtils.clamp(dx * sinY + dz * cosY, -(sc.deckL * 0.5 - 3), sc.deckL * 0.5 - 3);
+    ax = sc.x + lx * cosY + lz * sinY;
+    az = sc.z - lx * sinY + lz * cosY;
+  }
+  const gy = Math.max(0, groundOrDeckAt(ax, az, py + 8));
   const name = CALLSIGNS[id % CALLSIGNS.length]!;
   const newAlly: AllyBot = {
     id,
@@ -2089,20 +2166,33 @@ export function spawnReinforcementAlly(px: number, py: number, pz: number) {
 
 export function rebootFallenAllies(px: number, py: number, pz: number) {
   let revived = 0;
+  const sc = runtime.skyCarrier;
+  const onDeck = sc.active && py >= sc.y + sc.deckY - 6;
+  const cosY = Math.cos(sc.yaw);
+  const sinY = Math.sin(sc.yaw);
   runtime.allies.forEach((a, idx) => {
     const ang = (idx / Math.max(1, runtime.allies.length)) * Math.PI * 2;
-    const ax = clampMap(px + Math.cos(ang) * 5);
-    const az = clampMap(pz + Math.sin(ang) * 5);
-    const gy = Math.max(0, groundAt(ax, az, py + 8));
+    let ax = clampMap(px + Math.cos(ang) * 5);
+    let az = clampMap(pz + Math.sin(ang) * 5);
+    if (onDeck) {
+      const dx = ax - sc.x;
+      const dz = az - sc.z;
+      const lx = THREE.MathUtils.clamp(dx * cosY - dz * sinY, -(sc.deckW * 0.5 - 3), sc.deckW * 0.5 - 3);
+      const lz = THREE.MathUtils.clamp(dx * sinY + dz * cosY, -(sc.deckL * 0.5 - 3), sc.deckL * 0.5 - 3);
+      ax = sc.x + lx * cosY + lz * sinY;
+      az = sc.z - lx * sinY + lz * cosY;
+    }
+    const gy = Math.max(0, groundOrDeckAt(ax, az, py + 8));
     if (!a.alive) {
       a.alive = true;
       a.dying = 0;
       a.health = a.maxHealth;
       a.shield = a.maxShield;
-      a.revivesLeft = 1;
+      a.revivesLeft = Math.max(1, a.revivesLeft);
       a.inBus = false;
       a.landed = true;
       a.pos.set(ax, gy, az);
+      a.dest.set(ax, gy, az);
       revived++;
     } else {
       a.health = a.maxHealth;
@@ -2814,13 +2904,24 @@ export function teleportAllyNear(ally: AllyBot, px: number, py: number, pz: numb
   const ang = (indexOffset / Math.max(1, count)) * Math.PI * 2 + 0.8;
   const ax = clampMap(px + Math.cos(ang) * 5.2);
   const az = clampMap(pz + Math.sin(ang) * 5.2);
-  const baseHint = Math.max(groundAt(px, pz, py + 3), py);
+  const baseHint = Math.max(groundOrDeckAt(px, pz, py + 4), py);
   const free = findFree(ax, az, 1.8, baseHint);
-  let gy = groundAt(free.x, free.z, baseHint + 3);
+  const scTp = runtime.skyCarrier;
+  if (scTp.active && baseHint >= scTp.y + scTp.deckY - 6) {
+    const cosY = Math.cos(scTp.yaw);
+    const sinY = Math.sin(scTp.yaw);
+    const dx = free.x - scTp.x;
+    const dz = free.z - scTp.z;
+    const lx = THREE.MathUtils.clamp(dx * cosY - dz * sinY, -(scTp.deckW * 0.5 - 3), scTp.deckW * 0.5 - 3);
+    const lz = THREE.MathUtils.clamp(dx * sinY + dz * cosY, -(scTp.deckL * 0.5 - 3), scTp.deckL * 0.5 - 3);
+    free.x = scTp.x + lx * cosY + lz * sinY;
+    free.z = scTp.z - lx * sinY + lz * cosY;
+  }
+  let gy = groundOrDeckAt(free.x, free.z, baseHint + 4);
   if ((currentMap === "mega" && isInMegaLava(free.x, gy, free.z)) || (currentMap === "sky" && gy < 6)) {
     free.x = px;
     free.z = pz;
-    gy = Math.max(groundAt(px, pz, py + 3), py);
+    gy = Math.max(groundOrDeckAt(px, pz, py + 4), py);
   }
   const onlyVehicles = useGameStore.getState().onlyVehiclesMode;
   if (ally.vehicle) {
@@ -4134,15 +4235,17 @@ export function isHeistLaserGateActive(gate: { period: number; onTime: number; p
 }
 
 let lastVaultShieldMsgAt = -10;
-export function damageCarrierTurret(turretId: number, dmg: number): boolean {
+export function damageCarrierTurret(turretId: number, dmg: number, fromPlayer = true): boolean {
   const sc = runtime.skyCarrier;
   if (!sc.active || dmg <= 0) return false;
   const tur = sc.aaTurrets[turretId];
   if (!tur || tur.destroyed) return false;
   tur.hp = Math.max(0, tur.hp - dmg);
-  sound.hitmarker(false);
   const st = useGameStore.getState();
-  st.markHit();
+  if (fromPlayer) {
+    sound.hitmarker(false);
+    st.markHit();
+  }
   st.recordDamageDealt(dmg);
   useGameStore.setState({
     heistTargetTurret: tur.hp > 0 ? { id: tur.id, hp: Math.ceil(tur.hp), maxHp: tur.maxHp, at: Date.now() } : null,
@@ -4212,12 +4315,12 @@ export function tickVaultDrill(dt: number, drilling: boolean) {
   }
 }
 
-export function damageSkyCarrierVault(dmg: number): boolean {
+export function damageSkyCarrierVault(dmg: number, fromPlayer = true): boolean {
   const sc = runtime.skyCarrier;
   if (!sc.active || sc.vaultOpened || dmg <= 0) return false;
   const st = useGameStore.getState();
   if (sc.vaultShielded) {
-    if (runtime.clock - lastVaultShieldMsgAt > 2.2) {
+    if (fromPlayer && runtime.clock - lastVaultShieldMsgAt > 2.2) {
       lastVaultShieldMsgAt = runtime.clock;
       sound.emptyClick();
       st.pushFeed(`🛡 Vault Energy Shield deflected shot! Destroy ${Math.max(1, st.heistTurretsNeeded - st.heistTurretsDestroyed)} more AA Turrets!`);
@@ -4225,12 +4328,11 @@ export function damageSkyCarrierVault(dmg: number): boolean {
     return false;
   }
   sc.vaultHp = Math.max(0, sc.vaultHp - dmg);
-  sound.hitmarker(false);
-  st.markHit();
+  if (fromPlayer) {
+    sound.hitmarker(false);
+    st.markHit();
+  }
   st.recordDamageDealt(dmg);
-  useGameStore.setState({
-    heistTargetTurret: tur.hp > 0 ? { id: tur.id, hp: Math.ceil(tur.hp), maxHp: tur.maxHp, at: Date.now() } : null,
-  });
   useGameStore.setState({ heistVaultHp: Math.ceil(sc.vaultHp) });
   if (sc.vaultHp <= 0) {
     openSkyCarrierVault();

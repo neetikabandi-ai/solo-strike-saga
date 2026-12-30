@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { getBackroomsExploreTarget, getBackroomsFlowTarget, updateBackroomsFlow } from "../lib/backrooms";
-import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageVehicle, deployShieldDome, detonateDynamite, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, respawnGunGameWave, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportTeamBotNear, tickCaptureZones, tickHeistMode, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
+import { addTracer, allyDriverTag, allyIdFromTag, BUS_ALT, busPos, damageCarrierTurret, damageSkyCarrierVault, damageVehicle, deployShieldDome, detonateDynamite, groundOrDeckAt, hitDynamiteAlongRay, hurtAlly, hurtBot, hurtTitanMech, isBlockedByShieldDome, isEmpStunned, isHostileToBot, moveVehicleWithBotTo, placeDynamite, releaseAllyVehicle, releaseBotVehicle, respawnGunGameWave, runtime, spawnBossRushWave, spawnOrRecycleCar, spawnSupplyDrop, summonRandomVehicleForBot, syncDeployablesHud, teleportAllyNear, teleportTeamBotNear, tickCaptureZones, tickHeistMode, tickOmegaCrown, triggerLeaderAirstrike, type AllyBot, type Bot, type Dynamite } from "../lib/runtime";
 import { clampMap, collides, currentMap, findFree, groundAt, mapHalf, moveWithCollision, POIS, rayBlocked } from "../lib/world";
 import { applyBotConsumable, BOT_AIRCRAFT_BOARD_RANGE, BOT_CAR_BOARD_RANGE, BOT_HYDROFOIL_BOARD_RANGE, BOT_IRONMAN_BOARD_RANGE, BOT_SHIP_BOARD_RANGE, BOT_SUB_BOARD_RANGE, BOT_TANK_BOARD_RANGE, canBotBoardVehicle, chooseBotConsumable, DIFFICULTY_TUNING } from "../lib/botActions";
 import { IRON_MAN_NORMAL_SPEED, updateJetSpeed } from "../lib/fleet";
@@ -219,14 +219,15 @@ export function Bots() {
   const [, force] = useState(0);
   const lbAccum = useRef(0);
   const bossPowerCds = useRef<Map<number, number>>(new Map());
-  const carrierPlayerCd = useRef(1.6);
+  const carrierPlayerCd = useRef(10.0);
 
   // Re-mount every bot when a new match starts.
   useEffect(() => {
     pooledBotIds.fill(-1);
     isPooledMask.fill(0);
     bossPowerCds.current.clear();
-    carrierPlayerCd.current = 1.6;
+    const bm = useGameStore.getState().battleMode;
+    carrierPlayerCd.current = bm === "heist_tutorial" ? 12.0 : bm === "heist" ? 10.0 : 1.6;
     force((n) => n + 1);
   }, [runSeed]);
 
@@ -1721,6 +1722,14 @@ export function Bots() {
 
     // ---- AI Squadmates update ------------------------------------
     if (runtime.allies.length > 0) {
+      const scAllies = runtime.skyCarrier;
+      const isHeistAllies = store.battleMode === "heist" || store.battleMode === "heist_tutorial";
+      const allyCosY = Math.cos(scAllies.yaw);
+      const allySinY = Math.sin(scAllies.yaw);
+      const heistDeckY = scAllies.y + scAllies.deckY;
+      const heistVaultX = scAllies.x + 30 * (scAllies.scale || 1) * allySinY;
+      const heistVaultZ = scAllies.z + 30 * (scAllies.scale || 1) * allyCosY;
+      const playerOnDeck = scAllies.active && player.y >= heistDeckY - 5;
       let statusChanged = store.allyStatus.length !== runtime.allies.length;
       const activeReq = useGameStore.getState().tpRequest;
       if (activeReq) {
@@ -1756,14 +1765,14 @@ export function Bots() {
           const dzDrop = ally.dropZ - ally.pos.z;
           const dDrop = Math.hypot(dxDrop, dzDrop);
           if (dDrop > 1.5) {
-            const glideSpd = currentMap === "mega" ? 44 : 26;
+            const glideSpd = isHeistAllies ? 62 : currentMap === "mega" ? 44 : 26;
             const stepH = Math.min(dDrop, glideSpd * dt);
             ally.pos.x += (dxDrop / dDrop) * stepH;
             ally.pos.z += (dzDrop / dDrop) * stepH;
             ally.yaw = Math.atan2(dxDrop, dzDrop);
           }
-          ally.pos.y -= 28 * dt;
-          const gDrop = groundAt(ally.pos.x, ally.pos.z, ally.pos.y + 3);
+          ally.pos.y -= (isHeistAllies ? 42 : 28) * dt;
+          const gDrop = groundOrDeckAt(ally.pos.x, ally.pos.z, ally.pos.y + 8);
           if (ally.pos.y <= gDrop + 0.25) {
             ally.pos.y = gDrop;
             ally.landed = true;
@@ -1808,6 +1817,9 @@ export function Bots() {
           const rescue = findFree(0, 0, 1.5, SKY_DECK_Y + 4);
           ally.pos.set(rescue.x, SKY_DECK_Y + 0.5, rescue.z);
         }
+        if (isHeistAllies && scAllies.active && !ally.vehicle && !scAllies.vaultOpened && playerOnDeck && ally.pos.y < heistDeckY - 6) {
+          teleportAllyNear(ally, player.x, player.y, player.z, ally.id, runtime.allies.length);
+        }
 
         // Send low-health TP request alert ([Y] Accept / [X] Decline)
         if (ally.health <= 105 && ally.shield <= 25 && (ally.tpRequestCd ?? 0) <= 0 && !useGameStore.getState().tpRequest) {
@@ -1829,9 +1841,9 @@ export function Bots() {
         let targetBot = ally.targetBotId >= 0 ? runtime.bots[ally.targetBotId] : undefined;
         if (targetBot && (!targetBot.alive || !targetBot.landed)) targetBot = undefined;
         if (!targetBot && ally.scan <= 0) {
-          ally.scan = 0.2;
+          ally.scan = isHeistAllies ? 0.14 : 0.2;
           ally.targetBotId = -1;
-          const scanR = ally.vehicle ? 175 : 105;
+          const scanR = ally.vehicle ? 175 : isHeistAllies ? 135 : 105;
           let bestScore = Infinity;
           let bestId = -1;
           for (const b of runtime.bots) {
@@ -1866,9 +1878,45 @@ export function Bots() {
           targetDist = Math.hypot(targetBot.pos.x - ally.pos.x, targetBot.pos.z - ally.pos.z);
           TARGET.set(targetBot.pos.x, targetBot.pos.y + 1.4, targetBot.pos.z);
           RAY.copy(TARGET).sub(EYE).normalize();
-          if (targetDist > (ally.vehicle ? 200 : 108) || (!ally.vehicle && rayBlocked(EYE, RAY, Math.max(0, targetDist - 0.6)))) {
+          if (targetDist > (ally.vehicle ? 200 : isHeistAllies ? 135 : 108) || (!ally.vehicle && rayBlocked(EYE, RAY, Math.max(0, targetDist - 0.6)))) {
             targetBot = undefined;
             ally.targetBotId = -1;
+          }
+        }
+
+        // In Heist, smart allies also lock onto alive AA turrets & the unshielded Omega Vault
+        let heistTurret: { id: number; wx: number; wz: number; dist: number; pDist: number } | null = null;
+        let heistVaultDist = Infinity;
+        let heistVaultReady = false;
+        if (isHeistAllies && scAllies.active) {
+          let bestTurScore = Infinity;
+          for (const tur of scAllies.aaTurrets) {
+            if (tur.destroyed) continue;
+            const wx = scAllies.x + tur.lx * allyCosY + tur.lz * allySinY;
+            const wz = scAllies.z - tur.lx * allySinY + tur.lz * allyCosY;
+            const d = Math.hypot(wx - ally.pos.x, wz - ally.pos.z);
+            const pD = Math.hypot(wx - player.x, wz - player.z);
+            if (d > 145) continue;
+            TARGET.set(wx, heistDeckY + 3.6, wz);
+            RAY.copy(TARGET).sub(EYE).normalize();
+            if (!rayBlocked(EYE, RAY, Math.max(0, d - 3.2))) {
+              const scScore = d + pD * 0.45;
+              if (scScore < bestTurScore) {
+                bestTurScore = scScore;
+                heistTurret = { id: tur.id, wx, wz, dist: d, pDist: pD };
+              }
+            }
+          }
+          if (!scAllies.vaultOpened && !scAllies.vaultShielded) {
+            const vd = Math.hypot(heistVaultX - ally.pos.x, heistVaultZ - ally.pos.z);
+            if (vd < 135) {
+              TARGET.set(heistVaultX, heistDeckY + 2.8, heistVaultZ);
+              RAY.copy(TARGET).sub(EYE).normalize();
+              if (!rayBlocked(EYE, RAY, Math.max(0, vd - 4.0))) {
+                heistVaultDist = vd;
+                heistVaultReady = true;
+              }
+            }
           }
         }
 
@@ -2097,8 +2145,8 @@ export function Bots() {
           continue;
         }
 
-        // Squad uses vehicles MUCH MORE OFTEN than regular bots (wider search + 95% preference)
-        if (store.vehiclesEnabled && ally.repath <= 0) {
+        // Squad uses vehicles MUCH MORE OFTEN than regular bots (wider search + 95% preference), except on Sky-Dreadnought Heist where allies stay tight on deck
+        if (!isHeistAllies && store.vehiclesEnabled && ally.repath <= 0) {
           let boarded = false;
           for (const im of runtime.ironMen) {
             if (im.soloOnly || im.locked || im.mounted || im.pilotBotId !== null) continue;
@@ -2149,19 +2197,25 @@ export function Bots() {
         }
 
         if (ally.repath <= 0) {
-          ally.repath = 0.45;
+          ally.repath = isHeistAllies ? 0.3 : 0.45;
           // Early storm rotation, guardian instinct when player is low HP, otherwise tactical flanking & vehicle hunt
           const spreadAng = (ally.id / Math.max(1, runtime.allies.length)) * Math.PI * 2 + 0.55;
           const baseAnchor = tribeOrder === "hold" && runtime.holdAnchor ? runtime.holdAnchor : player;
           const anchorX = Math.hypot(baseAnchor.x - store.zoneX, baseAnchor.z - store.zoneZ) <= store.zoneRadius ? baseAnchor.x : store.zoneX;
           const anchorZ = Math.hypot(baseAnchor.x - store.zoneX, baseAnchor.z - store.zoneZ) <= store.zoneRadius ? baseAnchor.z : store.zoneZ;
-          const spreadR = tribeOrder === "hold" ? 12 + (ally.id % 3) * 6 : tribeOrder === "follow" ? 14 + (ally.id % 3) * 7 : 26 + (ally.id % 3) * 14;
+          const spreadR = isHeistAllies
+            ? 5.5 + (ally.id % 5) * 2.5
+            : tribeOrder === "hold"
+              ? 12 + (ally.id % 3) * 6
+              : tribeOrder === "follow"
+                ? 14 + (ally.id % 3) * 7
+                : 26 + (ally.id % 3) * 14;
           const formX = clampMap(anchorX + Math.cos(spreadAng) * spreadR);
           const formZ = clampMap(anchorZ + Math.sin(spreadAng) * spreadR);
 
           let vehX = NaN;
           let vehZ = NaN;
-          if (!allyMustRotate && store.vehiclesEnabled && ally.health >= 85 && Math.random() < (tribeOrder === "vehicles" ? 1 : 0.95)) {
+          if (!isHeistAllies && !allyMustRotate && store.vehiclesEnabled && ally.health >= 85 && Math.random() < (tribeOrder === "vehicles" ? 1 : 0.95)) {
             let bestVehD = tribeOrder === "vehicles" ? 720 : currentMap === "mega" ? 540 : 360;
             for (const im of runtime.ironMen) {
               if (im.soloOnly || im.locked || im.mounted || im.pilotBotId !== null) continue;
@@ -2190,7 +2244,10 @@ export function Bots() {
             }
           }
 
-          if (allyMustRotate) {
+          if (isHeistAllies && playerOnDeck && distToPlayer > 28) {
+            // In Heist Squad mode, all 15 Strike Allies swarm right beside you!
+            ally.dest.set(formX, 0, formZ);
+          } else if (allyMustRotate) {
             ally.dest.set(clampMap(store.zoneX + Math.cos(spreadAng) * Math.min(80, store.zoneRadius * 0.4)), 0, clampMap(store.zoneZ + Math.sin(spreadAng) * Math.min(80, store.zoneRadius * 0.4)));
           } else if (store.health < 55 && ally.revivesLeft > 0 && distToPlayer > 28) {
             // Guardian instinct: rush close enough to revive an injured player
@@ -2206,6 +2263,12 @@ export function Bots() {
             const idealR = targetDist < 12 ? 18 : 16;
             const ang = Math.atan2(ally.pos.z - targetBot.pos.z, ally.pos.x - targetBot.pos.x) + strafeSign * 0.65;
             ally.dest.set(clampMap(targetBot.pos.x + Math.cos(ang) * idealR), 0, clampMap(targetBot.pos.z + Math.sin(ang) * idealR));
+          } else if (isHeistAllies && heistTurret && heistTurret.pDist < 72 && heistTurret.dist > 26) {
+            const ang = Math.atan2(player.z - heistTurret.wz, player.x - heistTurret.wx) + ((ally.id % 5) - 2) * 0.28;
+            ally.dest.set(clampMap(heistTurret.wx + Math.cos(ang) * 20), 0, clampMap(heistTurret.wz + Math.sin(ang) * 20));
+          } else if (isHeistAllies && heistVaultReady && Math.hypot(heistVaultX - player.x, heistVaultZ - player.z) < 75 && heistVaultDist > 22) {
+            const ang = Math.atan2(player.z - heistVaultZ, player.x - heistVaultX) + ((ally.id % 7) - 3) * 0.24;
+            ally.dest.set(clampMap(heistVaultX + Math.cos(ang) * 16), 0, clampMap(heistVaultZ + Math.sin(ang) * 16));
           } else if (tribeOrder === "rush" && teamMode && runtime.captureZones.length > 0) {
             let rushZone = runtime.captureZones.find((cz) => cz.owner !== playerTeam) ?? runtime.captureZones[0]!;
             ally.dest.set(clampMap(rushZone.x + Math.cos(spreadAng) * 10), 0, clampMap(rushZone.z + Math.sin(spreadAng) * 10));
@@ -2215,20 +2278,53 @@ export function Bots() {
           } else {
             ally.dest.set(formX, 0, formZ);
           }
+          if (isHeistAllies && scAllies.active && (!scAllies.vaultOpened || playerOnDeck)) {
+            const halfW = scAllies.deckW * 0.5 - 3.5;
+            const halfL = scAllies.deckL * 0.5 - 3.5;
+            const relX = ally.dest.x - scAllies.x;
+            const relZ = ally.dest.z - scAllies.z;
+            const ldx = THREE.MathUtils.clamp(relX * allyCosY - relZ * allySinY, -halfW, halfW);
+            const ldz = THREE.MathUtils.clamp(relX * allySinY + relZ * allyCosY, -halfL, halfL);
+            ally.dest.x = scAllies.x + ldx * allyCosY + ldz * allySinY;
+            ally.dest.z = scAllies.z - ldx * allySinY + ldz * allyCosY;
+          }
         }
+
+        const heistCloseEnemy = isHeistAllies && targetBot && targetDist < 30 ? targetBot : undefined;
+        const heistShootTurret = isHeistAllies && !heistCloseEnemy && heistTurret && (heistTurret.dist < 120 || !targetBot) ? heistTurret : null;
+        const heistShootVault = isHeistAllies && !heistCloseEnemy && !heistShootTurret && heistVaultReady && (heistVaultDist < 120 || !targetBot) ? true : false;
+        const hasHeistFireTarget = !!(targetBot || heistShootTurret || heistShootVault);
 
         DIR.set(ally.dest.x - ally.pos.x, 0, ally.dest.z - ally.pos.z);
         const moveDist = DIR.length();
-        ally.moving = moveDist > 1.2 || !!targetBot;
-        const faceX = targetBot ? targetBot.pos.x - ally.pos.x : ally.dest.x - ally.pos.x;
-        const faceZ = targetBot ? targetBot.pos.z - ally.pos.z : ally.dest.z - ally.pos.z;
+        ally.moving = moveDist > 1.2 || hasHeistFireTarget;
+        const faceX = heistCloseEnemy
+          ? heistCloseEnemy.pos.x - ally.pos.x
+          : heistShootTurret
+            ? heistShootTurret.wx - ally.pos.x
+            : heistShootVault
+              ? heistVaultX - ally.pos.x
+              : targetBot
+                ? targetBot.pos.x - ally.pos.x
+                : ally.dest.x - ally.pos.x;
+        const faceZ = heistCloseEnemy
+          ? heistCloseEnemy.pos.z - ally.pos.z
+          : heistShootTurret
+            ? heistShootTurret.wz - ally.pos.z
+            : heistShootVault
+              ? heistVaultZ - ally.pos.z
+              : targetBot
+                ? targetBot.pos.z - ally.pos.z
+                : ally.dest.z - ally.pos.z;
         if (Math.hypot(faceX, faceZ) > 0.2) {
-          ally.yaw = turnToward(ally.yaw, Math.atan2(faceX, faceZ), 11, dt);
+          ally.yaw = turnToward(ally.yaw, Math.atan2(faceX, faceZ), 12, dt);
         }
 
         if (ally.moving && moveDist > 0.4) {
           DIR.normalize();
-          const sp = allyMustRotate || distToPlayer > 36 ? 12.2 : distToPlayer > 16 ? 8.6 : 6.4;
+          const sp = isHeistAllies
+            ? (distToPlayer > 28 ? 14.5 : distToPlayer > 14 ? 10.6 : 8.2)
+            : (allyMustRotate || distToPlayer > 36 ? 12.2 : distToPlayer > 16 ? 8.6 : 6.4);
           const bx = ally.pos.x;
           const bz = ally.pos.z;
           const tryX = ally.pos.x + DIR.x * sp * dt;
@@ -2243,23 +2339,55 @@ export function Bots() {
               moveWithCollision(ally.pos, -DIR.x * sp * dt * 0.7, -DIR.z * sp * dt * 0.7, 0.5, ally.pos.y);
             }
           }
-          const nextFloor = groundAt(ally.pos.x, ally.pos.z, ally.pos.y + 1.4);
+          if (isHeistAllies && scAllies.active && (!scAllies.vaultOpened || playerOnDeck)) {
+            const halfW = scAllies.deckW * 0.5 - 2.6;
+            const halfL = scAllies.deckL * 0.5 - 2.6;
+            const relX = ally.pos.x - scAllies.x;
+            const relZ = ally.pos.z - scAllies.z;
+            const lx = THREE.MathUtils.clamp(relX * allyCosY - relZ * allySinY, -halfW, halfW);
+            const lz = THREE.MathUtils.clamp(relX * allySinY + relZ * allyCosY, -halfL, halfL);
+            ally.pos.x = scAllies.x + lx * allyCosY + lz * allySinY;
+            ally.pos.z = scAllies.z - lx * allySinY + lz * allyCosY;
+          }
+          const nextFloor = groundOrDeckAt(ally.pos.x, ally.pos.z, ally.pos.y + 1.8);
           if (nextFloor >= ally.pos.y - 1.5) ally.pos.y = nextFloor;
           else ally.pos.y = Math.max(nextFloor, ally.pos.y - 18 * dt);
         }
 
-        if (targetBot && ally.fireCd <= 0) {
-          ally.fireCd = ally.burst > 0 ? 0.11 : 0.55 + Math.random() * 0.3;
-          if (ally.burst > 0) ally.burst--;
-          else ally.burst = 4;
+        if (heistShootTurret && ally.fireCd <= 0) {
+          ally.fireCd = ally.burst > 0 ? 0.1 : 0.36 + Math.random() * 0.2;
+          ally.burst = ally.burst > 0 ? ally.burst - 1 : 4;
           TARGET.set(
-            targetBot.pos.x + (Math.random() - 0.5) * 0.65,
-            targetBot.pos.y + 1.25 + (Math.random() - 0.5) * 0.35,
-            targetBot.pos.z + (Math.random() - 0.5) * 0.65,
+            heistShootTurret.wx + (Math.random() - 0.5) * 0.5,
+            heistDeckY + 3.6 + (Math.random() - 0.5) * 0.4,
+            heistShootTurret.wz + (Math.random() - 0.5) * 0.5,
           );
           addTracer(EYE, TARGET, false, "ally");
           sound.distantShot(distToPlayer);
-          const dmg = targetDist < 26 ? 36 : 24;
+          damageCarrierTurret(heistShootTurret.id, 18, false);
+        } else if (heistShootVault && ally.fireCd <= 0) {
+          ally.fireCd = ally.burst > 0 ? 0.09 : 0.34 + Math.random() * 0.18;
+          ally.burst = ally.burst > 0 ? ally.burst - 1 : 5;
+          TARGET.set(
+            heistVaultX + (Math.random() - 0.5) * 1.4,
+            heistDeckY + 2.8 + (Math.random() - 0.5) * 0.8,
+            heistVaultZ + (Math.random() - 0.5) * 1.4,
+          );
+          addTracer(EYE, TARGET, false, "ally");
+          sound.distantShot(distToPlayer);
+          damageSkyCarrierVault(24, false);
+        } else if (targetBot && ally.fireCd <= 0) {
+          ally.fireCd = ally.burst > 0 ? (isHeistAllies ? 0.09 : 0.11) : (isHeistAllies ? 0.36 : 0.55) + Math.random() * 0.24;
+          if (ally.burst > 0) ally.burst--;
+          else ally.burst = isHeistAllies ? 5 : 4;
+          TARGET.set(
+            targetBot.pos.x + (Math.random() - 0.5) * (isHeistAllies ? 0.45 : 0.65),
+            targetBot.pos.y + 1.25 + (Math.random() - 0.5) * 0.35,
+            targetBot.pos.z + (Math.random() - 0.5) * (isHeistAllies ? 0.45 : 0.65),
+          );
+          addTracer(EYE, TARGET, false, "ally");
+          sound.distantShot(distToPlayer);
+          const dmg = isHeistAllies ? (targetDist < 32 ? 42 : 30) : (targetDist < 26 ? 36 : 24);
           store.recordDamageDealt(dmg);
           if (hurtBot(targetBot, dmg)) {
             ally.kills++;
@@ -2402,7 +2530,7 @@ export function Bots() {
         const airborneTarget = runtime.piloting >= 0 || store.inIronMan || runtime.jetpackActive || player.y > sc.y + sc.deckY + 7;
         const aaRange = isHeistAa ? (airborneTarget ? 260 : 210) : isHeistTutAa ? 175 : 165;
         if (!playerCloaked && pDist < aaRange) {
-          carrierPlayerCd.current = isHeistTutAa ? 1.8 : isHeistAa ? (airborneTarget ? 0.72 : 0.95) : 1.6;
+          carrierPlayerCd.current = isHeistTutAa ? 12.0 : isHeistAa ? 10.0 : 1.6;
           let turX = sc.x;
           let turZ = sc.z;
           const cosY = Math.cos(sc.yaw);
@@ -2437,7 +2565,7 @@ export function Bots() {
       }
       sc.fireCd -= dt;
       if (sc.fireCd <= 0 && aliveTurrets.length > 0) {
-        sc.fireCd = 0.85;
+        sc.fireCd = isAnyHeistAa ? 10.0 : 0.85;
         let aaBot: Bot | null = null;
         let bestAa = 195;
         if (!(isAnyHeistAa && !sc.vaultOpened)) {

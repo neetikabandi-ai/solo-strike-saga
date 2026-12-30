@@ -1794,7 +1794,7 @@ export function HUD() {
                 ? "🔫 Climb all 11 weapons from Hand Cannon to Omega Katana — only your direct eliminations upgrade your gun!"
                 : s.battleMode === "heist_tutorial"
                   ? "🎓 Step-by-step Heist Academy on the Giant Sky-Dreadnought: shoot AA Turrets to drop Vault Shield, dodge Laser Grids, Drill Vault [F], & survive Extraction!"
-                  : "🛸 HARDCORE RAID: Destroy 3/6 Anti-Air Turrets to break Vault Shield, battle Patrol Tanks/Mechs & Radar Sweeps, weave Laser Grids, Drill/Blast the 3,000 HP Vault (No Free Heal!), & survive 65s 3-Wave Meltdown inside the 95m deck!"}
+                  : "🛸 DREADNOUGHT HEIST: Destroy 3/6 Anti-Air Turrets (180 HP, 10s CD) to drop Vault Shield, Drill/Blast the Vault, & Survive 65s Extraction! Tip: Squad = 15 Strike Allies & B-Shop has Reviving Beacons!"}
             </div>
           )}
           {s.battleMode === "team" && (
@@ -1822,7 +1822,7 @@ export function HUD() {
                 [
                   [1, "Solo"],
                   [2, "Duo (+1 Ally)"],
-                  [4, "Squad (+3 Allies)"],
+                  [4, s.battleMode === "heist" ? "Squad (+15 Strike Allies)" : s.battleMode === "heist_tutorial" ? "Squad (+5 Allies)" : "Squad (+3 Allies)"],
                 ] as const
               ).map(([sz, label]) => (
                 <button
@@ -2815,24 +2815,29 @@ export function HUD() {
           </div>
         )}
         {s.allyStatus.length > 0 && (
-          <div className="mt-1.5 hidden w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs sm:mt-2 sm:block">
-            <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Squadmates</div>
-            {s.allyStatus.map((a) => (
-              <div key={a.id} className="space-y-0.5">
-                <div className="flex items-center justify-between font-bold">
-                  <span className={a.alive ? "text-sky-200" : "text-muted-foreground line-through"}>
-                    {a.name} {a.alive && a.revivesLeft > 0 ? "✚" : ""}
-                  </span>
-                  <span className="text-[10px]">{a.alive ? `${Math.round(a.health)} HP` : "DOWN"}</span>
+          <div className="pointer-events-auto mt-1.5 hidden w-52 space-y-1 rounded border border-sky-400/40 bg-card/80 p-2 text-xs sm:mt-2 sm:block">
+            <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-sky-300">
+              <span>Squadmates</span>
+              <span>{s.allyStatus.filter((a) => a.alive).length}/{s.allyStatus.length}</span>
+            </div>
+            <div className="max-h-44 space-y-1 overflow-y-auto pr-0.5">
+              {s.allyStatus.map((a) => (
+                <div key={a.id} className="space-y-0.5">
+                  <div className="flex items-center justify-between font-bold">
+                    <span className={a.alive ? "text-sky-200" : "text-muted-foreground line-through"}>
+                      {a.name} {a.alive && a.revivesLeft > 0 ? "✚" : ""}
+                    </span>
+                    <span className="text-[10px]">{a.alive ? `${Math.round(a.health)} HP` : "DOWN"}</span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded bg-black/50">
+                    <div
+                      className={`h-full transition-all ${a.alive ? "bg-sky-400" : "bg-red-700"}`}
+                      style={{ width: `${a.alive ? Math.max(0, Math.min(100, (a.health / a.maxHealth) * 100)) : 0}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded bg-black/50">
-                  <div
-                    className={`h-full transition-all ${a.alive ? "bg-sky-400" : "bg-red-700"}`}
-                    style={{ width: `${a.alive ? Math.max(0, Math.min(100, (a.health / a.maxHealth) * 100)) : 0}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
         {s.topKillers.length > 0 && (
