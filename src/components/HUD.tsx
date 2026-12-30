@@ -2492,6 +2492,23 @@ export function HUD() {
           {s.battleMode === "amongus" && s.amongUsState?.winnerBanner && (
             <p className="mt-1 text-sm font-bold text-cyan-300">{s.amongUsState.winnerBanner.subtitle}</p>
           )}
+          {s.battleMode === "amongus" && s.amongUsState ? (
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
+              <div className="rounded bg-slate-900/80 px-3 py-2">
+                <div className="text-[10px] text-slate-400">Your Role</div>
+                <div className="font-black" style={{ color: AMONGUS_ROLE_INFO[s.amongUsState.role].color }}>{AMONGUS_ROLE_INFO[s.amongUsState.role].name}</div>
+              </div>
+              <div className="rounded bg-slate-900/80 px-3 py-2">
+                <div className="text-[10px] text-slate-400">Ship Tasks</div>
+                <div className="font-black text-emerald-300">{s.amongUsState.globalTasksDone}/{s.amongUsState.globalTasksTotal}</div>
+              </div>
+              <div className="rounded bg-slate-900/80 px-3 py-2">
+                <div className="text-[10px] text-slate-400">Arena</div>
+                <div className="font-black text-cyan-300">{s.amongUsMap === "mini_backrooms" ? "Mini Backrooms" : "The Skeld"}</div>
+              </div>
+            </div>
+          ) : (
+          <>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
             {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "gungame" ? "Gun Game · " : s.battleMode === "heist" ? "Hardcore Heist · " : s.battleMode === "heist_tutorial" ? "Heist Academy · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
@@ -2552,6 +2569,8 @@ export function HUD() {
               ))}
             </div>
           </div>
+          </>
+          )}
 
           {s.topKillers.length > 0 && (
             <div className="mt-3 rounded-lg border border-amber-400/40 bg-secondary/50 p-3 text-left text-xs">
@@ -2697,44 +2716,59 @@ export function HUD() {
         <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-background/75 backdrop-blur-sm">
           <div className="w-[min(420px,92vw)] rounded-lg border border-border bg-card p-7 text-center text-card-foreground shadow-2xl">
             <h2 className="text-3xl font-black tracking-widest">PAUSED</h2>
-            <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
-              {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : "Neon City"} ·{" "}
-              {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
-              {DIFFICULTY_TUNING[s.difficulty].label} · {s.battleMode === "team" ? TEAM_COLORS[s.playerTeam].name : s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
-            </p>
-            <div className="mt-4 flex justify-center gap-4 text-sm font-bold">
-              <span>Alive: {s.alive}</span>
-              <span>Kills: {s.kills}</span>
-              <span>Bosses: {s.bossKills}/{getBossCount(s.mapId)}</span>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/45 px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2 font-bold">
-              <span className="text-amber-300">🏆 {s.career.wins}W / {s.career.matches}M</span>
-              <span>⚔️ {s.career.totalKills} Kills</span>
-              <span>👑 {s.career.totalBossKills} Bosses</span>
-              <span>🌌 {s.career.totalGalactusKills} Galactus</span>
-              <span className="text-muted-foreground">Best {s.career.bestKills}K</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <span className="text-[10px] font-bold text-muted-foreground mr-1">Suit:</span>
-              {(["classic", "obsidian", "emerald", "gold"] as SuitStyle[]).map((stKey) => {
-                const pal = SUIT_STYLES[stKey];
-                return (
-                  <button
-                    key={stKey}
-                    type="button"
-                    onClick={() => { sound.uiClick(); s.setSuitStyle(stKey); }}
-                    className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-black ${
-                      s.suitStyle === stKey ? "border-white bg-white/15 text-white" : "border-border bg-card text-muted-foreground"
-                    }`}
-                  >
-                    <span className="inline-block h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: pal.primary }} />
-                    {pal.name.split(" ")[1] ?? pal.name}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            {s.battleMode === "amongus" && s.amongUsState ? (
+              <div className="mt-3 space-y-2 rounded-lg border border-cyan-500/30 bg-slate-900/70 p-3 text-xs">
+                <div className="font-black uppercase tracking-wider text-cyan-300">
+                  {s.amongUsMap === "mini_backrooms" ? "🟨 Mini Backrooms" : "🚀 The Skeld"} · {AMONGUS_ROLE_INFO[s.amongUsState.role].name}
+                </div>
+                <div className="flex justify-center gap-4 font-bold text-slate-200">
+                  <span>Alive: {s.alive}</span>
+                  <span>Tasks: {s.amongUsState.globalTasksDone}/{s.amongUsState.globalTasksTotal}</span>
+                  <span>Crew {s.amongUsState.crewAliveCount} · Imp {s.amongUsState.impostorAliveCount}</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
+                  {s.mapId === "naval" ? "Archipelago" : s.mapId === "backrooms" ? "The Backrooms" : s.mapId === "mega" ? "5×5 km Mega" : s.mapId === "sky" ? "Sky Citadel" : "Neon City"} ·{" "}
+                  {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles"} ·{" "}
+                  {DIFFICULTY_TUNING[s.difficulty].label} · {s.battleMode === "team" ? TEAM_COLORS[s.playerTeam].name : s.squadSize === 1 ? "Solo" : s.squadSize === 2 ? "Duo" : "Squad"}
+                </p>
+                <div className="mt-4 flex justify-center gap-4 text-sm font-bold">
+                  <span>Alive: {s.alive}</span>
+                  <span>Kills: {s.kills}</span>
+                  <span>Bosses: {s.bossKills}/{getBossCount(s.mapId)}</span>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/45 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 font-bold">
+                    <span className="text-amber-300">🏆 {s.career.wins}W / {s.career.matches}M</span>
+                    <span>⚔️ {s.career.totalKills} Kills</span>
+                    <span>👑 {s.career.totalBossKills} Bosses</span>
+                    <span>🌌 {s.career.totalGalactusKills} Galactus</span>
+                    <span className="text-muted-foreground">Best {s.career.bestKills}K</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] font-bold text-muted-foreground mr-1">Suit:</span>
+                    {(["classic", "obsidian", "emerald", "gold"] as SuitStyle[]).map((stKey) => {
+                      const pal = SUIT_STYLES[stKey];
+                      return (
+                        <button
+                          key={stKey}
+                          type="button"
+                          onClick={() => { sound.uiClick(); s.setSuitStyle(stKey); }}
+                          className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-black ${
+                            s.suitStyle === stKey ? "border-white bg-white/15 text-white" : "border-border bg-card text-muted-foreground"
+                          }`}
+                        >
+                          <span className="inline-block h-2.5 w-2.5 rounded-full border border-white/50" style={{ backgroundColor: pal.primary }} />
+                          {pal.name.split(" ")[1] ?? pal.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           <div className="mt-3 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
               <span>🔊 {Math.round(s.volume * 100)}%</span>
               <input

@@ -11,7 +11,7 @@ function makeNameBadgeTexture(label: string, colorHex: string, isImpAlly: boolea
   c.height = 64;
   const ctx = c.getContext("2d")!;
   ctx.clearRect(0, 0, 256, 64);
-  ctx.fillStyle = "rgba(2, 6, 23, 0.86)";
+  ctx.fillStyle = "rgba(2, 6, 23, 0.88)";
   ctx.strokeStyle = isImpAlly ? "#ef4444" : colorHex;
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -32,6 +32,40 @@ function makeNameBadgeTexture(label: string, colorHex: string, isImpAlly: boolea
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function makeRoomSignTexture(roomName: string, accent: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 320;
+  c.height = 72;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 308, 60, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = "900 26px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(roomName.toUpperCase(), 160, 37, 286);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function RoomSignBadge({ name, x, z, accent }: { name: string; x: number; z: number; accent: string }) {
+  const tex = useMemo(() => makeRoomSignTexture(name, accent), [name, accent]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return (
+    <sprite position={[x, 4.9, z]} scale={[6.8, 1.55, 1]}>
+      <spriteMaterial map={tex} transparent depthWrite={false} />
+    </sprite>
+  );
 }
 
 function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: number }) {
@@ -88,10 +122,10 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
   return (
     <group ref={group} visible={false}>
       <Soldier url="/models/soldier.glb" tint={appState.hex} clip={clip} withRifle={false} phaseOffset={actor.id * 0.37} />
-      <sprite position={[0, 2.25, 0]} scale={[2.1, 0.52, 1]}>
+      <sprite position={[0, 2.25, 0]} scale={[2.2, 0.54, 1]}>
         <spriteMaterial map={nameTex} transparent depthWrite={false} />
       </sprite>
-      <mesh ref={badge} position={[0, 2.65, 0]} visible={false}>
+      <mesh ref={badge} position={[0, 2.68, 0]} visible={false}>
         <octahedronGeometry args={[0.16, 0]} />
         <meshBasicMaterial color="#ef4444" toneMapped={false} />
       </mesh>
@@ -107,6 +141,23 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
   );
 }
 
+const ROOM_PALETTE: Record<string, { floor: string; accent: string }> = {
+  cafeteria: { floor: "#3b4758", accent: "#38bdf8" },
+  medbay: { floor: "#4b7b7d", accent: "#34d399" },
+  electrical: { floor: "#282c34", accent: "#facc15" },
+  reactor: { floor: "#22244a", accent: "#60a5fa" },
+  upper_engine: { floor: "#2b3648", accent: "#38bdf8" },
+  lower_engine: { floor: "#2b3648", accent: "#38bdf8" },
+  security: { floor: "#27303f", accent: "#cbd5e1" },
+  storage: { floor: "#3b3530", accent: "#f59e0b" },
+  admin: { floor: "#1e3a5f", accent: "#22d3ee" },
+  weapons: { floor: "#283548", accent: "#4ade80" },
+  o2: { floor: "#1f4037", accent: "#4ade80" },
+  navigation: { floor: "#1e293b", accent: "#818cf8" },
+  shields: { floor: "#263652", accent: "#38bdf8" },
+  comms: { floor: "#2d3240", accent: "#f472b6" },
+};
+
 function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
   const reactorRef = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
@@ -115,160 +166,175 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
     }
   });
 
-  const lightColor = lightsOut ? "#1e293b" : "#bae6fd";
-  const lightIntensity = lightsOut ? 0.12 : 1.0;
+  const S = 2.2;
+  const lightCol = lightsOut ? "#1e293b" : "#e0f2fe";
+  const rooms = amongUsRuntime.rooms;
 
   return (
-    <group scale={[2.2, 1.3, 2.2]}>
-      {/* Sleek Starship Hull Deck Floor + Room Accent Tiles */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
-        <planeGeometry args={[120, 80]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.55} metalness={0.42} />
-      </mesh>
-      {/* Room Floor Plates */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]}>
-        <planeGeometry args={[26, 26]} />
-        <meshStandardMaterial color="#27364f" roughness={0.5} metalness={0.35} />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[-24, 0.03, -22]}>
-        <planeGeometry args={[18, 22]} />
-        <meshStandardMaterial color="#0f3d3e" roughness={0.4} metalness={0.3} />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[-52, 0.03, 0]}>
-        <planeGeometry args={[10, 22]} />
-        <meshStandardMaterial color="#1e1b4b" roughness={0.45} metalness={0.5} />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[-24, 0.03, 22]}>
-        <planeGeometry args={[18, 22]} />
-        <meshStandardMaterial color="#2e2412" roughness={0.6} metalness={0.35} />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 25]}>
-        <planeGeometry args={[26, 20]} />
-        <meshStandardMaterial color="#312e2b" roughness={0.75} metalness={0.2} />
-      </mesh>
+    <group>
+      {/* Room-Fitted Hull Floor Tiles & Ceiling Light Strips (Starfield Void visible outside ship!) */}
+      {rooms.map((r) => {
+        const pal = ROOM_PALETTE[r.id] ?? { floor: "#263040", accent: "#64748b" };
+        const w = r.x1 - r.x0;
+        const d = r.z1 - r.z0;
+        return (
+          <group key={r.id}>
+            <mesh rotation-x={-Math.PI / 2} position={[r.cx, 0.02, r.cz]} receiveShadow>
+              <planeGeometry args={[w + 1.2, d + 1.2]} />
+              <meshStandardMaterial color={pal.floor} roughness={0.58} metalness={0.38} />
+            </mesh>
+            {/* Ceiling Support Girder & Light Strip */}
+            <mesh position={[r.cx, 6.25, r.cz]}>
+              <boxGeometry args={[Math.min(w - 2, 16), 0.28, 1.4]} />
+              <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.35} />
+            </mesh>
+            <mesh position={[r.cx, 6.08, r.cz]}>
+              <boxGeometry args={[Math.min(w - 4, 12), 0.08, 0.6]} />
+              <meshBasicMaterial color={lightCol} transparent opacity={lightsOut ? 0.12 : 0.95} toneMapped={false} />
+            </mesh>
+            {!r.id.includes("hall") && <RoomSignBadge name={r.name} x={r.cx} z={r.cz} accent={pal.accent} />}
+          </group>
+        );
+      })}
 
-      {/* Overhead Starship Ceiling Girders & Light Strips */}
-      {[-42, -24, 0, 22, 42].map((gx) => (
-        <group key={`girder-${gx}`} position={[gx, 4.65, 0]}>
-          <mesh>
-            <boxGeometry args={[1.4, 0.35, 74]} />
-            <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.35} />
+      {/* Classic Cafeteria: 4 Outer Blue Round Dining Tables around Emergency Table */}
+      {[
+        [-8 * S, -20 * S],
+        [8 * S, -20 * S],
+        [-8 * S, -6 * S],
+        [8 * S, -6 * S],
+      ].map(([tx, tz], idx) => (
+        <group key={`c-tab-${idx}`} position={[tx, 0, tz]}>
+          <mesh position={[0, 1.1, 0]}>
+            <cylinderGeometry args={[2.1, 2.2, 0.25, 18]} />
+            <meshStandardMaterial color="#1d4ed8" roughness={0.4} metalness={0.3} />
           </mesh>
-          <mesh position={[0, -0.2, 0]}>
-            <boxGeometry args={[0.45, 0.08, 68]} />
-            <meshBasicMaterial color={lightColor} transparent opacity={lightIntensity} toneMapped={false} />
+          <mesh position={[0, 0.55, 0]}>
+            <cylinderGeometry args={[0.45, 0.6, 1.1, 10]} />
+            <meshStandardMaterial color="#334155" />
           </mesh>
         </group>
       ))}
-      {[-24, 0, 22].map((gz) => (
-        <mesh key={`cross-${gz}`} position={[0, 4.72, gz]}>
-          <boxGeometry args={[112, 0.25, 1.2]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.4} />
-        </mesh>
-      ))}
 
-      {/* Cafeteria Seating Benches around Emergency Table */}
-      {[
-        [0, -3.3],
-        [0, 3.3],
-        [-3.3, 0],
-        [3.3, 0],
-      ].map(([sx, sz], i) => (
-        <mesh key={`seat-${i}`} position={[sx, 0.45, sz]}>
-          <cylinderGeometry args={[0.55, 0.55, 0.5, 12]} />
-          <meshStandardMaterial color="#2563eb" roughness={0.5} />
-        </mesh>
-      ))}
-
-      {/* Glowing Reactor Core Pillar */}
-      <group position={[-55.5, 0, 0]}>
-        <mesh ref={reactorRef} position={[0, 2.2, 0]}>
-          <cylinderGeometry args={[1.2, 1.4, 4.2, 8]} />
+      {/* Reactor Core Pillar (x=-56*S, z=10*S) */}
+      <group position={[-56 * S, 0, 10 * S]}>
+        <mesh ref={reactorRef} position={[0, 2.8, 0]}>
+          <cylinderGeometry args={[2.0, 2.4, 5.4, 8]} />
           <meshStandardMaterial color="#1d4ed8" emissive="#38bdf8" emissiveIntensity={lightsOut ? 0.3 : 1.1} wireframe />
         </mesh>
-        <mesh position={[0, 2.2, 0]}>
-          <cylinderGeometry args={[0.65, 0.65, 4.0, 14]} />
+        <mesh position={[0, 2.8, 0]}>
+          <cylinderGeometry args={[1.1, 1.1, 5.2, 14]} />
           <meshBasicMaterial color="#67e8f9" toneMapped={false} />
         </mesh>
       </group>
 
-      {/* Upper & Lower Engine Glow Thrusters */}
-      {[-24, 24].map((ez, i) => (
-        <group key={`eng-${i}`} position={[-55, 1.8, ez]}>
+      {/* Upper Engine & Lower Engine Giant Thruster Cores */}
+      {[-14 * S, 34 * S].map((ez, i) => (
+        <group key={`eng-${i}`} position={[-53 * S, 2.2, ez]}>
           <mesh rotation-z={Math.PI / 2}>
-            <cylinderGeometry args={[1.4, 1.7, 3.2, 14]} />
+            <cylinderGeometry args={[2.1, 2.6, 4.8, 16]} />
             <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.25} />
           </mesh>
-          <mesh position={[1.7, 0, 0]} rotation-z={Math.PI / 2}>
-            <cylinderGeometry args={[1.0, 1.0, 0.25, 14]} />
+          <mesh position={[2.5, 0, 0]} rotation-z={Math.PI / 2}>
+            <cylinderGeometry args={[1.5, 1.5, 0.35, 16]} />
             <meshBasicMaterial color="#38bdf8" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* Medbay Infirmary Pod & Glass Tube */}
-      <group position={[-24, 0, -28]}>
-        <mesh position={[0, 0.15, 0]}>
-          <cylinderGeometry args={[1.6, 1.7, 0.25, 18]} />
+      {/* Medbay Infirmary Beds & Bio-Scanner Ring */}
+      <group position={[-26 * S, 0, 8 * S]}>
+        <mesh position={[0, 0.16, 0]}>
+          <cylinderGeometry args={[2.4, 2.5, 0.3, 20]} />
           <meshStandardMaterial color="#0f766e" metalness={0.5} />
         </mesh>
-        <mesh position={[0, 0.3, 0]} rotation-x={-Math.PI / 2}>
-          <ringGeometry args={[1.1, 1.5, 22]} />
+        <mesh position={[0, 0.35, 0]} rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[1.7, 2.3, 24]} />
           <meshBasicMaterial color="#34d399" side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
-      </group>
-
-      {/* O2 Bio-Canisters */}
-      <group position={[42, 0, -22]}>
-        {[-1.5, 1.5].map((ox, i) => (
-          <mesh key={i} position={[ox, 1.6, 0]}>
-            <cylinderGeometry args={[0.7, 0.7, 3.2, 12]} />
-            <meshStandardMaterial color="#15803d" emissive="#22c55e" emissiveIntensity={0.2} roughness={0.3} />
+        {[-5, 5].map((bx, i) => (
+          <mesh key={`bed-${i}`} position={[bx, 0.55, -8]}>
+            <boxGeometry args={[2.2, 0.8, 4.2]} />
+            <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
           </mesh>
         ))}
       </group>
 
-      {/* Weapons Gunner Console & Cannon Frame */}
-      <group position={[28, 0, -30]}>
-        <mesh position={[0, 0.8, 0]}>
-          <boxGeometry args={[2.2, 1.2, 1.6]} />
+      {/* Weapons Swivel Gunner Chair & Laser Turret */}
+      <group position={[34 * S, 0, -20 * S]}>
+        <mesh position={[0, 0.9, 0]}>
+          <boxGeometry args={[3.2, 1.5, 2.4]} />
           <meshStandardMaterial color="#1e293b" metalness={0.6} />
         </mesh>
-        <mesh position={[0, 1.7, 0]} rotation-x={-0.3}>
-          <cylinderGeometry args={[0.22, 0.28, 2.2, 10]} />
-          <meshBasicMaterial color="#22c55e" toneMapped={false} />
+        <mesh position={[0, 2.0, 0]} rotation-x={-0.3}>
+          <cylinderGeometry args={[0.3, 0.4, 3.2, 10]} />
+          <meshBasicMaterial color="#4ade80" toneMapped={false} />
         </mesh>
+      </group>
+
+      {/* O2 Bio-Canisters */}
+      <group position={[22 * S, 0, 3 * S]}>
+        {[-2.2, 2.2].map((ox, i) => (
+          <mesh key={`o2-${i}`} position={[ox, 2.1, 0]}>
+            <cylinderGeometry args={[1.0, 1.0, 4.2, 12]} />
+            <meshStandardMaterial color="#15803d" emissive="#22c55e" emissiveIntensity={0.25} roughness={0.3} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Navigation Panoramic Helm Console */}
+      <group position={[63 * S, 0, 11 * S]}>
+        <mesh position={[0, 1.1, 0]}>
+          <boxGeometry args={[2.6, 1.8, 6.5]} />
+          <meshStandardMaterial color="#1e293b" metalness={0.7} />
+        </mesh>
+        <mesh position={[-1.35, 1.4, 0]} rotation-y={-Math.PI / 2}>
+          <planeGeometry args={[5.5, 1.1]} />
+          <meshBasicMaterial color="#818cf8" toneMapped={false} />
+        </mesh>
+      </group>
+
+      {/* Storage Classic Red Gas Canisters */}
+      <group position={[8 * S, 0, 38 * S]}>
+        {[-1.5, 1.5].map((rx, i) => (
+          <mesh key={`gas-${i}`} position={[rx, 1.1, 0]}>
+            <boxGeometry args={[1.4, 2.2, 1.4]} />
+            <meshStandardMaterial color="#dc2626" roughness={0.4} />
+          </mesh>
+        ))}
       </group>
     </group>
   );
 }
 
 function MiniBackroomsArchitecture({ lightsOut }: { lightsOut: boolean }) {
+  const S = 2.2;
+  const rooms = amongUsRuntime.rooms;
   return (
-    <group scale={[2.2, 1.3, 2.2]}>
-      {/* Backrooms Carpeted Floor */}
+    <group>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
-        <planeGeometry args={[102, 102]} />
+        <planeGeometry args={[102 * S, 102 * S]} />
         <meshStandardMaterial color="#d9c67a" roughness={0.94} metalness={0.03} />
       </mesh>
-      {/* Acoustic Ceiling Slab + Fluorescent Light Panels */}
-      <mesh rotation-x={Math.PI / 2} position={[0, 4.9, 0]}>
-        <planeGeometry args={[102, 102]} />
+      <mesh rotation-x={Math.PI / 2} position={[0, 6.2, 0]}>
+        <planeGeometry args={[102 * S, 102 * S]} />
         <meshStandardMaterial color={lightsOut ? "#1c1917" : "#cfc28f"} roughness={0.9} />
       </mesh>
-      {[-32, 0, 32].map((lx) =>
-        [-32, 0, 32].map((lz) => (
-          <mesh key={`fl-${lx}-${lz}`} rotation-x={Math.PI / 2} position={[lx, 4.82, lz]}>
-            <planeGeometry args={[5.5, 2.4]} />
+      {rooms.map((r) => (
+        <RoomSignBadge key={r.id} name={r.name} x={r.cx} z={r.cz} accent="#eab308" />
+      ))}
+      {[-32 * S, 0, 32 * S].map((lx) =>
+        [-32 * S, 0, 32 * S].map((lz) => (
+          <mesh key={`fl-${lx}-${lz}`} rotation-x={Math.PI / 2} position={[lx, 6.1, lz]}>
+            <planeGeometry args={[11, 4.5]} />
             <meshBasicMaterial color={lightsOut ? "#292524" : "#fef9c3"} toneMapped={false} />
           </mesh>
         )),
       )}
-      {/* Industrial Generator Pillars in North Generator */}
-      {[-6, 6].map((gx, i) => (
-        <mesh key={`bg-${i}`} position={[gx, 1.8, -42]}>
-          <cylinderGeometry args={[1.1, 1.2, 3.6, 12]} />
-          <meshStandardMaterial color="#78350f" emissive="#f59e0b" emissiveIntensity={lightsOut ? 0.1 : 0.4} />
+      {[-6 * S, 6 * S].map((gx, i) => (
+        <mesh key={`bg-${i}`} position={[gx, 2.1, -42 * S]}>
+          <cylinderGeometry args={[1.6, 1.8, 4.2, 12]} />
+          <meshStandardMaterial color="#78350f" emissive="#f59e0b" emissiveIntensity={lightsOut ? 0.1 : 0.45} />
         </mesh>
       ))}
     </group>
@@ -295,7 +361,7 @@ export function AmongUsScene() {
         fog.far = 175;
       } else {
         fog.color.set("#0b1326");
-        fog.near = 60;
+        fog.near = 65;
         fog.far = 260;
       }
     }
@@ -318,12 +384,12 @@ export function AmongUsScene() {
 
       {/* Emergency Meeting Table + Glowing Button */}
       <group position={[amongUsRuntime.emergencySpot.x, 0, amongUsRuntime.emergencySpot.z]}>
-        <mesh position={[0, 1.25, 0]}>
-          <cylinderGeometry args={[1.25, 1.35, 0.2, 20]} />
-          <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.3} />
+        <mesh position={[0, 1.35, 0]}>
+          <cylinderGeometry args={[1.9, 2.0, 0.22, 22]} />
+          <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 1.42, 0]}>
-          <cylinderGeometry args={[0.45, 0.5, 0.2, 16]} />
+        <mesh position={[0, 1.54, 0]}>
+          <cylinderGeometry args={[0.55, 0.62, 0.22, 16]} />
           <meshBasicMaterial color="#ef4444" toneMapped={false} />
         </mesh>
       </group>
@@ -331,11 +397,11 @@ export function AmongUsScene() {
       {/* Admin Table */}
       <group position={[amongUsRuntime.adminSpot.x, 0, amongUsRuntime.adminSpot.z]}>
         <mesh position={[0, 0.9, 0]}>
-          <boxGeometry args={[2.2, 1.2, 1.6]} />
+          <boxGeometry args={[2.6, 1.3, 1.8]} />
           <meshStandardMaterial color="#0f172a" metalness={0.65} roughness={0.3} />
         </mesh>
-        <mesh position={[0, 1.55, 0]} rotation-x={-Math.PI / 2}>
-          <planeGeometry args={[1.9, 1.3]} />
+        <mesh position={[0, 1.6, 0]} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[2.2, 1.4]} />
           <meshBasicMaterial color="#22d3ee" toneMapped={false} />
         </mesh>
       </group>
@@ -343,24 +409,24 @@ export function AmongUsScene() {
       {/* Security Cams Console */}
       <group position={[amongUsRuntime.camsSpot.x, 0, amongUsRuntime.camsSpot.z]}>
         <mesh position={[0, 0.95, 0]}>
-          <boxGeometry args={[2.0, 1.4, 1.2]} />
+          <boxGeometry args={[2.4, 1.5, 1.3]} />
           <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.35} />
         </mesh>
-        <mesh position={[0, 1.5, 0.62]}>
-          <planeGeometry args={[1.6, 0.8]} />
+        <mesh position={[0, 1.55, 0.68]}>
+          <planeGeometry args={[1.9, 0.9]} />
           <meshBasicMaterial color="#38bdf8" toneMapped={false} />
         </mesh>
       </group>
 
       {/* Ceiling Security Cam Domes */}
       {amongUsRuntime.cams.map((c) => (
-        <group key={c.id} position={[c.x, 4.1, c.z]}>
+        <group key={c.id} position={[c.x, 5.2, c.z]}>
           <mesh>
-            <sphereGeometry args={[0.28, 10, 10]} />
+            <sphereGeometry args={[0.32, 10, 10]} />
             <meshStandardMaterial color="#0f172a" />
           </mesh>
-          <mesh position={[0.25, -0.1, 0]}>
-            <sphereGeometry args={[0.1, 8, 8]} />
+          <mesh position={[0.28, -0.1, 0]}>
+            <sphereGeometry args={[0.12, 8, 8]} />
             <meshBasicMaterial color={auState?.popup?.type === "cameras" ? "#ef4444" : "#22c55e"} toneMapped={false} />
           </mesh>
         </group>
@@ -369,17 +435,17 @@ export function AmongUsScene() {
       {/* Task Stations */}
       {amongUsRuntime.playerTasks.map((t) => (
         <group key={t.id} position={[t.x, 0, t.z]}>
-          <mesh position={[0, 1.05, 0]}>
-            <boxGeometry args={[1.25, 2.0, 0.85]} />
+          <mesh position={[0, 1.15, 0]}>
+            <boxGeometry args={[1.4, 2.2, 0.9]} />
             <meshStandardMaterial color={t.done ? "#065f46" : "#1e293b"} metalness={0.55} roughness={0.35} />
           </mesh>
-          <mesh position={[0, 1.4, 0.44]}>
-            <planeGeometry args={[0.92, 0.68]} />
+          <mesh position={[0, 1.5, 0.47]}>
+            <planeGeometry args={[1.0, 0.72]} />
             <meshBasicMaterial color={t.done ? "#10b981" : "#facc15"} toneMapped={false} />
           </mesh>
           {!t.done && (
             <mesh rotation-x={-Math.PI / 2} position={[0, 0.06, 0]}>
-              <ringGeometry args={[0.95, 1.35, 20]} />
+              <ringGeometry args={[1.1, 1.55, 22]} />
               <meshBasicMaterial color="#facc15" transparent opacity={0.8} side={THREE.DoubleSide} toneMapped={false} />
             </mesh>
           )}
@@ -395,12 +461,12 @@ export function AmongUsScene() {
             if (fixed) return null;
             return (
               <group key={`${s.kind}-${s.slot}`} position={[s.x, 0, s.z]}>
-                <mesh position={[0, 1.1, 0]}>
-                  <boxGeometry args={[1.4, 2.1, 0.9]} />
+                <mesh position={[0, 1.15, 0]}>
+                  <boxGeometry args={[1.5, 2.2, 0.95]} />
                   <meshStandardMaterial color="#7f1d1d" emissive="#ef4444" emissiveIntensity={0.55} />
                 </mesh>
                 <mesh rotation-x={-Math.PI / 2} position={[0, 0.08, 0]}>
-                  <ringGeometry args={[1.1, 1.75, 20]} />
+                  <ringGeometry args={[1.2, 1.9, 22]} />
                   <meshBasicMaterial color="#ef4444" side={THREE.DoubleSide} toneMapped={false} />
                 </mesh>
               </group>
@@ -411,11 +477,11 @@ export function AmongUsScene() {
       {amongUsRuntime.vents.map((v) => (
         <group key={v.id} position={[v.x, 0.05, v.z]}>
           <mesh rotation-x={-Math.PI / 2}>
-            <planeGeometry args={[1.7, 1.7]} />
+            <planeGeometry args={[2.0, 2.0]} />
             <meshStandardMaterial color="#475569" metalness={0.85} roughness={0.3} />
           </mesh>
           <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
-            <ringGeometry args={[0.85, 0.98, 4]} />
+            <ringGeometry args={[1.0, 1.15, 4]} />
             <meshBasicMaterial color="#94a3b8" side={THREE.DoubleSide} />
           </mesh>
         </group>
@@ -427,22 +493,22 @@ export function AmongUsScene() {
           {b.stage === "fresh" ? (
             <>
               <mesh rotation-z={Math.PI / 2}>
-                <capsuleGeometry args={[0.38, 0.72, 6, 12]} />
+                <capsuleGeometry args={[0.42, 0.78, 6, 12]} />
                 <meshStandardMaterial color={b.colorHex} roughness={0.55} />
               </mesh>
-              <mesh position={[0.52, 0.16, 0]}>
-                <sphereGeometry args={[0.14, 8, 8]} />
+              <mesh position={[0.56, 0.16, 0]}>
+                <sphereGeometry args={[0.15, 8, 8]} />
                 <meshBasicMaterial color="#f8fafc" />
               </mesh>
             </>
           ) : (
             <group>
               <mesh rotation-x={-Math.PI / 2} position={[0, -0.18, 0]}>
-                <circleGeometry args={[1.15, 16]} />
+                <circleGeometry args={[1.25, 16]} />
                 <meshBasicMaterial color="#84cc16" transparent opacity={0.6} side={THREE.DoubleSide} toneMapped={false} />
               </mesh>
               <mesh position={[0, 0.05, 0]}>
-                <boxGeometry args={[0.7, 0.22, 0.4]} />
+                <boxGeometry args={[0.75, 0.24, 0.45]} />
                 <meshStandardMaterial color={b.stage === "dissolving" ? b.colorHex : "#e2e8f0"} />
               </mesh>
             </group>
@@ -450,11 +516,11 @@ export function AmongUsScene() {
           {b.noisemakerLeft > 0 && (
             <group>
               <mesh rotation-x={-Math.PI / 2} position={[0, 0.2, 0]}>
-                <ringGeometry args={[1.4, 2.3, 24]} />
+                <ringGeometry args={[1.5, 2.5, 24]} />
                 <meshBasicMaterial color="#facc15" transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
               </mesh>
               <mesh position={[0, 8, 0]}>
-                <cylinderGeometry args={[0.18, 0.35, 16, 10, 1, true]} />
+                <cylinderGeometry args={[0.2, 0.4, 16, 10, 1, true]} />
                 <meshBasicMaterial color="#ef4444" transparent opacity={0.45} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />
               </mesh>
             </group>
@@ -466,7 +532,7 @@ export function AmongUsScene() {
       {isDetective &&
         amongUsRuntime.footprints.map((fp, i) => (
           <mesh key={i} position={[fp.x, 0.06, fp.z]} rotation={[-Math.PI / 2, 0, fp.yaw]}>
-            <planeGeometry args={[0.35, 0.6]} />
+            <planeGeometry args={[0.38, 0.65]} />
             <meshBasicMaterial color="#ef4444" transparent opacity={0.8} side={THREE.DoubleSide} toneMapped={false} />
           </mesh>
         ))}

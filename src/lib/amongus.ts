@@ -6,11 +6,10 @@ import {
   type AmongUsChatMsg,
   type AmongUsHudState,
   type AmongUsMapId,
-  type AmongUsMeetingHud,
-  type AmongUsPopup,
   type AmongUsRole,
   type AmongUsSabotageKind,
   type AmongUsTaskHud,
+  type AmongUsPopup,
   useGameStore,
 } from "../store/useGameStore";
 import { addDynamicBox, moveWithCollision, rayBlocked, removeDynamicBox, setCustomWorldBoxes, type Box } from "./world";
@@ -80,7 +79,7 @@ export type AmongUsDoorLock = {
 };
 
 export type AmongUsActor = {
-  id: number; // 0 = human player, 1..N = AI
+  id: number;
   isPlayer: boolean;
   colorName: string;
   colorHex: string;
@@ -106,6 +105,8 @@ export type AmongUsActor = {
   route: { x: number; z: number; room: string }[];
   pauseUntil: number;
   doingTaskAtSpot: boolean;
+  lookSweepPhase: number;
+  lookTargetYaw: number;
   stuckTimer: number;
   lastProgressPos: THREE.Vector3;
   lastRoom: string;
@@ -174,18 +175,19 @@ export const amongUsRuntime = {
   active: false,
   arena: "skeld" as AmongUsMapId,
   clock: 0,
-  halfW: 58,
-  halfD: 38,
+  halfW: 150,
+  halfD: 115,
   rooms: [] as AmongUsRoom[],
   roomMap: new Map<string, AmongUsRoom>(),
+  allTaskSpots: [] as ArenaBlueprint["taskSpots"],
   actors: [] as AmongUsActor[],
   playerTasks: [] as AmongUsTaskHud[],
   vents: [] as AmongUsVent[],
   cams: [] as AmongUsCam[],
   sabStations: [] as AmongUsSabotageStation[],
   doors: [] as AmongUsDoorLock[],
-  adminSpot: { x: 22, z: 20, room: "Admin" },
-  camsSpot: { x: -40, z: 0, room: "Security" },
+  adminSpot: { x: 0, z: 0, room: "Admin" },
+  camsSpot: { x: 0, z: 0, room: "Security" },
   emergencySpot: { x: 0, z: 0, room: "Cafeteria" },
   bodies: [] as AmongUsBody[],
   footprints: [] as AmongUsFootprint[],
@@ -240,12 +242,16 @@ function addRoomPerimeter(
   z1: number,
   openings: { side: "n" | "s" | "w" | "e"; center: number; width: number }[],
   wallColor: string,
-  h = 4.6,
-  t = 0.9,
+  h = 5.4,
+  t = 1.1,
 ) {
   const pushSpan = (fixed: number, a: number, b: number, horiz: boolean) => {
     const cuts = openings
-      .filter((o) => (horiz ? (o.side === "n" && Math.abs(fixed - z0) < 0.1) || (o.side === "s" && Math.abs(fixed - z1) < 0.1) : (o.side === "w" && Math.abs(fixed - x0) < 0.1) || (o.side === "e" && Math.abs(fixed - x1) < 0.1)))
+      .filter((o) =>
+        horiz
+          ? (o.side === "n" && Math.abs(fixed - z0) < 0.25) || (o.side === "s" && Math.abs(fixed - z1) < 0.25)
+          : (o.side === "w" && Math.abs(fixed - x0) < 0.25) || (o.side === "e" && Math.abs(fixed - x1) < 0.25),
+      )
       .map((o) => ({ s: o.center - o.width / 2, e: o.center + o.width / 2 }))
       .sort((u, v) => u.s - v.s);
     let cur = a;
@@ -277,210 +283,252 @@ function addRoomPerimeter(
   pushSpan(x1, z0, z1, false);
 }
 
+/**
+ * Iconic Classic Among Us "The Skeld" layout:
+ * - Cafeteria at top-center, Medbay South-West, Upper Engine & Lower Engine at left wings
+ * - Reactor at far-west tip, Security facing Reactor vertical corridor
+ * - Electrical dead-end off lower-left hallway
+ * - Storage at bottom-center, Admin branching off the Cafeteria-Storage spine
+ * - Weapons top-right, O2 inner top-right branch, Navigation at far-east nose
+ * - Shields & Communications dead-end at bottom-right
+ */
 function buildSkeldArena(): ArenaBlueprint {
+  const S = 2.2;
   const boxes: Box[] = [];
-  const wallColor = "#475569";
+  const wallColor = "#4b5563";
 
   const rooms: AmongUsRoom[] = [
     {
-      id: "cafeteria", name: "Cafeteria", x0: -14, x1: 14, z0: -14, z1: 14, cx: 0, cz: 0,
+      id: "cafeteria", name: "Cafeteria", x0: -16, x1: 16, z0: -28, z1: 2, cx: 0, cz: -13,
       doors: [
-        { to: "upper_hall", x: -14, z: 0 },
-        { to: "east_hall", x: 14, z: 0 },
-        { to: "storage", x: 0, z: 14 },
+        { to: "upper_hall", x: -16, z: -13 },
+        { to: "weapons", x: 16, z: -15 },
+        { to: "caf_storage_hall", x: 0, z: 2 },
       ],
     },
     {
-      id: "upper_hall", name: "West Hall", x0: -34, x1: -14, z0: -10, z1: 10, cx: -24, cz: 0,
+      id: "upper_hall", name: "West Upper Hall", x0: -36, x1: -16, z0: -18, z1: -6, cx: -26, cz: -12,
       doors: [
-        { to: "cafeteria", x: -14, z: 0 },
-        { to: "medbay", x: -24, z: -10 },
-        { to: "electrical", x: -24, z: 10 },
-        { to: "security", x: -34, z: 0 },
+        { to: "cafeteria", x: -16, z: -13 },
+        { to: "medbay", x: -26, z: -6 },
+        { to: "upper_engine", x: -36, z: -12 },
       ],
     },
     {
-      id: "medbay", name: "Medbay", x0: -34, x1: -14, z0: -34, z1: -10, cx: -24, cz: -22,
+      id: "medbay", name: "Medbay", x0: -34, x1: -18, z0: -6, z1: 14, cx: -26, cz: 4,
+      doors: [{ to: "upper_hall", x: -26, z: -6 }],
+    },
+    {
+      id: "upper_engine", name: "Upper Engine", x0: -56, x1: -36, z0: -26, z1: -2, cx: -46, cz: -14,
       doors: [
-        { to: "upper_hall", x: -24, z: -10 },
-        { to: "upper_engine", x: -34, z: -22 },
+        { to: "upper_hall", x: -36, z: -12 },
+        { to: "reactor_hall", x: -42, z: -2 },
       ],
     },
     {
-      id: "electrical", name: "Electrical", x0: -34, x1: -14, z0: 10, z1: 34, cx: -24, cz: 22,
+      id: "reactor_hall", name: "Reactor Corridor", x0: -46, x1: -36, z0: -2, z1: 22, cx: -41, cz: 10,
       doors: [
-        { to: "upper_hall", x: -24, z: 10 },
-        { to: "storage", x: -14, z: 22 },
-        { to: "lower_engine", x: -34, z: 22 },
+        { to: "upper_engine", x: -42, z: -2 },
+        { to: "lower_engine", x: -42, z: 22 },
+        { to: "reactor", x: -46, z: 10 },
+        { to: "security", x: -36, z: 10 },
       ],
     },
     {
-      id: "security", name: "Security", x0: -46, x1: -34, z0: -12, z1: 12, cx: -40, cz: 0,
+      id: "reactor", name: "Reactor", x0: -66, x1: -46, z0: -4, z1: 24, cx: -56, cz: 10,
+      doors: [{ to: "reactor_hall", x: -46, z: 10 }],
+    },
+    {
+      id: "security", name: "Security", x0: -36, x1: -24, z0: 3, z1: 17, cx: -30, cz: 10,
+      doors: [{ to: "reactor_hall", x: -36, z: 10 }],
+    },
+    {
+      id: "lower_engine", name: "Lower Engine", x0: -56, x1: -36, z0: 22, z1: 46, cx: -46, cz: 34,
       doors: [
-        { to: "upper_hall", x: -34, z: 0 },
-        { to: "reactor", x: -46, z: 0 },
-        { to: "upper_engine", x: -40, z: -12 },
-        { to: "lower_engine", x: -40, z: 12 },
+        { to: "reactor_hall", x: -42, z: 22 },
+        { to: "lower_hall", x: -36, z: 34 },
       ],
     },
     {
-      id: "reactor", name: "Reactor", x0: -58, x1: -46, z0: -12, z1: 12, cx: -52, cz: 0,
-      doors: [{ to: "security", x: -46, z: 0 }],
-    },
-    {
-      id: "upper_engine", name: "Upper Engine", x0: -58, x1: -34, z0: -36, z1: -12, cx: -46, cz: -24,
+      id: "lower_hall", name: "Lower Left Hall", x0: -36, x1: -14, z0: 28, z1: 40, cx: -25, cz: 34,
       doors: [
-        { to: "security", x: -40, z: -12 },
-        { to: "medbay", x: -34, z: -22 },
+        { to: "lower_engine", x: -36, z: 34 },
+        { to: "electrical", x: -25, z: 28 },
+        { to: "storage", x: -14, z: 34 },
       ],
     },
     {
-      id: "lower_engine", name: "Lower Engine", x0: -58, x1: -34, z0: 12, z1: 36, cx: -46, cz: 24,
+      id: "electrical", name: "Electrical", x0: -33, x1: -17, z0: 14, z1: 28, cx: -25, cz: 21,
+      doors: [{ to: "lower_hall", x: -25, z: 28 }],
+    },
+    {
+      id: "caf_storage_hall", name: "Central Hall", x0: -5, x1: 5, z0: 2, z1: 20, cx: 0, cz: 11,
       doors: [
-        { to: "security", x: -40, z: 12 },
-        { to: "electrical", x: -34, z: 22 },
+        { to: "cafeteria", x: 0, z: 2 },
+        { to: "storage", x: 0, z: 20 },
+        { to: "admin", x: 5, z: 11 },
       ],
     },
     {
-      id: "storage", name: "Storage", x0: -14, x1: 14, z0: 14, z1: 36, cx: 0, cz: 25,
+      id: "admin", name: "Admin", x0: 5, x1: 26, z0: 3, z1: 20, cx: 15.5, cz: 11.5,
+      doors: [{ to: "caf_storage_hall", x: 5, z: 11 }],
+    },
+    {
+      id: "storage", name: "Storage", x0: -14, x1: 14, z0: 20, z1: 44, cx: 0, cz: 32,
       doors: [
-        { to: "cafeteria", x: 0, z: 14 },
-        { to: "electrical", x: -14, z: 22 },
-        { to: "admin", x: 14, z: 22 },
+        { to: "caf_storage_hall", x: 0, z: 20 },
+        { to: "lower_hall", x: -14, z: 34 },
+        { to: "shields_hall", x: 14, z: 34 },
       ],
     },
     {
-      id: "east_hall", name: "East Hall", x0: 14, x1: 30, z0: -14, z1: 14, cx: 22, cz: 0,
+      id: "weapons", name: "Weapons", x0: 16, x1: 42, z0: -26, z1: -5, cx: 29, cz: -15.5,
       doors: [
-        { to: "cafeteria", x: 14, z: 0 },
-        { to: "weapons", x: 22, z: -14 },
-        { to: "admin", x: 22, z: 14 },
-        { to: "navigation", x: 30, z: 0 },
+        { to: "cafeteria", x: 16, z: -15 },
+        { to: "east_hall", x: 35, z: -5 },
       ],
     },
     {
-      id: "weapons", name: "Weapons", x0: 14, x1: 34, z0: -36, z1: -14, cx: 24, cz: -25,
-      doors: [{ to: "east_hall", x: 22, z: -14 }],
-    },
-    {
-      id: "admin", name: "Admin", x0: 14, x1: 30, z0: 14, z1: 28, cx: 22, cz: 21,
+      id: "east_hall", name: "East Nav Corridor", x0: 30, x1: 46, z0: -5, z1: 28, cx: 38, cz: 11.5,
       doors: [
-        { to: "east_hall", x: 22, z: 14 },
-        { to: "storage", x: 14, z: 22 },
-        { to: "shields", x: 22, z: 28 },
+        { to: "weapons", x: 35, z: -5 },
+        { to: "o2", x: 30, z: 6 },
+        { to: "navigation", x: 46, z: 11 },
+        { to: "shields", x: 38, z: 28 },
       ],
     },
     {
-      id: "shields", name: "Shields & Comms", x0: 14, x1: 42, z0: 28, z1: 38, cx: 28, cz: 33,
+      id: "o2", name: "O2", x0: 16, x1: 30, z0: -2, z1: 14, cx: 23, cz: 6,
+      doors: [{ to: "east_hall", x: 30, z: 6 }],
+    },
+    {
+      id: "navigation", name: "Navigation", x0: 46, x1: 68, z0: -2, z1: 24, cx: 57, cz: 11,
+      doors: [{ to: "east_hall", x: 46, z: 11 }],
+    },
+    {
+      id: "shields", name: "Shields", x0: 28, x1: 46, z0: 28, z1: 44, cx: 37, cz: 36,
       doors: [
-        { to: "admin", x: 22, z: 28 },
-        { to: "navigation", x: 36, z: 28 },
+        { to: "east_hall", x: 38, z: 28 },
+        { to: "shields_hall", x: 28, z: 36 },
       ],
     },
     {
-      id: "o2", name: "O2", x0: 30, x1: 46, z0: -26, z1: -6, cx: 38, cz: -16,
-      doors: [{ to: "navigation", x: 38, z: -6 }],
+      id: "shields_hall", name: "Comms Corridor", x0: 14, x1: 28, z0: 30, z1: 42, cx: 21, cz: 36,
+      doors: [
+        { to: "shields", x: 28, z: 36 },
+        { to: "storage", x: 14, z: 34 },
+        { to: "comms", x: 21, z: 42 },
+      ],
     },
     {
-      id: "navigation", name: "Navigation", x0: 30, x1: 58, z0: -6, z1: 28, cx: 44, cz: 10,
-      doors: [
-        { to: "east_hall", x: 30, z: 0 },
-        { to: "o2", x: 38, z: -6 },
-        { to: "shields", x: 36, z: 28 },
-      ],
+      id: "comms", name: "Communications", x0: 12, x1: 30, z0: 42, z1: 54, cx: 21, cz: 48,
+      doors: [{ to: "shields_hall", x: 21, z: 42 }],
     },
   ];
 
   for (const r of rooms) {
     const ops: { side: "n" | "s" | "w" | "e"; center: number; width: number }[] = [];
     for (const d of r.doors) {
-      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 6.4 });
-      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 6.4 });
-      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 6.4 });
-      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 6.4 });
+      if (Math.abs(d.z - r.z0) < 0.25) ops.push({ side: "n", center: d.x * S, width: 10.5 });
+      else if (Math.abs(d.z - r.z1) < 0.25) ops.push({ side: "s", center: d.x * S, width: 10.5 });
+      else if (Math.abs(d.x - r.x0) < 0.25) ops.push({ side: "w", center: d.z * S, width: 10.5 });
+      else if (Math.abs(d.x - r.x1) < 0.25) ops.push({ side: "e", center: d.z * S, width: 10.5 });
     }
-    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.6, 0.9);
+    addRoomPerimeter(boxes, r.x0 * S, r.x1 * S, r.z0 * S, r.z1 * S, ops, wallColor, 6.2, 1.2);
   }
 
-  // Cafeteria Emergency Table pedestal (clear of doorways) + corner Storage boxes
-  boxes.push({ x: 0, z: 0, w: 3.2, d: 3.2, h: 1.15, y0: 0, kind: "wall", color: "#334155", g: 0, mat: "metal" });
-  boxes.push({ x: -7.5, z: 29.5, w: 3.2, d: 3.2, h: 2.0, y0: 0, kind: "wall", color: "#92400e", g: 0, mat: "wood" });
-  boxes.push({ x: 7.5, z: 29.5, w: 3.2, d: 3.2, h: 2.0, y0: 0, kind: "wall", color: "#78350f", g: 0, mat: "wood" });
+  // Cafeteria Emergency Table pedestal (compact centerpiece) + Storage corner cargo boxes
+  boxes.push({ x: 0, z: -13 * S, w: 3.8, d: 3.8, h: 1.25, y0: 0, kind: "wall", color: "#334155", g: 0, mat: "metal" });
+  boxes.push({ x: -8 * S, z: 37 * S, w: 5.5, d: 5.5, h: 2.8, y0: 0, kind: "wall", color: "#92400e", g: 0, mat: "wood" });
+  boxes.push({ x: 8 * S, z: 26 * S, w: 5.0, d: 5.0, h: 2.6, y0: 0, kind: "wall", color: "#78350f", g: 0, mat: "wood" });
+
+  const scaledRooms = rooms.map((r) => ({
+    ...r,
+    x0: r.x0 * S,
+    x1: r.x1 * S,
+    z0: r.z0 * S,
+    z1: r.z1 * S,
+    cx: r.cx * S,
+    cz: r.cz * S,
+    doors: r.doors.map((d) => ({ to: d.to, x: d.x * S, z: d.z * S })),
+  }));
 
   const taskSpots: ArenaBlueprint["taskSpots"] = [
-    { kind: "upload", label: "Upload Cafeteria Data", room: "Cafeteria", x: 10, z: -10 },
-    { kind: "asteroids", label: "Clear Asteroids", room: "Weapons", x: 28, z: -26, visual: true },
-    { kind: "filter", label: "Clean O2 Filter", room: "O2", x: 42, z: -18 },
-    { kind: "upload", label: "Chart Course", room: "Navigation", x: 52, z: 8 },
-    { kind: "shields", label: "Prime Shields", room: "Shields & Comms", x: 35, z: 34, visual: true },
-    { kind: "wires", label: "Fix Comms Wiring", room: "Shields & Comms", x: 18, z: 34 },
-    { kind: "wires", label: "Fix Admin Wiring", room: "Admin", x: 26, z: 18 },
-    { kind: "upload", label: "Swipe Admin Card", room: "Admin", x: 25, z: 25 },
-    { kind: "wires", label: "Fix Electrical Wiring", room: "Electrical", x: -24, z: 30 },
-    { kind: "reactor_seq", label: "Calibrate Distributor", room: "Electrical", x: -30, z: 24 },
-    { kind: "medbay", label: "Submit Medbay Scan", room: "Medbay", x: -24, z: -28, visual: true },
-    { kind: "reactor_seq", label: "Start Reactor", room: "Reactor", x: -53, z: 0 },
-    { kind: "upload", label: "Align Upper Engine", room: "Upper Engine", x: -52, z: -28 },
-    { kind: "filter", label: "Fuel Lower Engine", room: "Lower Engine", x: -52, z: 28 },
+    { kind: "upload", label: "Upload Cafeteria Data", room: "Cafeteria", x: 11 * S, z: -24 * S },
+    { kind: "filter", label: "Empty Cafeteria Chute", room: "Cafeteria", x: 12 * S, z: -4 * S },
+    { kind: "asteroids", label: "Clear Asteroids", room: "Weapons", x: 34 * S, z: -20 * S, visual: true },
+    { kind: "filter", label: "Clean O2 Filter", room: "O2", x: 22 * S, z: 3 * S },
+    { kind: "upload", label: "Chart Course", room: "Navigation", x: 63 * S, z: 11 * S },
+    { kind: "shields", label: "Prime Shields", room: "Shields", x: 39 * S, z: 39 * S, visual: true },
+    { kind: "wires", label: "Download Comms Data", room: "Communications", x: 21 * S, z: 50 * S },
+    { kind: "upload", label: "Swipe Admin Card", room: "Admin", x: 20 * S, z: 14 * S },
+    { kind: "wires", label: "Fix Admin Wiring", room: "Admin", x: 15 * S, z: 6 * S },
+    { kind: "wires", label: "Fix Electrical Wiring", room: "Electrical", x: -25 * S, z: 18 * S },
+    { kind: "reactor_seq", label: "Calibrate Distributor", room: "Electrical", x: -29 * S, z: 22 * S },
+    { kind: "medbay", label: "Submit Medbay Scan", room: "Medbay", x: -26 * S, z: 8 * S, visual: true },
+    { kind: "reactor_seq", label: "Start Reactor", room: "Reactor", x: -60 * S, z: 10 * S },
+    { kind: "upload", label: "Align Upper Engine", room: "Upper Engine", x: -50 * S, z: -20 * S },
+    { kind: "filter", label: "Fuel Lower Engine", room: "Lower Engine", x: -50 * S, z: 39 * S },
   ];
 
   const vents: AmongUsVent[] = [
-    { id: 0, room: "Upper Engine", x: -42, z: -30, links: [1, 2] },
-    { id: 1, room: "Reactor", x: -54, z: 7, links: [0, 2] },
-    { id: 2, room: "Lower Engine", x: -42, z: 30, links: [0, 1] },
-    { id: 3, room: "Medbay", x: -18, z: -28, links: [4, 5] },
-    { id: 4, room: "Security", x: -38, z: -8, links: [3, 5] },
-    { id: 5, room: "Electrical", x: -30, z: 16, links: [3, 4] },
-    { id: 6, room: "Cafeteria", x: 10, z: 10, links: [7, 8] },
-    { id: 7, room: "Admin", x: 18, z: 17, links: [6, 8] },
-    { id: 8, room: "Navigation", x: 46, z: 20, links: [6, 7, 9] },
-    { id: 9, room: "Weapons", x: 18, z: -28, links: [8, 10] },
-    { id: 10, room: "Shields & Comms", x: 38, z: 33, links: [8, 9] },
+    { id: 0, room: "Upper Engine", x: -49 * S, z: -6 * S, links: [1, 2] },
+    { id: 1, room: "Reactor", x: -52 * S, z: 18 * S, links: [0, 2] },
+    { id: 2, room: "Lower Engine", x: -49 * S, z: 26 * S, links: [0, 1] },
+    { id: 3, room: "Medbay", x: -21 * S, z: 10 * S, links: [4, 5] },
+    { id: 4, room: "Security", x: -28 * S, z: 6 * S, links: [3, 5] },
+    { id: 5, room: "Electrical", x: -29 * S, z: 17 * S, links: [3, 4] },
+    { id: 6, room: "Cafeteria", x: 11 * S, z: -6 * S, links: [7, 8] },
+    { id: 7, room: "Admin", x: 18 * S, z: 7 * S, links: [6, 8] },
+    { id: 8, room: "Navigation", x: 52 * S, z: 3 * S, links: [6, 7, 9, 10] },
+    { id: 9, room: "Weapons", x: 24 * S, z: -21 * S, links: [8, 10] },
+    { id: 10, room: "Shields", x: 32 * S, z: 40 * S, links: [8, 9] },
   ];
 
   const cams: AmongUsCam[] = [
-    { id: 0, name: "Cafeteria Cross", x: -12, z: 0, radius: 16 },
-    { id: 1, name: "West Security Hall", x: -25, z: 0, radius: 15 },
-    { id: 2, name: "Admin / East Corridor", x: 22, z: 6, radius: 16 },
-    { id: 3, name: "Nav / Shields Airlock", x: 36, z: 12, radius: 16 },
+    { id: 0, name: "West Upper Hall / Medbay", x: -26 * S, z: -12 * S, radius: 18 * S },
+    { id: 1, name: "Reactor / Security Cross", x: -41 * S, z: 10 * S, radius: 18 * S },
+    { id: 2, name: "Admin / Central Hall", x: 0 * S, z: 11 * S, radius: 18 * S },
+    { id: 3, name: "East Navigation Airlock", x: 38 * S, z: 11 * S, radius: 18 * S },
   ];
 
   const sabStations: AmongUsSabotageStation[] = [
-    { kind: "lights", slot: "a", room: "Electrical", x: -18, z: 30 },
-    { kind: "reactor", slot: "a", room: "Reactor", x: -53, z: -8 },
-    { kind: "reactor", slot: "b", room: "Reactor", x: -53, z: 8 },
-    { kind: "o2", slot: "a", room: "O2", x: 35, z: -20 },
-    { kind: "o2", slot: "b", room: "Admin", x: 19, z: 24 },
-    { kind: "comms", slot: "a", room: "Shields & Comms", x: 22, z: 35 },
+    { kind: "lights", slot: "a", room: "Electrical", x: -20 * S, z: 18 * S },
+    { kind: "reactor", slot: "a", room: "Reactor", x: -60 * S, z: 2 * S },
+    { kind: "reactor", slot: "b", room: "Reactor", x: -60 * S, z: 18 * S },
+    { kind: "o2", slot: "a", room: "O2", x: 21 * S, z: 10 * S },
+    { kind: "o2", slot: "b", room: "Admin", x: 11 * S, z: 16 * S },
+    { kind: "comms", slot: "a", room: "Communications", x: 21 * S, z: 50 * S },
   ];
 
   const doors: ArenaBlueprint["doors"] = [
-    { room: "Cafeteria West", x: -14, z: 0, w: 1.0, d: 6.4 },
-    { room: "Cafeteria South", x: 0, z: 14, w: 6.4, d: 1.0 },
-    { room: "Medbay", x: -24, z: -10, w: 6.4, d: 1.0 },
-    { room: "Electrical", x: -24, z: 10, w: 6.4, d: 1.0 },
-    { room: "Storage West", x: -14, z: 22, w: 1.0, d: 6.4 },
-    { room: "Security", x: -34, z: 0, w: 1.0, d: 6.4 },
+    { room: "Cafeteria West", x: -16 * S, z: -13 * S, w: 1.2, d: 10.5 },
+    { room: "Cafeteria South", x: 0, z: 2 * S, w: 10.5, d: 1.2 },
+    { room: "Cafeteria East", x: 16 * S, z: -15 * S, w: 1.2, d: 10.5 },
+    { room: "Medbay", x: -26 * S, z: -6 * S, w: 10.5, d: 1.2 },
+    { room: "Electrical", x: -25 * S, z: 28 * S, w: 10.5, d: 1.2 },
+    { room: "Security", x: -36 * S, z: 10 * S, w: 1.2, d: 10.5 },
   ];
 
   return {
     arena: "skeld",
-    halfW: 58,
-    halfD: 38,
+    halfW: 70 * S,
+    halfD: 56 * S,
     boxes,
-    rooms,
+    rooms: scaledRooms,
     taskSpots,
     vents,
     cams,
     sabStations,
     doors,
-    adminSpot: { x: 22, z: 20, room: "Admin" },
-    camsSpot: { x: -41, z: 2, room: "Security" },
-    emergencySpot: { x: 0, z: 0, room: "Cafeteria" },
+    adminSpot: { x: 18 * S, z: 11 * S, room: "Admin" },
+    camsSpot: { x: -28 * S, z: 13 * S, room: "Security" },
+    emergencySpot: { x: 0, z: -13 * S, room: "Cafeteria" },
   };
 }
 
 function buildMiniBackroomsArena(): ArenaBlueprint {
+  const S = 2.2;
   const boxes: Box[] = [];
   const wallColor = "#d9c273";
 
@@ -559,78 +607,88 @@ function buildMiniBackroomsArena(): ArenaBlueprint {
   for (const r of rooms) {
     const ops: { side: "n" | "s" | "w" | "e"; center: number; width: number }[] = [];
     for (const d of r.doors) {
-      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 6.6 });
-      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 6.6 });
-      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 6.6 });
-      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 6.6 });
+      if (Math.abs(d.z - r.z0) < 0.25) ops.push({ side: "n", center: d.x * S, width: 11.0 });
+      else if (Math.abs(d.z - r.z1) < 0.25) ops.push({ side: "s", center: d.x * S, width: 11.0 });
+      else if (Math.abs(d.x - r.x0) < 0.25) ops.push({ side: "w", center: d.z * S, width: 11.0 });
+      else if (Math.abs(d.x - r.x1) < 0.25) ops.push({ side: "e", center: d.z * S, width: 11.0 });
     }
-    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.8, 1.0);
+    addRoomPerimeter(boxes, r.x0 * S, r.x1 * S, r.z0 * S, r.z1 * S, ops, wallColor, 6.2, 1.2);
   }
 
-  // Lobby emergency table + side corner dividers (away from doorway centers!)
-  boxes.push({ x: 0, z: 0, w: 3.2, d: 3.2, h: 1.15, y0: 0, kind: "wall", color: "#854d0e", g: 0, mat: "wood" });
-  boxes.push({ x: -38, z: 24, w: 5.5, d: 1.2, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
-  boxes.push({ x: 38, z: -24, w: 1.2, d: 5.5, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
-  boxes.push({ x: 38, z: 38, w: 4.2, d: 4.2, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  boxes.push({ x: 0, z: 0, w: 3.8, d: 3.8, h: 1.25, y0: 0, kind: "wall", color: "#854d0e", g: 0, mat: "wood" });
+  boxes.push({ x: -38 * S, z: 24 * S, w: 9, d: 1.5, h: 5.5, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  boxes.push({ x: 38 * S, z: -24 * S, w: 1.5, d: 9, h: 5.5, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  boxes.push({ x: 38 * S, z: 38 * S, w: 7, d: 7, h: 5.5, y0: 0, kind: "wall", color: wallColor, g: 0 });
+
+  const scaledRooms = rooms.map((r) => ({
+    ...r,
+    x0: r.x0 * S,
+    x1: r.x1 * S,
+    z0: r.z0 * S,
+    z1: r.z1 * S,
+    cx: r.cx * S,
+    cz: r.cz * S,
+    doors: r.doors.map((d) => ({ to: d.to, x: d.x * S, z: d.z * S })),
+  }));
 
   const taskSpots: ArenaBlueprint["taskSpots"] = [
-    { kind: "wires", label: "Fix Breaker Wiring", room: "Breaker Vault", x: -42, z: -8 },
-    { kind: "reactor_seq", label: "Stabilize Generator", room: "North Generator", x: 0, z: -42 },
-    { kind: "medbay", label: "Bio-Alcove Scan", room: "Bio-Alcove", x: 42, z: 0, visual: true },
-    { kind: "upload", label: "Upload Archive Logs", room: "Archive Room", x: 9, z: 42 },
-    { kind: "filter", label: "Clean Duct Filters", room: "Ventilation Ducts", x: 42, z: -42 },
-    { kind: "asteroids", label: "Laser Turret Test", room: "Backrooms Armory", x: 43, z: 22, visual: true },
-    { kind: "shields", label: "Prime Containment", room: "Yellow Maze", x: -42, z: 42, visual: true },
-    { kind: "wires", label: "Reconnect Observation", room: "Observation", x: -42, z: -42 },
-    { kind: "upload", label: "Sync Lobby Terminal", room: "Main Lobby", x: 11, z: -11 },
+    { kind: "wires", label: "Fix Breaker Wiring", room: "Breaker Vault", x: -42 * S, z: -8 * S },
+    { kind: "reactor_seq", label: "Stabilize Generator", room: "North Generator", x: 0, z: -42 * S },
+    { kind: "medbay", label: "Bio-Alcove Scan", room: "Bio-Alcove", x: 42 * S, z: 0, visual: true },
+    { kind: "upload", label: "Upload Archive Logs", room: "Archive Room", x: 9 * S, z: 42 * S },
+    { kind: "filter", label: "Clean Duct Filters", room: "Ventilation Ducts", x: 42 * S, z: -42 * S },
+    { kind: "asteroids", label: "Laser Turret Test", room: "Backrooms Armory", x: 43 * S, z: 22 * S, visual: true },
+    { kind: "shields", label: "Prime Containment", room: "Yellow Maze", x: -42 * S, z: 42 * S, visual: true },
+    { kind: "wires", label: "Reconnect Observation", room: "Observation", x: -42 * S, z: -42 * S },
+    { kind: "upload", label: "Sync Lobby Terminal", room: "Main Lobby", x: 11 * S, z: -11 * S },
   ];
 
   const vents: AmongUsVent[] = [
-    { id: 0, room: "Observation", x: -24, z: -42, links: [1, 2] },
-    { id: 1, room: "Breaker Vault", x: -42, z: 9, links: [0, 2] },
-    { id: 2, room: "Yellow Maze", x: -24, z: 42, links: [0, 1, 3] },
-    { id: 3, room: "Archive Room", x: -10, z: 42, links: [2, 4] },
-    { id: 4, room: "Backrooms Armory", x: 24, z: 42, links: [3, 5] },
-    { id: 5, room: "Bio-Alcove", x: 42, z: -9, links: [4, 6] },
-    { id: 6, room: "Ventilation Ducts", x: 24, z: -42, links: [5, 0] },
+    { id: 0, room: "Observation", x: -24 * S, z: -42 * S, links: [1, 2] },
+    { id: 1, room: "Breaker Vault", x: -42 * S, z: 9 * S, links: [0, 2] },
+    { id: 2, room: "Yellow Maze", x: -24 * S, z: 42 * S, links: [0, 1, 3] },
+    { id: 3, room: "Archive Room", x: -10 * S, z: 42 * S, links: [2, 4] },
+    { id: 4, room: "Backrooms Armory", x: 24 * S, z: 42 * S, links: [3, 5] },
+    { id: 5, room: "Bio-Alcove", x: 42 * S, z: -9 * S, links: [4, 6] },
+    { id: 6, room: "Ventilation Ducts", x: 24 * S, z: -42 * S, links: [5, 0] },
   ];
 
   const cams: AmongUsCam[] = [
-    { id: 0, name: "Main Lobby Hall", x: 0, z: 8, radius: 17 },
-    { id: 1, name: "North Generator", x: 0, z: -26, radius: 17 },
-    { id: 2, name: "West Breaker Cross", x: -28, z: 0, radius: 17 },
-    { id: 3, name: "East Bio Corridor", x: 28, z: 0, radius: 17 },
+    { id: 0, name: "Main Lobby Hall", x: 0, z: 8 * S, radius: 18 * S },
+    { id: 1, name: "North Generator", x: 0, z: -26 * S, radius: 18 * S },
+    { id: 2, name: "West Breaker Cross", x: -28 * S, z: 0, radius: 18 * S },
+    { id: 3, name: "East Bio Corridor", x: 28 * S, z: 0, radius: 18 * S },
   ];
 
   const sabStations: AmongUsSabotageStation[] = [
-    { kind: "lights", slot: "a", room: "Breaker Vault", x: -43, z: 0 },
-    { kind: "reactor", slot: "a", room: "North Generator", x: -10, z: -43 },
-    { kind: "reactor", slot: "b", room: "North Generator", x: 10, z: -43 },
-    { kind: "o2", slot: "a", room: "Ventilation Ducts", x: 42, z: -22 },
-    { kind: "o2", slot: "b", room: "Archive Room", x: -10, z: 34 },
-    { kind: "comms", slot: "a", room: "Archive Room", x: 10, z: 36 },
+    { kind: "lights", slot: "a", room: "Breaker Vault", x: -43 * S, z: 0 },
+    { kind: "reactor", slot: "a", room: "North Generator", x: -10 * S, z: -43 * S },
+    { kind: "reactor", slot: "b", room: "North Generator", x: 10 * S, z: -43 * S },
+    { kind: "o2", slot: "a", room: "Ventilation Ducts", x: 42 * S, z: -22 * S },
+    { kind: "o2", slot: "b", room: "Archive Room", x: -10 * S, z: 34 * S },
+    { kind: "comms", slot: "a", room: "Archive Room", x: 10 * S, z: 36 * S },
   ];
 
   const doors: ArenaBlueprint["doors"] = [
-    { room: "Lobby North", x: 0, z: -16, w: 6.6, d: 1.0 },
-    { room: "Lobby South", x: 0, z: 16, w: 6.6, d: 1.0 },
-    { room: "Lobby West", x: -16, z: 0, w: 1.0, d: 6.6 },
-    { room: "Lobby East", x: 16, z: 0, w: 1.0, d: 6.6 },
+    { room: "Lobby North", x: 0, z: -16 * S, w: 11.0, d: 1.2 },
+    { room: "Lobby South", x: 0, z: 16 * S, w: 11.0, d: 1.2 },
+    { room: "Lobby West", x: -16 * S, z: 0, w: 1.2, d: 11.0 },
+    { room: "Lobby East", x: 16 * S, z: 0, w: 1.2, d: 11.0 },
   ];
 
   return {
     arena: "mini_backrooms",
-    halfW: 50,
-    halfD: 50,
+    halfW: 50 * S,
+    halfD: 50 * S,
     boxes,
-    rooms,
+    rooms: scaledRooms,
     taskSpots,
     vents,
     cams,
     sabStations,
     doors,
-    adminSpot: { x: 0, z: 22, room: "Archive Room" },
-    camsSpot: { x: -26, z: -24, room: "Observation" },
+    adminSpot: { x: 0, z: 22 * S, room: "Archive Room" },
+    camsSpot: { x: -26 * S, z: -24 * S, room: "Observation" },
     emergencySpot: { x: 0, z: 0, room: "Main Lobby" },
   };
 }
@@ -653,13 +711,11 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
   const to = amongUsRuntime.roomMap.get(toRoomId);
   if (!from || !to) return [{ x: tx, z: tz, room: toRoomId }];
   const steps: { x: number; z: number; room: string }[] = [];
+  const es = amongUsRuntime.emergencySpot;
 
   if (from.id === to.id) {
-    // Route smoothly around central Emergency Table (0,0) inside Cafeteria/Lobby!
-    if ((from.id === "cafeteria" || from.id === "lobby") && (fromX * tx < 0 || fromZ * tz < 0) && Math.abs(fromX - tx) + Math.abs(fromZ - tz) > 8) {
-      const sideX = fromX >= 0 ? 11.5 : -11.5;
-      const sideZ = fromZ >= 0 ? 11.5 : -11.5;
-      steps.push({ x: sideX, z: sideZ, room: from.name });
+    if ((from.id === "cafeteria" || from.id === "lobby") && Math.hypot(fromX - es.x, fromZ - es.z) < 20 && ((fromX - es.x) * (tx - es.x) < 0 || (fromZ - es.z) * (tz - es.z) < 0)) {
+      steps.push({ x: es.x + (fromX >= es.x ? 10 : -10), z: es.z + (fromZ >= es.z ? 10 : -10), room: from.name });
     }
     steps.push({ x: tx, z: tz, room: to.name });
     return steps;
@@ -686,21 +742,19 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
     if (!link) break;
     const rObj = amongUsRuntime.roomMap.get(cur);
     const prevObj = amongUsRuntime.roomMap.get(link.prev);
-    // Add an interior center point after stepping cleanly inside the doorway
     if (rObj && rObj.id !== to.id) {
-      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorX >= 0 ? 11.0 : -11.0) : rObj.cx;
-      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorZ >= 0 ? 11.0 : -11.0) : rObj.cz;
+      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? es.x + (link.doorX >= es.x ? 10 : -10) : rObj.cx;
+      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? es.z + (link.doorZ >= es.z ? 10 : -10) : rObj.cz;
       chain.push({ x: offCx, z: offCz, room: rObj.name });
     }
-    // Step cleanly onto doorway threshold
     chain.push({ x: link.doorX, z: link.doorZ, room: prevObj?.name ?? cur });
     cur = link.prev;
   }
   chain.reverse();
   if ((from.id === "cafeteria" || from.id === "lobby") && chain[0]) {
     const d0 = chain[0];
-    if (Math.hypot(fromX, fromZ) < 22 && (fromX * d0.x < 0 || fromZ * d0.z < 0)) {
-      chain.unshift({ x: d0.x !== 0 ? Math.sign(d0.x) * 11.5 : 11.5, z: d0.z !== 0 ? Math.sign(d0.z) * 11.5 : 11.5, room: from.name });
+    if (Math.hypot(fromX - es.x, fromZ - es.z) < 20 && ((fromX - es.x) * (d0.x - es.x) < 0 || (fromZ - es.z) * (d0.z - es.z) < 0)) {
+      chain.unshift({ x: es.x + (d0.x >= es.x ? 10 : -10), z: es.z + (d0.z >= es.z ? 10 : -10), room: from.name });
     }
   }
   chain.push({ x: tx, z: tz, room: to.name });
@@ -723,55 +777,10 @@ export function toggleAmongUsMapPopup() {
   syncAmongUsHud();
 }
 
-function scaleArenaBlueprint(bp: ArenaBlueprint, s: number): ArenaBlueprint {
-  return {
-    ...bp,
-    halfW: bp.halfW * s,
-    halfD: bp.halfD * s,
-    boxes: bp.boxes.map((b) =>
-      Math.abs(b.x) < 0.5 && Math.abs(b.z) < 0.5
-        ? { ...b, w: 3.6, d: 3.6 }
-        : {
-            ...b,
-            x: b.x * s,
-            z: b.z * s,
-            w: b.w > 1.5 ? b.w * s : b.w,
-            d: b.d > 1.5 ? b.d * s : b.d,
-            h: b.h > 3 ? b.h * 1.25 : b.h,
-          },
-    ),
-    rooms: bp.rooms.map((r) => ({
-      ...r,
-      x0: r.x0 * s,
-      x1: r.x1 * s,
-      z0: r.z0 * s,
-      z1: r.z1 * s,
-      cx: r.cx * s,
-      cz: r.cz * s,
-      doors: r.doors.map((d) => ({ to: d.to, x: d.x * s, z: d.z * s })),
-    })),
-    taskSpots: bp.taskSpots.map((t) => ({ ...t, x: t.x * s, z: t.z * s })),
-    vents: bp.vents.map((v) => ({ ...v, x: v.x * s, z: v.z * s })),
-    cams: bp.cams.map((c) => ({ ...c, x: c.x * s, z: c.z * s, radius: c.radius * s })),
-    sabStations: bp.sabStations.map((st) => ({ ...st, x: st.x * s, z: st.z * s })),
-    doors: bp.doors.map((dr) => ({
-      ...dr,
-      x: dr.x * s,
-      z: dr.z * s,
-      w: dr.w > 2 ? dr.w * s : dr.w,
-      d: dr.d > 2 ? dr.d * s : dr.d,
-    })),
-    adminSpot: { ...bp.adminSpot, x: bp.adminSpot.x * s, z: bp.adminSpot.z * s },
-    camsSpot: { ...bp.camsSpot, x: bp.camsSpot.x * s, z: bp.camsSpot.z * s },
-    emergencySpot: { ...bp.emergencySpot, x: bp.emergencySpot.x * s, z: bp.emergencySpot.z * s },
-  };
-}
-
 export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const st = useGameStore.getState();
   const arena = st.amongUsMap;
-  const rawBp = arena === "mini_backrooms" ? buildMiniBackroomsArena() : buildSkeldArena();
-  const bp = scaleArenaBlueprint(rawBp, 2.2);
+  const bp = arena === "mini_backrooms" ? buildMiniBackroomsArena() : buildSkeldArena();
   setCustomWorldBoxes(bp.boxes);
 
   amongUsRuntime.active = true;
@@ -781,6 +790,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.halfD = bp.halfD;
   amongUsRuntime.rooms = bp.rooms;
   amongUsRuntime.roomMap = new Map(bp.rooms.map((r) => [r.id, r]));
+  amongUsRuntime.allTaskSpots = bp.taskSpots.map((t) => ({ ...t }));
   amongUsRuntime.vents = bp.vents.map((v) => ({ ...v, links: [...v.links] }));
   amongUsRuntime.cams = bp.cams.map((c) => ({ ...c }));
   amongUsRuntime.sabStations = bp.sabStations.map((s) => ({ ...s }));
@@ -792,10 +802,10 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.footprints = [];
   amongUsRuntime.vfx = [];
   amongUsRuntime.sabotage = null;
-  amongUsRuntime.sabotageCd = 16;
+  amongUsRuntime.sabotageCd = 18;
   amongUsRuntime.doorCd = 10;
   amongUsRuntime.meetingsLeft = 1;
-  amongUsRuntime.meetingCd = 14;
+  amongUsRuntime.meetingCd = 15;
   amongUsRuntime.roleBannerLeft = 4.8;
   amongUsRuntime.trackedBotId = null;
   amongUsRuntime.trackedUntil = -1;
@@ -870,9 +880,9 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
 
   amongUsRuntime.actors = colors.map((col, idx) => {
     const ang = (idx / colors.length) * Math.PI * 2;
-    const rSpawn = 6.2;
-    const sx = Math.cos(ang) * rSpawn;
-    const sz = Math.sin(ang) * rSpawn;
+    const rSpawn = 8.2;
+    const sx = bp.emergencySpot.x + Math.cos(ang) * rSpawn;
+    const sz = bp.emergencySpot.z + Math.sin(ang) * rSpawn;
     const role = roles[idx]!;
     const team: AmongUsActor["team"] =
       role === "jester" ? "neutral" : role === "impostor" || role === "shapeshifter" || role === "phantom" || role === "viper" ? "impostor" : "crewmate";
@@ -898,25 +908,27 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       abilityCd: 6,
       visualPulseUntil: -1,
       visualKind: null,
-      tasksTotal: team === "crewmate" ? 5 : 0,
+      tasksTotal: team === "crewmate" ? 7 : 0,
       tasksDone: 0,
       route: [],
-      pauseUntil: 0.4 + Math.random() * 1.4,
+      pauseUntil: 0.6 + Math.random() * 1.6,
       doingTaskAtSpot: false,
+      lookSweepPhase: Math.random() * Math.PI * 2,
+      lookTargetYaw: ang + Math.PI,
       stuckTimer: 0,
       lastProgressPos: new THREE.Vector3(sx, 0, sz),
-      lastRoom: bp.rooms[0]!.name,
+      lastRoom: bp.emergencySpot.room,
       lastRoomAt: 0,
       seenKill: null,
       seenVent: null,
       seenShapeshift: null,
       pendingReportBody: null,
       recentSightings: [],
-      roomHistory: new Map([[bp.rooms[0]!.name, 0]]),
+      roomHistory: new Map([[bp.emergencySpot.room, 0]]),
     };
   });
 
-  const shuffledSpots = [...bp.taskSpots].sort(() => Math.random() - 0.5).slice(0, 5);
+  const shuffledSpots = [...bp.taskSpots].sort(() => Math.random() - 0.5).slice(0, 6);
   amongUsRuntime.playerTasks = shuffledSpots.map((t, i) => ({
     id: i,
     kind: t.kind,
@@ -945,7 +957,7 @@ export function getDisplayAppearance(actor: AmongUsActor): { name: string; color
 }
 
 function getEffectiveSightDist(actor: AmongUsActor): number {
-  if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 11.5;
+  if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 12;
   return 34;
 }
 
@@ -997,7 +1009,7 @@ function toggleBlastDoorsForSabotage() {
   amongUsRuntime.doorCd = 20;
   for (const door of amongUsRuntime.doors) {
     if (door.closedLeft <= 0) {
-      const box: Box = { x: door.x, z: door.z, w: door.w, d: door.d, h: 4.5, y0: 0, kind: "wall", color: "#991b1b", g: 0, mat: "metal" };
+      const box: Box = { x: door.x, z: door.z, w: door.w, d: door.d, h: 5.5, y0: 0, kind: "wall", color: "#991b1b", g: 0, mat: "metal" };
       door.box = box;
       addDynamicBox(box);
     }
@@ -1025,9 +1037,9 @@ export function triggerSabotage(kind: AmongUsSabotageKind | "doors", fromPlayer 
     o2: "💨 O2 DEPLETING — Reset O2 + Admin Filters!",
     comms: "📡 COMMS JAMMED — Restore Comms Panel!",
   };
-  const maxTimer = kind === "reactor" || kind === "o2" ? 40 : 999;
+  const maxTimer = kind === "reactor" || kind === "o2" ? 45 : 999;
   amongUsRuntime.sabotage = { kind, timer: maxTimer, maxTimer, fixA: false, fixB: false, label: labels[kind] };
-  amongUsRuntime.sabotageCd = 28;
+  amongUsRuntime.sabotageCd = 30;
   sound.bossAlert();
   useGameStore.getState().pushFeed(`🚨 SABOTAGE: ${labels[kind]}`);
   if (fromPlayer) {
@@ -1128,7 +1140,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     useGameStore.getState().pushFeed(`🗡 Eliminated ${body.colorName}${killer.role === "viper" ? " (Viper Acid dissolving in 15s!)" : ""}`);
   }
 
-  // Witness checks — if an alive bot sees a kill in front of them, they record it AND react fast to report!
+  // Witness checks — if a bot sees you kill in front of them, they whip toward the scene & report in ~0.7s!
   for (const w of amongUsRuntime.actors) {
     if (!w.alive || w.isPlayer || w.id === killer.id || w.id === target.id) continue;
     const dist = Math.hypot(w.pos.x - body.x, w.pos.z - body.z);
@@ -1136,10 +1148,11 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
       const EYE = new THREE.Vector3(w.pos.x, 1.5, w.pos.z);
       const T = new THREE.Vector3(body.x, 1.4, body.z);
       const dir = T.clone().sub(EYE);
-      if (dist < 2.2 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
+      if (dist < 2.4 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
         w.seenKill = { killerColor: killApp.colorName, room: room.name, at: amongUsRuntime.clock };
+        w.yaw = Math.atan2(body.x - w.pos.x, body.z - w.pos.z);
         if (w.team === "crewmate" && !w.pendingReportBody) {
-          w.pendingReportBody = { id: body.id, wait: 0.55 + Math.random() * 0.65 };
+          w.pendingReportBody = { id: body.id, wait: 0.55 + Math.random() * 0.55 };
         }
       }
     }
@@ -1169,7 +1182,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     a.pendingReportBody = null;
     if (a.alive) {
       const ang = (idx / Math.max(1, n)) * Math.PI * 2;
-      a.pos.set(Math.cos(ang) * 6.2, 0, Math.sin(ang) * 6.2);
+      a.pos.set(amongUsRuntime.emergencySpot.x + Math.cos(ang) * 8.2, 0, amongUsRuntime.emergencySpot.z + Math.sin(ang) * 8.2);
       a.yaw = ang + Math.PI;
     }
   });
@@ -1180,63 +1193,62 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   const pendingChat: { wait: number; sender: string; colorHex: string; text: string }[] = [];
   const callerName = caller.colorName;
   if (reason === "body" && body) {
-    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Body (${body.colorName}) reported in ${body.room}!` });
+    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Body (${body.colorName}) reported in ${body.room}! Everyone share locations!` });
   } else {
-    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Called an Emergency Meeting! Who's acting sus?` });
+    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Emergency Meeting called! Where is everyone right now?` });
   }
 
   const suspectWeights = new Map<number, number>();
   const speakingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
-  let msgDelay = 1.1;
+  let msgDelay = 1.6;
 
   for (const bot of speakingBots) {
     let line = "";
     if (bot.team === "crewmate") {
-      if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 30) {
-        line = `I SAW ${bot.seenKill.killerColor} kill in ${bot.seenKill.room}!! Vote ${bot.seenKill.killerColor}!`;
+      if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
+        line = `I SAW ${bot.seenKill.killerColor} kill in ${bot.seenKill.room} right in front of me!! Vote ${bot.seenKill.killerColor}!`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenKill!.killerColor);
         if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
-      } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 26) {
-        line = `${bot.seenVent.whoColor} vented near ${bot.seenVent.room}!`;
+      } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 28) {
+        line = `Saw ${bot.seenVent.whoColor} hop into a vent around ${bot.seenVent.room}!`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
         if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
       } else if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 28) {
-        line = `Someone Shapeshifted near ${bot.seenShapeshift.room}! Watch out for fake IDs!`;
+        line = `Warning! Someone Shapeshifted inside ${bot.seenShapeshift.room} — check alibis carefully!`;
       } else if (bot.role === "scientist" && body) {
         const ago = Math.max(1, Math.round(amongUsRuntime.clock - body.diedAt));
-        line = `Scientist Vitals: ${body.colorName} died ${ago}s ago!`;
+        line = `Scientist Vitals: ${body.colorName} dropped ${ago}s ago near ${body.room}.`;
       } else if (bot.role === "detective" && body) {
         const recent = body.visitors.filter((v) => v !== body.colorName).slice(-2);
-        line = recent.length > 0 ? `Detective Forensics: ${recent.join(" & ")} passed through ${body.room}!` : `No prints found near ${body.room}.`;
+        line = recent.length > 0 ? `Detective Forensics: ${recent.join(" & ")} passed through ${body.room}.` : `Checked ${body.room} — no clear culprit yet, might be a Skip.`;
       } else if (bot.recentSightings.length > 0 && Math.random() < 0.72) {
         const s = bot.recentSightings[bot.recentSightings.length - 1]!;
-        line = `I was in ${bot.lastRoom} — passed ${s.color} around ${s.room}.`;
-      } else if (pendingChat.length < 4) {
-        line = `Doing tasks in ${bot.lastRoom}. Any suspects yet?`;
+        line = `I was in ${bot.lastRoom} looking around — passed ${s.color} heading past ${s.room}.`;
+      } else if (pendingChat.length < 5) {
+        line = `Doing tasks in ${bot.lastRoom}. Not enough proof yet, should we Skip?`;
       }
     } else if (bot.role === "jester") {
-      line = `Uhh... why are we looking near ${body?.room ?? "Vents"}? Definitely wasn't me 👀`;
+      line = `Totally was NOT near ${body?.room ?? "Vents"}... stop looking at me 👀`;
     } else {
       if (Math.random() < 0.4 && bot.recentSightings.length > 0) {
         const frame = bot.recentSightings[0]!;
-        line = `I saw ${frame.color} lurking near ${body?.room ?? frame.room}... pretty sus.`;
+        line = `Hold on, I saw ${frame.color} acting super sketchy near ${body?.room ?? frame.room}.`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === frame.color);
         if (blamed && blamed.alive && blamed.team !== "impostor") suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
       } else if (pendingChat.length < 6) {
-        line = `I was clear on the other side in ${bot.lastRoom}.`;
+        line = `I was clear on the opposite side in ${bot.lastRoom}.`;
       }
     }
-    if (line && pendingChat.length < 7) {
+    if (line && pendingChat.length < 8) {
       pendingChat.push({ wait: msgDelay, sender: bot.colorName, colorHex: bot.colorHex, text: line });
-      msgDelay += 2.0 + Math.random() * 1.4;
+      msgDelay += 2.1 + Math.random() * 1.6;
     }
   }
 
-  // Spread bot voting times realistically across 2.5s..23s AFTER 8s discussion unlocks!
   const botVoteCds = new Map<number, number>();
   const livingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
   livingBots.forEach((a, orderIdx) => {
-    const spread = 2.5 + (orderIdx / Math.max(1, livingBots.length)) * 20.0 + Math.random() * 2.5;
+    const spread = 2.8 + (orderIdx / Math.max(1, livingBots.length)) * 20.0 + Math.random() * 2.5;
     botVoteCds.set(a.id, spread);
   });
 
@@ -1248,8 +1260,8 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     bodyColorName: body?.colorName,
     bodyColorHex: body?.colorHex,
     bodyRoom: body?.room,
-    timer: 42,
-    discussionLeft: 8,
+    timer: 44,
+    discussionLeft: 9,
     phase: "voting",
     resultsTimer: 0,
     chat,
@@ -1360,7 +1372,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
 
   if (action === "kill") {
     if (p.role === "tracker" && p.alive) {
-      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 5.8);
+      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 6.2);
       if (target && p.abilityCd <= 0) {
         amongUsRuntime.trackedBotId = target.id;
         amongUsRuntime.trackedUntil = amongUsRuntime.clock + 25;
@@ -1373,7 +1385,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     }
     if (p.team !== "impostor" || !p.alive) return;
     let best: AmongUsActor | null = null;
-    let bestD = 4.8;
+    let bestD = 5.4;
     for (const a of amongUsRuntime.actors) {
       if (!a.alive || a.id === 0 || a.team === "impostor") continue;
       const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
@@ -1387,7 +1399,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     if (!p.alive) return;
     for (const b of amongUsRuntime.bodies) {
       if (b.dissolved || b.reported) continue;
-      if (Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 6.8) {
+      if (Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 7.5) {
         startAmongUsMeeting(p, "body", b);
         return;
       }
@@ -1414,7 +1426,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     }
     if (p.ventCd > 0) return;
     for (const v of amongUsRuntime.vents) {
-      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.4) {
+      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 5.2) {
         p.ventId = v.id;
         p.ventStayLeft = p.role === "engineer" ? 12 : 999;
         p.pos.set(v.x, 0, v.z);
@@ -1435,33 +1447,33 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     if (p.ventId !== null) return;
     if (amongUsRuntime.sabotage && p.alive) {
       for (const s of amongUsRuntime.sabStations) {
-        if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.5) {
+        if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 6.2) {
           fixSabotageSlot(s.slot);
           return;
         }
       }
     }
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.2) {
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 6.0) {
       if (amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0) {
         amongUsRuntime.meetingsLeft--;
         startAmongUsMeeting(p, "emergency");
         return;
       }
     }
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.2) {
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 6.0) {
       amongUsRuntime.popup = amongUsRuntime.popup?.type === "admin" ? null : { type: "admin" };
       if (amongUsRuntime.popup && typeof document !== "undefined") document.exitPointerLock?.();
       syncAmongUsHud();
       return;
     }
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.2) {
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 6.0) {
       amongUsRuntime.popup = amongUsRuntime.popup?.type === "cameras" ? null : { type: "cameras", camIdx: 0 };
       if (amongUsRuntime.popup && typeof document !== "undefined") document.exitPointerLock?.();
       syncAmongUsHud();
       return;
     }
     for (const t of amongUsRuntime.playerTasks) {
-      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.2) {
+      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 6.0) {
         if (p.team === "crewmate" || p.role === "jester") {
           amongUsRuntime.popup = { type: "task", taskId: t.id, kind: t.kind, label: t.label, room: t.room };
           if (typeof document !== "undefined") document.exitPointerLock?.();
@@ -1501,7 +1513,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
       sound.gliderDeploy();
       syncAmongUsHud();
     } else if (p.role === "tracker" && p.alive && p.abilityCd <= 0) {
-      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 6.5);
+      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 7.0);
       if (target) {
         amongUsRuntime.trackedBotId = target.id;
         amongUsRuntime.trackedUntil = amongUsRuntime.clock + 25;
@@ -1516,7 +1528,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         syncAmongUsHud();
         return;
       }
-      const nearBody = amongUsRuntime.bodies.find((b) => !b.dissolved && Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 7.5);
+      const nearBody = amongUsRuntime.bodies.find((b) => !b.dissolved && Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 8.5);
       if (nearBody) {
         amongUsRuntime.popup = {
           type: "forensics",
@@ -1533,7 +1545,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         syncAmongUsHud();
       }
     } else if (p.role === "guardian_angel" && !p.alive && p.abilityCd <= 0) {
-      const friend = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 7.5);
+      const friend = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 8.5);
       if (friend) {
         friend.shieldUntil = amongUsRuntime.clock + 6;
         p.abilityCd = 28;
@@ -1543,7 +1555,6 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         syncAmongUsHud();
       }
     } else {
-      // Fallback: Crewmate pressing [T] toggles Tactical Map cleanly instead of BR menu!
       toggleAmongUsMapPopup();
     }
   } else if (action === "emergency") {
@@ -1583,7 +1594,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   if (!amongUsRuntime.active || amongUsRuntime.winner) return;
   amongUsRuntime.clock += dt;
 
-  // Hold actors in dramatic freeze during Start Role Reveal intro screen
   if (amongUsRuntime.roleBannerLeft > 0) {
     amongUsRuntime.roleBannerLeft = Math.max(0, amongUsRuntime.roleBannerLeft - dt);
     amongUsRuntime.hudAccum += dt;
@@ -1615,7 +1625,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     p.roomHistory.set(pr, amongUsRuntime.clock);
   }
 
-  // Meeting Phase (Staggered Chat & Staggered Realistic Bot Voting)
   if (amongUsRuntime.meeting) {
     const m = amongUsRuntime.meeting;
     if (m.phase === "voting") {
@@ -1625,7 +1634,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         m.timer = Math.max(0, m.timer - dt);
       }
 
-      // Drip AI chat testimonies progressively over time
       const delivered: number[] = [];
       m.pendingChat.forEach((pc, idx) => {
         pc.wait -= dt;
@@ -1638,35 +1646,34 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         m.pendingChat.splice(delivered[i]!, 1);
       }
 
-      // Bots ONLY begin casting staggered votes once discussion timer finishes!
       if (m.discussionLeft <= 0) {
         for (const a of amongUsRuntime.actors) {
           if (!a.alive || a.isPlayer || m.votes.has(a.id)) continue;
-          const left = (m.botVoteCds.get(a.id) ?? 4) - dt;
+          const left = (m.botVoteCds.get(a.id) ?? 5) - dt;
           m.botVoteCds.set(a.id, left);
           if (left <= 0) {
-            let voteTarget = -1;
-            if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 30) {
+            let voteTarget = -1; // Default smart crewmate behavior: SKIP if unsure!
+            if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 35) {
               const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
               if (k) voteTarget = k.id;
-            } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 26) {
+            } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 28) {
               const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
               if (v) voteTarget = v.id;
             } else if (a.team === "crewmate") {
-              let bestSus = 0;
+              let bestSus = 2; // Require actual evidence weight >= 3 before voting someone off!
               let bestId = -1;
               for (const [sid, w] of m.suspectWeights.entries()) {
                 const cand = amongUsRuntime.actors[sid];
                 if (cand && cand.alive && sid !== a.id && w > bestSus) { bestSus = w; bestId = sid; }
               }
-              if (bestId >= 0 && Math.random() < 0.72) voteTarget = bestId;
-              else if (Math.random() < 0.14) {
+              if (bestId >= 0) voteTarget = bestId;
+              else if (Math.random() < 0.08) {
                 const jester = amongUsRuntime.actors.find((x) => x.alive && x.role === "jester");
                 if (jester) voteTarget = jester.id;
               }
             } else if (a.team === "impostor") {
               const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
-              if (nonImps.length > 0 && Math.random() < 0.55) {
+              if (nonImps.length > 0 && Math.random() < 0.5) {
                 voteTarget = nonImps[Math.floor(Math.random() * nonImps.length)]!.id;
               }
             }
@@ -1764,7 +1771,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       }
       if (bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal && amongUsRuntime.clock >= bot.pauseUntil) {
-        bot.pauseUntil = amongUsRuntime.clock + 16 + Math.random() * 10;
+        bot.pauseUntil = amongUsRuntime.clock + 28 + Math.random() * 14;
         bot.tasksDone++;
         checkWinConditions();
       }
@@ -1805,11 +1812,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       for (const b of amongUsRuntime.bodies) {
         if (b.dissolved || b.reported) continue;
         const d = Math.hypot(b.x - bot.pos.x, b.z - bot.pos.z);
-        if (d <= Math.min(26, sight)) {
+        if (d <= Math.min(28, sight)) {
           const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
           const T = new THREE.Vector3(b.x, 1.35, b.z);
           const dir = T.clone().sub(EYE);
-          if (d < 2.8 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, d - 0.6))) {
+          if (d < 3.2 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, d - 0.6))) {
             startAmongUsMeeting(bot, "body", b);
             return;
           }
@@ -1819,11 +1826,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
     // Impostor AI Stealth, Stalking, Sabotage & Kill
     if (bot.team === "impostor") {
-      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.14) {
+      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.1) {
         const sabKinds: AmongUsSabotageKind[] = ["lights", "reactor", "o2", "comms"];
         triggerSabotage(sabKinds[Math.floor(Math.random() * sabKinds.length)]!);
       }
-      if (bot.role === "shapeshifter" && bot.abilityCd <= 0 && Math.random() < dt * 0.15) {
+      if (bot.role === "shapeshifter" && bot.abilityCd <= 0 && Math.random() < dt * 0.14) {
         const livingNonImps = amongUsRuntime.actors.filter((a) => a.alive && a.team !== "impostor");
         if (livingNonImps.length > 0) {
           const pick = livingNonImps[Math.floor(Math.random() * livingNonImps.length)]!;
@@ -1834,24 +1841,23 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       }
       if (bot.killCd <= 0 && bot.ventId === null) {
-        const prey = amongUsRuntime.actors.find((a) => a.alive && a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 3.8);
+        const prey = amongUsRuntime.actors.find((a) => a.alive && a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 4.6);
         if (prey) {
           const witnesses = amongUsRuntime.actors.filter(
-            (w) => w.alive && w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < (amongUsRuntime.sabotage?.kind === "lights" ? 7.5 : 14),
+            (w) => w.alive && w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < (amongUsRuntime.sabotage?.kind === "lights" ? 10 : 22),
           ).length;
           if (witnesses === 0 || (bot.disguisedAsId !== null && amongUsRuntime.clock < bot.disguiseUntil)) {
             if (attemptKillActor(bot, prey)) {
-              // Escape cleanly immediately after a kill!
               if (bot.role === "phantom" && bot.abilityCd <= 0) {
                 bot.invisibleUntil = amongUsRuntime.clock + 10;
                 bot.abilityCd = 24;
               }
-              const nearV = amongUsRuntime.vents.find((v) => Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z) <= 9.5);
+              const nearV = amongUsRuntime.vents.find((v) => Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z) <= 16);
               if (nearV && nearV.links.length > 0 && Math.random() < 0.7) {
                 const destV = amongUsRuntime.vents[nearV.links[Math.floor(Math.random() * nearV.links.length)]!]!;
                 bot.pos.set(destV.x, 0, destV.z);
               }
-              const farRoom = amongUsRuntime.rooms.find((r) => r.id !== curRoom.id && Math.hypot(r.cx - bot.pos.x, r.cz - bot.pos.z) > 25) ?? amongUsRuntime.rooms[0]!;
+              const farRoom = amongUsRuntime.rooms.find((r) => r.id !== curRoom.id && Math.hypot(r.cx - bot.pos.x, r.cz - bot.pos.z) > 45) ?? amongUsRuntime.rooms[0]!;
               bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, farRoom.id, farRoom.cx, farRoom.cz);
             }
           }
@@ -1859,10 +1865,13 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
-    // Smart Route Choosing
     if (bot.route.length === 0) {
+      bot.moving = false;
+      // Look around realistically while checking a terminal or room!
+      bot.lookSweepPhase += dt * 1.9;
       if (amongUsRuntime.clock < bot.pauseUntil) {
-        bot.moving = false;
+        const glanceYaw = bot.lookTargetYaw + Math.sin(bot.lookSweepPhase) * 0.85;
+        bot.yaw = turnAngleToward(bot.yaw, glanceYaw, 4.5 * dt);
         continue;
       }
       if (bot.doingTaskAtSpot && bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal) {
@@ -1870,7 +1879,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         bot.tasksDone++;
         checkWinConditions();
       }
-      // 1) Fix Sabotage
       if (amongUsRuntime.sabotage && bot.team === "crewmate" && (amongUsRuntime.sabotage.kind === "reactor" || amongUsRuntime.sabotage.kind === "o2" || Math.random() < 0.75)) {
         const sab = amongUsRuntime.sabotage;
         const station = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && ((s.slot === "a" && !sab.fixA) || (s.slot === "b" && !sab.fixB) || sab.kind === "lights" || sab.kind === "comms"));
@@ -1879,13 +1887,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, station.x, station.z);
         }
       }
-      // 2) Respond to Noisemaker Siren
       const nmBody = amongUsRuntime.bodies.find((b) => !b.dissolved && !b.reported && b.noisemakerLeft > 0);
       if (bot.route.length === 0 && nmBody && bot.team === "crewmate") {
         const destRoom = amongUsRuntime.rooms.find((r) => r.name === nmBody.room) ?? curRoom;
         bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, nmBody.x, nmBody.z);
       }
-      // 3) Impostor stalks isolated victim when kill is almost ready
       if (bot.route.length === 0 && bot.team === "impostor" && bot.killCd <= 2.5) {
         let lonePrey: AmongUsActor | null = null;
         for (const cand of amongUsRuntime.actors) {
@@ -1899,13 +1905,21 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destR.id, lonePrey.pos.x, lonePrey.pos.z);
         }
       }
-      // 4) Normal Task / Room Patrol (staying away from walls!)
       if (bot.route.length === 0) {
-        const nextRoom = amongUsRuntime.rooms[Math.floor(Math.random() * amongUsRuntime.rooms.length)]!;
-        const tx = THREE.MathUtils.lerp(nextRoom.x0 + 3.4, nextRoom.x1 - 3.4, Math.random());
-        const tz = THREE.MathUtils.lerp(nextRoom.z0 + 3.4, nextRoom.z1 - 3.4, Math.random());
-        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, nextRoom.id, tx, tz);
-        bot.doingTaskAtSpot = bot.team === "crewmate";
+        // Pick an actual Task Terminal or Room Center so bots visit real stations!
+        const useTask = amongUsRuntime.allTaskSpots.length > 0 && Math.random() < 0.72;
+        if (useTask) {
+          const spot = amongUsRuntime.allTaskSpots[Math.floor(Math.random() * amongUsRuntime.allTaskSpots.length)]!;
+          const destRoom = amongUsRuntime.rooms.find((r) => r.name === spot.room) ?? curRoom;
+          bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, spot.x, spot.z);
+          bot.doingTaskAtSpot = bot.team === "crewmate";
+        } else {
+          const nextRoom = amongUsRuntime.rooms[Math.floor(Math.random() * amongUsRuntime.rooms.length)]!;
+          const tx = THREE.MathUtils.lerp(nextRoom.x0 + 5, nextRoom.x1 - 5, Math.random());
+          const tz = THREE.MathUtils.lerp(nextRoom.z0 + 5, nextRoom.z1 - 5, Math.random());
+          bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, nextRoom.id, tx, tz);
+          bot.doingTaskAtSpot = false;
+        }
       }
       bot.stuckTimer = 0;
       bot.lastProgressPos.copy(bot.pos);
@@ -1916,23 +1930,24 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       const dx = wp.x - bot.pos.x;
       const dz = wp.z - bot.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 1.15) {
+      if (dist < 1.35) {
         bot.route.shift();
         if (bot.route.length === 0) {
-          bot.pauseUntil = amongUsRuntime.clock + 2.6 + Math.random() * 3.8;
+          bot.pauseUntil = amongUsRuntime.clock + (bot.doingTaskAtSpot ? 6.5 + Math.random() * 5.0 : 2.8 + Math.random() * 2.5);
+          bot.lookTargetYaw = bot.yaw;
           if (amongUsRuntime.sabotage && bot.team === "crewmate") {
             const sab = amongUsRuntime.sabotage;
-            const hit = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && Math.hypot(s.x - bot.pos.x, s.z - bot.pos.z) <= 5.5);
+            const hit = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && Math.hypot(s.x - bot.pos.x, s.z - bot.pos.z) <= 6.2);
             if (hit) fixSabotageSlot(hit.slot);
           }
           if (bot.team === "crewmate" && useGameStore.getState().amongUsVisualTasks && (curRoom.name === "Medbay" || curRoom.name === "Weapons")) {
             bot.visualKind = curRoom.name === "Medbay" ? "medbay" : "weapons";
-            bot.visualPulseUntil = amongUsRuntime.clock + 4.0;
+            bot.visualPulseUntil = amongUsRuntime.clock + 4.5;
           }
         }
       } else {
         bot.moving = true;
-        const spd = amongUsRuntime.clock < bot.invisibleUntil ? 7.6 : 5.7;
+        const spd = amongUsRuntime.clock < bot.invisibleUntil ? 7.8 : 5.8;
         const step = Math.min(dist, spd * dt);
         const dirX = dx / dist;
         const dirZ = dz / dist;
@@ -1940,7 +1955,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         bot.pos.x = THREE.MathUtils.clamp(bot.pos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
         bot.pos.z = THREE.MathUtils.clamp(bot.pos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
 
-        // Slide smoothly around obstacles / crates instead of getting stuck!
         bot.stuckTimer += dt;
         if (bot.stuckTimer >= 0.45) {
           const moved = Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z);
@@ -1948,13 +1962,15 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.stuckTimer = 0;
           if (moved < 0.35) {
             const slideDir = bot.id % 2 === 0 ? 1 : -1;
-            moveWithCollision(bot.pos, -dirZ * slideDir * 2.2, dirX * slideDir * 2.2, 0.42, 0);
+            moveWithCollision(bot.pos, -dirZ * slideDir * 2.5, dirX * slideDir * 2.5, 0.42, 0);
             if (Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z) < 0.15) {
               bot.route = [];
             }
           }
         }
-        bot.yaw = turnAngleToward(bot.yaw, Math.atan2(dx, dz), 10 * dt);
+        // Subtle natural look-around sway while walking down corridors
+        const walkGlance = Math.sin(amongUsRuntime.clock * 1.4 + bot.id) * 0.22;
+        bot.yaw = turnAngleToward(bot.yaw, Math.atan2(dx, dz) + walkGlance, 10 * dt);
       }
     }
   }
@@ -1985,7 +2001,7 @@ export function syncAmongUsHud() {
 
   let canKillId: number | null = null;
   if (p.alive && p.team === "impostor" && p.killCd <= 0 && p.ventId === null && amongUsRuntime.clock >= p.invisibleUntil) {
-    let bestD = 4.8;
+    let bestD = 5.4;
     for (const a of amongUsRuntime.actors) {
       if (!a.alive || a.isPlayer || a.team === "impostor") continue;
       const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
@@ -1995,7 +2011,7 @@ export function syncAmongUsHud() {
 
   let canReportBodyId: number | null = null;
   if (p.alive) {
-    let bestD = 6.8;
+    let bestD = 7.5;
     for (const b of amongUsRuntime.bodies) {
       if (b.dissolved || b.reported) continue;
       const d = Math.hypot(b.x - p.pos.x, b.z - p.pos.z);
@@ -2006,46 +2022,46 @@ export function syncAmongUsHud() {
   let canVentId: number | null = p.ventId;
   if (canVentId === null && p.alive && (p.team === "impostor" || p.role === "engineer") && p.ventCd <= 0) {
     for (const v of amongUsRuntime.vents) {
-      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.4) { canVentId = v.id; break; }
+      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 5.2) { canVentId = v.id; break; }
     }
   }
 
   let canFixSabotageSlot: "a" | "b" | null = null;
   if (p.alive && amongUsRuntime.sabotage) {
     for (const s of amongUsRuntime.sabStations) {
-      if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.5) {
+      if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 6.2) {
         canFixSabotageSlot = s.slot;
         break;
       }
     }
   }
 
-  const canEmergency = p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.2 && amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0;
-  const canAdmin = p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.2 && amongUsRuntime.sabotage?.kind !== "comms";
-  const canCameras = p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.2 && amongUsRuntime.sabotage?.kind !== "comms";
+  const canEmergency = p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 6.0 && amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0;
+  const canAdmin = p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 6.0 && amongUsRuntime.sabotage?.kind !== "comms";
+  const canCameras = p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 6.0 && amongUsRuntime.sabotage?.kind !== "comms";
 
   let canTaskId: number | null = null;
   if (p.ventId === null && (p.team === "crewmate" || p.role === "jester")) {
     for (const t of amongUsRuntime.playerTasks) {
-      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.2) { canTaskId = t.id; break; }
+      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 6.0) { canTaskId = t.id; break; }
     }
   }
 
   let canTrackId: number | null = null;
   if (p.alive && p.role === "tracker" && p.abilityCd <= 0) {
-    const t = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 6.5);
+    const t = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 7.0);
     if (t) canTrackId = t.id;
   }
 
   let canInspectBodyId: number | null = null;
   if (p.alive && p.role === "detective") {
-    const b = amongUsRuntime.bodies.find((x) => !x.dissolved && Math.hypot(x.x - p.pos.x, x.z - p.pos.z) <= 7.5);
+    const b = amongUsRuntime.bodies.find((x) => !x.dissolved && Math.hypot(x.x - p.pos.x, x.z - p.pos.z) <= 8.5);
     if (b) canInspectBodyId = b.id;
   }
 
   let canProtectId: number | null = null;
   if (!p.alive && p.role === "guardian_angel" && p.abilityCd <= 0) {
-    const f = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 7.5);
+    const f = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 8.5);
     if (f) canProtectId = f.id;
   }
 
