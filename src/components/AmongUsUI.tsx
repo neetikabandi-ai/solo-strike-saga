@@ -366,6 +366,10 @@ function TaskMiniPopup({
 
 export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
   const [chatDraft, setChatDraft] = useState("");
+  const [quickOpen, setQuickOpen] = useState(true);
+  const [quickTab, setQuickTab] = useState<"remarks" | "accuse" | "location" | "ask" | "defense">("remarks");
+  const [qcColor, setQcColor] = useState("Red");
+  const [qcRoom, setQcRoom] = useState("Cafeteria");
   const roleInfo = AMONGUS_ROLE_INFO[au.role];
 
   useEffect(() => {
@@ -918,25 +922,176 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                   ))}
                 </div>
                 {au.alive && au.meeting.phase === "voting" && (
-                  <form
-                    className="mt-2 flex gap-1.5"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      sendPlayerMeetingChat(chatDraft);
-                      setChatDraft("");
-                    }}
-                  >
-                    <input
-                      type="text"
-                      value={chatDraft}
-                      onChange={(e) => setChatDraft(e.target.value)}
-                      placeholder="Send alibi or accusation..."
-                      className="flex-1 rounded-lg border border-white/20 bg-black/60 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
-                    />
-                    <button type="submit" className="rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-black text-black">
-                      Send
-                    </button>
-                  </form>
+                  <div className="mt-2 space-y-2">
+                    <form
+                      className="flex gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendPlayerMeetingChat(chatDraft);
+                        setChatDraft("");
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={chatDraft}
+                        onChange={(e) => setChatDraft(e.target.value)}
+                        placeholder="Type message or use Quick Chat below..."
+                        className="flex-1 rounded-lg border border-white/20 bg-black/60 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setQuickOpen((v) => !v)}
+                        title="Toggle Quick Chat Menus"
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-black transition-all ${
+                          quickOpen ? "border-amber-400 bg-amber-500/25 text-amber-200" : "border-white/20 bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        ⚡ Quick
+                      </button>
+                      <button type="submit" className="rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-black text-black">
+                        Send
+                      </button>
+                    </form>
+
+                    {quickOpen && (() => {
+                      const mtg = au.meeting;
+                      if (!mtg) return null;
+                      const aliveBots = mtg.participants.filter((pt) => pt.alive && pt.id !== 0);
+                      const validColor = aliveBots.some((b) => b.colorName === qcColor) ? qcColor : (aliveBots[0]?.colorName ?? "Red");
+                      const namedRooms = amongUsRuntime.rooms.filter((r) => !r.id.includes("hall")).map((r) => r.name);
+                      const validRoom = namedRooms.includes(qcRoom) ? qcRoom : (mtg.bodyRoom ?? namedRooms[0] ?? "Cafeteria");
+                      const victim = mtg.bodyColorName ?? "them";
+
+                      const tabs: { id: typeof quickTab; label: string }[] = [
+                        { id: "remarks", label: "⚡ Remarks" },
+                        { id: "accuse", label: "🚨 Accuse" },
+                        { id: "location", label: "📍 Room" },
+                        { id: "ask", label: "❓ Ask" },
+                        { id: "defense", label: "🛡 Crew" },
+                      ];
+
+                      const phrases: Record<typeof quickTab, string[]> = {
+                        remarks: [
+                          "Where?",
+                          "Who?",
+                          "Self report!",
+                          "Skip vote",
+                          "Any sus?",
+                          "Check Vitals!",
+                          "Check Cams / Admin",
+                          "Not me! I'm innocent",
+                        ],
+                        accuse: [
+                          `${validColor} is sus!`,
+                          `Vote ${validColor}!`,
+                          `I saw ${validColor} vent!`,
+                          `I saw ${validColor} kill!`,
+                          `${validColor} chased me!`,
+                          `${validColor} faked tasks!`,
+                          `${validColor} is lying!`,
+                          `If not ${validColor}, vote me`,
+                        ],
+                        location: [
+                          `I was in ${validRoom}`,
+                          `I saw ${validColor} in ${validRoom}`,
+                          `Who was in ${validRoom}?`,
+                          `Body was in ${validRoom}`,
+                        ],
+                        ask: [
+                          "Where was the body?",
+                          `Where is ${validColor}?`,
+                          `Who saw ${validColor}?`,
+                          `Can anyone vouch for ${validColor}?`,
+                          `When did ${victim} die?`,
+                          "Who are we voting?",
+                        ],
+                        defense: [
+                          `${validColor} is clear!`,
+                          `I trust ${validColor}`,
+                          `Me and ${validColor} were together`,
+                          "I did visual task (Scan / Asteroids)",
+                          "Why me?",
+                          `Check ${validRoom} — I'm clear!`,
+                        ],
+                      };
+
+                      const showColors = quickTab !== "remarks";
+                      const showRooms = quickTab === "location" || quickTab === "defense";
+
+                      return (
+                        <div className="rounded-xl border border-cyan-500/30 bg-slate-950/85 p-2 space-y-2">
+                          <div className="flex flex-wrap gap-1">
+                            {tabs.map((t) => (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setQuickTab(t.id)}
+                                className={`rounded-md px-2 py-1 text-[10px] font-black transition-all ${
+                                  quickTab === t.id ? "bg-cyan-400 text-slate-950" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                                }`}
+                              >
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {showColors && aliveBots.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 border-t border-white/10 pt-1.5">
+                              <span className="text-[9px] font-black uppercase text-slate-400 mr-0.5">Player:</span>
+                              {aliveBots.map((b) => (
+                                <button
+                                  key={b.id}
+                                  type="button"
+                                  onClick={() => setQcColor(b.colorName)}
+                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-black border ${
+                                    validColor === b.colorName ? "border-white bg-white/15" : "border-white/10 bg-black/40 opacity-75 hover:opacity-100"
+                                  }`}
+                                  style={{ color: b.colorHex }}
+                                >
+                                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: b.colorHex }} />
+                                  {b.colorName}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {showRooms && namedRooms.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 border-t border-white/10 pt-1.5">
+                              <span className="text-[9px] font-black uppercase text-slate-400 mr-0.5">Room:</span>
+                              {namedRooms.map((rn) => (
+                                <button
+                                  key={rn}
+                                  type="button"
+                                  onClick={() => setQcRoom(rn)}
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold border ${
+                                    validRoom === rn
+                                      ? "border-amber-400 bg-amber-500/25 text-amber-200"
+                                      : "border-white/10 bg-black/40 text-slate-300 hover:bg-slate-800"
+                                  }`}
+                                >
+                                  {rn === au.meeting?.bodyRoom ? `💀 ${rn}` : rn}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-1 border-t border-white/10 pt-1.5">
+                            {phrases[quickTab].map((msg) => (
+                              <button
+                                key={msg}
+                                type="button"
+                                onClick={() => sendPlayerMeetingChat(msg)}
+                                className="truncate rounded-lg border border-white/15 bg-slate-800/90 px-2 py-1.5 text-left text-[10px] font-bold text-slate-100 hover:border-cyan-400 hover:bg-cyan-950/70"
+                                title={msg}
+                              >
+                                {msg}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 )}
               </div>
             </div>

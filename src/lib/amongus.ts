@@ -295,7 +295,23 @@ function addRoomPerimeter(
 function buildSkeldArena(): ArenaBlueprint {
   const S = 2.2;
   const boxes: Box[] = [];
-  const wallColor = "#4b5563";
+  const wallColors: Record<string, string> = {
+    cafeteria: "#5b82b8",
+    medbay: "#38a89d",
+    electrical: "#b58d22",
+    reactor: "#4e4cb8",
+    upper_engine: "#c26d38",
+    lower_engine: "#c26d38",
+    security: "#567396",
+    storage: "#a86432",
+    admin: "#2585b8",
+    weapons: "#2f8f5b",
+    o2: "#249c74",
+    navigation: "#4666c4",
+    shields: "#3a82c9",
+    comms: "#8b52b8",
+  };
+  const hallWallColor = "#6b7f99";
 
   const rooms: AmongUsRoom[] = [
     {
@@ -434,13 +450,14 @@ function buildSkeldArena(): ArenaBlueprint {
       else if (Math.abs(d.x - r.x0) < 0.25) ops.push({ side: "w", center: d.z * S, width: 10.5 });
       else if (Math.abs(d.x - r.x1) < 0.25) ops.push({ side: "e", center: d.z * S, width: 10.5 });
     }
-    addRoomPerimeter(boxes, r.x0 * S, r.x1 * S, r.z0 * S, r.z1 * S, ops, wallColor, 6.2, 1.2);
+    const roomWall = wallColors[r.id] ?? hallWallColor;
+    addRoomPerimeter(boxes, r.x0 * S, r.x1 * S, r.z0 * S, r.z1 * S, ops, roomWall, 6.2, 1.2);
   }
 
-  // Cafeteria Emergency Table pedestal (compact centerpiece) + Storage corner cargo boxes
-  boxes.push({ x: 0, z: -13 * S, w: 3.8, d: 3.8, h: 1.25, y0: 0, kind: "wall", color: "#334155", g: 0, mat: "metal" });
-  boxes.push({ x: -8 * S, z: 37 * S, w: 5.5, d: 5.5, h: 2.8, y0: 0, kind: "wall", color: "#92400e", g: 0, mat: "wood" });
-  boxes.push({ x: 8 * S, z: 26 * S, w: 5.0, d: 5.0, h: 2.6, y0: 0, kind: "wall", color: "#78350f", g: 0, mat: "wood" });
+  // Cafeteria Emergency Table pedestal (classic royal blue) + colorful Storage cargo crates
+  boxes.push({ x: 0, z: -13 * S, w: 3.8, d: 3.8, h: 1.25, y0: 0, kind: "wall", color: "#2563eb", g: 0, mat: "metal" });
+  boxes.push({ x: -8 * S, z: 37 * S, w: 5.5, d: 5.5, h: 2.8, y0: 0, kind: "wall", color: "#dc2626", g: 0, mat: "wood" });
+  boxes.push({ x: 8 * S, z: 26 * S, w: 5.0, d: 5.0, h: 2.6, y0: 0, kind: "wall", color: "#16a34a", g: 0, mat: "wood" });
 
   const scaledRooms = rooms.map((r) => ({
     ...r,
@@ -1362,68 +1379,241 @@ export function sendPlayerMeetingChat(text: string) {
   const p = amongUsRuntime.actors[0];
   const clean = text.trim();
   if (!m || !p || !p.alive || !clean) return;
-  m.chat.push({ id: m.chat.length + 1, sender: p.colorName, colorHex: p.colorHex, text: clean.slice(0, 90) });
+  const playerShort = p.colorName.replace(" (YOU)", "");
+  m.chat.push({ id: m.chat.length + 1, sender: p.colorName, colorHex: p.colorHex, text: clean.slice(0, 110) });
 
-  // Rule-based chat comprehension: bots listen to your accusations, alibis & skip calls and respond!
   const lower = clean.toLowerCase();
-  const isSkipCall = /\b(skip|no proof|wait|save)\b/.test(lower);
-  const isAccuse = /\b(sus|kill|vent|vote|imp|impostor|saw|murder|chase|blame|eject|is it|did it)\b/.test(lower);
-  const isClear = /\b(clear|safe|with me|visual|medbay scan|innocent|trust)\b/.test(lower);
+  const isSkipCall = /\b(skip|no proof|save vote|wait before voting)\b/.test(lower);
+  const isWhereAsk = /\bwhere\b/.test(lower) && !/\bi was\b/.test(lower);
+  const isWhoAsk = /\b(who|any sus|suspect|who did|who are we voting|who is imp)\b/.test(lower);
+  const isSelfCall = /\b(self|self report|caller sus)\b/.test(lower);
+  const isVitalsAsk = /\b(vitals|when did|how long ago)\b/.test(lower);
+  const isPrintsAsk = /\b(cams|cameras|admin|prints|footprints|visitors)\b/.test(lower);
+  const isAccuse = /\b(sus|kill|killed|vent|vented|vote|imp|impostor|saw|murder|chase|chased|followed|blame|eject|faked|faking|lying|liar|cap|if not|did it)\b/.test(lower);
+  const isClear = /\b(clear|safe|with me|together|visual|medbay scan|scan|asteroids|innocent|trust|vouch|not me|why me)\b/.test(lower);
 
-  const mentionedActors = amongUsRuntime.actors.filter(
-    (a) => a.alive && !a.isPlayer && lower.includes(a.colorName.replace(" (YOU)", "").toLowerCase()),
-  );
-  const mentionedRoom = amongUsRuntime.rooms.find(
-    (r) => lower.includes(r.name.toLowerCase()) || (r.name.length > 4 && lower.includes(r.name.toLowerCase().slice(0, 4))),
-  );
+  const actorMatches: { actor: AmongUsActor; idx: number }[] = [];
+  for (const a of amongUsRuntime.actors) {
+    if (a.isPlayer) continue;
+    const short = a.colorName.replace(" (YOU)", "").toLowerCase();
+    const match = new RegExp(`\\b${short}\\b`, "i").exec(lower);
+    if (match) actorMatches.push({ actor: a, idx: match.index });
+  }
+  actorMatches.sort((u, v) => u.idx - v.idx);
+  const mentionedAlive = actorMatches.map((x) => x.actor).filter((a) => a.alive);
 
-  if (isSkipCall && mentionedActors.length === 0) {
-    const crewResponder = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.team === "crewmate");
+  const ROOM_ALIASES: [string, string][] = [
+    ["caf", "Cafeteria"],
+    ["med", "Medbay"],
+    ["elec", "Electrical"],
+    ["reac", "Reactor"],
+    ["sec", "Security"],
+    ["nav", "Navigation"],
+    ["admin", "Admin"],
+    ["stor", "Storage"],
+    ["weap", "Weapons"],
+    ["comms", "Communications"],
+    ["shield", "Shields"],
+    ["upper", "Upper Engine"],
+    ["lower", "Lower Engine"],
+  ];
+  let mentionedRoom = amongUsRuntime.rooms.find(
+    (r) => !r.id.includes("hall") && lower.includes(r.name.toLowerCase()),
+  );
+  if (!mentionedRoom) {
+    for (const [alias, fullName] of ROOM_ALIASES) {
+      if (new RegExp(`\\b${alias}`, "i").test(lower)) {
+        mentionedRoom = amongUsRuntime.rooms.find((r) => r.name === fullName);
+        if (mentionedRoom) break;
+      }
+    }
+  }
+  if (!mentionedRoom) {
+    mentionedRoom = amongUsRuntime.rooms.find(
+      (r) => r.name.length > 4 && lower.includes(r.name.toLowerCase().slice(0, 4)),
+    );
+  }
+
+  const queueReply = (wait: number, senderActor: AmongUsActor, msgText: string) => {
+    if (m.pendingChat.length < 11) {
+      m.pendingChat.push({ wait, sender: senderActor.colorName, colorHex: senderActor.colorHex, text: msgText });
+    }
+  };
+  const findCrew = (excludeId = -1) =>
+    amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.id !== excludeId && a.team === "crewmate") ??
+    amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.id !== excludeId);
+
+  if (isWhereAsk && mentionedAlive.length === 0) {
+    const responder = amongUsRuntime.actors[m.callerId]?.alive && m.callerId !== 0 ? amongUsRuntime.actors[m.callerId]! : findCrew();
+    if (responder) {
+      const reply = m.reason === "body" && m.bodyRoom
+        ? `${m.bodyColorName}'s body was right in ${m.bodyRoom}!`
+        : "Emergency button pressed in Cafeteria — no body yet, share where you were!";
+      queueReply(0.85, responder, reply);
+    }
+  } else if (isSelfCall && m.callerId !== 0 && amongUsRuntime.actors[m.callerId]?.alive) {
+    const callerBot = amongUsRuntime.actors[m.callerId]!;
+    queueReply(
+      0.85,
+      callerBot,
+      callerBot.team === "impostor"
+        ? "Whoa definitely NOT a self report! Why pin it on the reporter?!"
+        : `NOT a self!! I walked up to ${m.bodyColorName} in ${m.bodyRoom ?? "that room"} — check footprints/Vitals!`,
+    );
+    const checker = findCrew(callerBot.id);
+    if (checker) {
+      const sawCallerFar = checker.recentSightings.some((s) => s.color === callerBot.colorName && s.room !== m.bodyRoom);
+      if (sawCallerFar) {
+        queueReply(1.9, checker, `Wait, I actually crossed ${callerBot.colorName} away from ${m.bodyRoom ?? "there"} earlier — doubt it's a self.`);
+      } else {
+        m.suspectWeights.set(callerBot.id, (m.suspectWeights.get(callerBot.id) ?? 0) + 2);
+        queueReply(1.9, checker, `Wait... ${callerBot.colorName} WAS right on top of the body. Kinda sus tbh 🤔`);
+      }
+    }
+  } else if (isVitalsAsk) {
+    const sci = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.role === "scientist") ?? findCrew();
+    if (sci) {
+      const reply = m.bodyRoom
+        ? `${m.bodyColorName} dropped near ${m.bodyRoom} right before the report — whoever's in ${m.bodyRoom} needs an alibi!`
+        : "Nobody's dead on Vitals yet — watch out for solo wanderers!";
+      queueReply(0.9, sci, reply);
+    }
+  } else if (isPrintsAsk) {
+    const det = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.role === "detective") ?? findCrew();
+    if (det) {
+      const sighted = det.recentSightings.slice(-2).map((s) => `${s.color} (${s.room})`);
+      const reply = sighted.length > 0
+        ? `From what I checked on the way: saw ${sighted.join(", ")}. Anyone else near ${m.bodyRoom ?? "there"}?`
+        : `Cams/Admin didn't ping much — keep eyes peeled near ${m.bodyRoom ?? "the hallways"}.`;
+      queueReply(0.9, det, reply);
+    }
+  } else if (isWhoAsk && mentionedAlive.length === 0 && !mentionedRoom) {
+    let topId = -1;
+    let topW = 1;
+    for (const [sid, w] of m.suspectWeights.entries()) {
+      const cand = amongUsRuntime.actors[sid];
+      if (cand && cand.alive && w > topW) { topW = w; topId = sid; }
+    }
+    const responder = findCrew(topId);
+    if (responder) {
+      if (topId >= 0) {
+        const topActor = amongUsRuntime.actors[topId]!;
+        queueReply(0.95, responder, `Most clues point to ${topActor.colorName} right now${m.bodyRoom ? ` (near ${m.bodyRoom})` : ""}!`);
+      } else {
+        queueReply(0.95, responder, "No hard proof yet — share what rooms you were in or let's skip!");
+      }
+    }
+  } else if (isSkipCall && mentionedAlive.length === 0) {
+    const crewResponder = findCrew();
     if (crewResponder) {
-      m.pendingChat.push({ wait: 0.95, sender: crewResponder.colorName, colorHex: crewResponder.colorHex, text: "Fair, let's skip for now and keep eyes on Admin/Cams." });
+      queueReply(0.9, crewResponder, "Fair, let's skip for now and keep eyes on Admin/Cams.");
     }
     for (const [k, v] of m.suspectWeights.entries()) {
       m.suspectWeights.set(k, Math.max(0, v - 1));
     }
-  } else if (mentionedActors.length > 0) {
-    const target = mentionedActors[0]!;
+  } else if (mentionedAlive.length >= 2) {
+    const first = mentionedAlive[0]!;
+    const second = mentionedAlive[1]!;
     if (isClear && !isAccuse) {
-      m.suspectWeights.set(target.id, Math.max(0, (m.suspectWeights.get(target.id) ?? 0) - 2));
-      m.pendingChat.push({ wait: 1.0, sender: target.colorName, colorHex: target.colorHex, text: "Thanks! I'll vouch for you too." });
+      m.suspectWeights.set(first.id, Math.max(0, (m.suspectWeights.get(first.id) ?? 0) - 2));
+      m.suspectWeights.set(second.id, Math.max(0, (m.suspectWeights.get(second.id) ?? 0) - 2));
+      queueReply(0.9, first, `Yep! ${second.colorName} and I have solid alibis.`);
+      queueReply(1.85, second, `Can confirm — ${first.colorName} is safe too!`);
     } else {
-      // Player accused or called out target color!
-      m.suspectWeights.set(target.id, (m.suspectWeights.get(target.id) ?? 0) + (isAccuse ? 3 : 2));
-      const reply =
-        target.team === "impostor"
-          ? `Whoa what?! Stop lying, I was nowhere near ${mentionedRoom?.name ?? m.bodyRoom ?? "there"} — I was in ${target.lastRoom}!`
-          : target.role === "jester"
-            ? "Uh oh... maybe I AM the Jester... go ahead and vote me 👀"
-            : `Not me! Check tasks/Vitals — I was in ${target.lastRoom}!`;
-      m.pendingChat.push({ wait: 0.9, sender: target.colorName, colorHex: target.colorHex, text: reply });
+      m.suspectWeights.set(first.id, (m.suspectWeights.get(first.id) ?? 0) + 2);
+      m.suspectWeights.set(second.id, (m.suspectWeights.get(second.id) ?? 0) + 2);
+      queueReply(0.9, first, `Hold on, don't lump me with ${second.colorName}! I was in ${first.lastRoom}!`);
+      queueReply(1.9, second, `Wait WHAT?! ${first.colorName} was the one acting shady around ${mentionedRoom?.name ?? second.lastRoom}!`);
+    }
+  } else if (mentionedAlive.length === 1) {
+    const target = mentionedAlive[0]!;
+    const isWherePerson = /\b(where is|where was|anyone see|who saw|vouch)\b/.test(lower);
+    if (isWherePerson && !isAccuse) {
+      const spotter = amongUsRuntime.actors.find(
+        (a) => a.alive && !a.isPlayer && a.id !== target.id && a.recentSightings.some((s) => s.color === target.colorName),
+      );
+      if (spotter) {
+        const sg = spotter.recentSightings.find((s) => s.color === target.colorName)!;
+        queueReply(0.95, spotter, `I passed ${target.colorName} near ${sg.room} recently!`);
+      } else {
+        queueReply(0.95, target, `I was right over in ${target.lastRoom} doing tasks!`);
+      }
+    } else if (isClear && !isAccuse) {
+      m.suspectWeights.set(target.id, Math.max(0, (m.suspectWeights.get(target.id) ?? 0) - 2));
+      queueReply(0.95, target, `Thanks ${playerShort}! I'll vouch for you too.`);
+    } else {
+      const strongBoost = /\b(if not|kill|killed|vent|vented|chased|faked|faking)\b/.test(lower) ? 4 : isAccuse ? 3 : 2;
+      m.suspectWeights.set(target.id, (m.suspectWeights.get(target.id) ?? 0) + strongBoost);
+      let defense = `Not me! Check tasks/Vitals — I was in ${target.lastRoom}!`;
+      if (target.role === "jester") {
+        defense = "Uh oh... go ahead and eject me then 👀";
+      } else if (/\bfak(ed|ing)\b/.test(lower)) {
+        defense = `I did NOT fake tasks — it's a multi-step task in ${target.lastRoom}!`;
+      } else if (/\bchase|followed\b/.test(lower)) {
+        defense = `I wasn't chasing you, we were literally heading to the same hallway!`;
+      } else if (/\bvent(ed)?\b/.test(lower)) {
+        defense = target.role === "engineer" ? "Chill I'm Engineer!! Crew can use vents!" : `Zero chance I vented! Check Security cams!`;
+      } else if (target.team === "impostor") {
+        defense = `Stop lying ${playerShort}!! I was nowhere near ${mentionedRoom?.name ?? m.bodyRoom ?? "there"} — I was in ${target.lastRoom}!`;
+      }
+      queueReply(0.85, target, defense);
 
-      // Another crewmate reacts based on their own memory
-      const backup = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.id !== target.id && a.team === "crewmate");
+      const backup = findCrew(target.id);
       if (backup) {
         const sawTarget = backup.recentSightings.some((s) => s.color === target.colorName);
-        const backupMsg = sawTarget
-          ? `Wait, I actually passed ${target.colorName} too — locking my vote on ${target.colorName}.`
-          : `If ${p.colorName.replace(" (YOU)", "")} is sure, I can vote ${target.colorName} — don't throw!`;
-        m.pendingChat.push({ wait: 2.2, sender: backup.colorName, colorHex: backup.colorHex, text: backupMsg });
+        const isIfNot = /\bif not\b/.test(lower);
+        const backupMsg = isIfNot
+          ? `Alright, locking ${target.colorName} — if it's NOT ${target.colorName}, we vote ${playerShort} next!`
+          : sawTarget
+            ? `Wait, I actually passed ${target.colorName} too — locking my vote on ${target.colorName}.`
+            : `If ${playerShort} is sure, I can vote ${target.colorName} — don't throw!`;
+        queueReply(2.0, backup, backupMsg);
       }
     }
-  } else if (mentionedRoom && (lower.includes("i was") || lower.includes("in "))) {
-    const witness = amongUsRuntime.actors.find(
-      (a) => a.alive && !a.isPlayer && a.recentSightings.some((s) => s.color === p.colorName.replace(" (YOU)", "") && s.room === mentionedRoom.name),
-    );
-    if (witness) {
-      m.pendingChat.push({ wait: 1.1, sender: witness.colorName, colorHex: witness.colorHex, text: `Yep, can confirm I saw you in ${mentionedRoom.name}!` });
+  } else if (/\b(i was|in |check)\b/.test(lower) && mentionedRoom) {
+    if (/\bwho was in\b/.test(lower)) {
+      const inThere = amongUsRuntime.actors.filter(
+        (a) => a.alive && !a.isPlayer && (a.lastRoom === mentionedRoom!.name || (a.roomHistory.get(mentionedRoom!.name) ?? -999) >= amongUsRuntime.clock - 18),
+      );
+      if (inThere.length > 0) {
+        queueReply(0.95, inThere[0]!, `I was in ${mentionedRoom.name} just before this!`);
+      } else {
+        const helper = findCrew();
+        if (helper) queueReply(0.95, helper, `Nobody's claiming ${mentionedRoom.name}... super sketchy!`);
+      }
     } else {
-      const checker = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.lastRoom === mentionedRoom.name);
-      if (checker) {
-        m.pendingChat.push({ wait: 1.1, sender: checker.colorName, colorHex: checker.colorHex, text: `Wait... I was in ${mentionedRoom.name} and didn't see you there 🤔` });
-        m.suspectWeights.set(0, (m.suspectWeights.get(0) ?? 0) + 2);
+      const witness = amongUsRuntime.actors.find(
+        (a) => a.alive && !a.isPlayer && a.recentSightings.some((s) => s.color === playerShort && s.room === mentionedRoom!.name),
+      );
+      if (witness) {
+        m.suspectWeights.set(0, Math.max(0, (m.suspectWeights.get(0) ?? 0) - 1));
+        queueReply(1.0, witness, `Yep, can confirm I saw you in ${mentionedRoom.name}!`);
+      } else {
+        const checker = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.lastRoom === mentionedRoom!.name);
+        if (checker) {
+          queueReply(1.0, checker, `Wait... I was in ${mentionedRoom.name} and didn't see you there 🤔`);
+          m.suspectWeights.set(0, (m.suspectWeights.get(0) ?? 0) + 2);
+        } else {
+          const crew = findCrew();
+          if (crew) queueReply(1.0, crew, `Noted — I didn't check ${mentionedRoom.name}, anyone else see ${playerShort}?`);
+        }
       }
     }
+  } else if (isClear) {
+    if (/\b(scan|asteroids|visual|shields)\b/.test(lower)) {
+      m.suspectWeights.set(0, Math.max(0, (m.suspectWeights.get(0) ?? 0) - 1));
+    }
+    const crew = findCrew();
+    if (crew) {
+      const mySus = m.suspectWeights.get(0) ?? 0;
+      const reply = mySus >= 2
+        ? `Hard to clear you right now — you were flagged near ${m.bodyRoom ?? "the scene"}!`
+        : "Gotcha — stay safe and watch each other on tasks.";
+      queueReply(0.95, crew, reply);
+    }
+  } else if (m.pendingChat.length < 3) {
+    const crew = findCrew();
+    if (crew) queueReply(1.1, crew, "Stay grouped in pairs and keep checking tasks/cams!");
   }
 
   syncAmongUsHud();

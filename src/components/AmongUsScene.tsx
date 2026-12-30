@@ -141,25 +141,94 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
   );
 }
 
+function makeSkeldTileTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.34)";
+  ctx.lineWidth = 4;
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+  for (let x = 0; x < 256; x += 64) {
+    for (let y = 0; y < 256; y += 64) {
+      if ((x / 64 + y / 64) % 2 === 0) {
+        ctx.fillRect(x + 4, y + 4, 56, 56);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 const ROOM_PALETTE: Record<string, { floor: string; accent: string }> = {
-  cafeteria: { floor: "#3b4758", accent: "#38bdf8" },
-  medbay: { floor: "#4b7b7d", accent: "#34d399" },
-  electrical: { floor: "#282c34", accent: "#facc15" },
-  reactor: { floor: "#22244a", accent: "#60a5fa" },
-  upper_engine: { floor: "#2b3648", accent: "#38bdf8" },
-  lower_engine: { floor: "#2b3648", accent: "#38bdf8" },
-  security: { floor: "#27303f", accent: "#cbd5e1" },
-  storage: { floor: "#3b3530", accent: "#f59e0b" },
-  admin: { floor: "#1e3a5f", accent: "#22d3ee" },
-  weapons: { floor: "#283548", accent: "#4ade80" },
-  o2: { floor: "#1f4037", accent: "#4ade80" },
-  navigation: { floor: "#1e293b", accent: "#818cf8" },
-  shields: { floor: "#263652", accent: "#38bdf8" },
-  comms: { floor: "#2d3240", accent: "#f472b6" },
+  cafeteria: { floor: "#6c89a8", accent: "#38bdf8" },
+  medbay: { floor: "#4bb8a8", accent: "#34d399" },
+  electrical: { floor: "#525866", accent: "#facc15" },
+  reactor: { floor: "#46498f", accent: "#818cf8" },
+  upper_engine: { floor: "#5a6678", accent: "#fb923c" },
+  lower_engine: { floor: "#5a6678", accent: "#fb923c" },
+  security: { floor: "#4d5e75", accent: "#38bdf8" },
+  storage: { floor: "#8f714c", accent: "#f59e0b" },
+  admin: { floor: "#2f6b99", accent: "#22d3ee" },
+  weapons: { floor: "#3b6e52", accent: "#4ade80" },
+  o2: { floor: "#2f8568", accent: "#34d399" },
+  navigation: { floor: "#3a4c8a", accent: "#a78bfa" },
+  shields: { floor: "#336ba3", accent: "#38bdf8" },
+  comms: { floor: "#684880", accent: "#f472b6" },
 };
+
+function RoomFloorTile({
+  baseTex,
+  cx,
+  cz,
+  w,
+  d,
+  color,
+}: {
+  baseTex: THREE.CanvasTexture;
+  cx: number;
+  cz: number;
+  w: number;
+  d: number;
+  color: string;
+}) {
+  const tex = useMemo(() => {
+    const t = baseTex.clone();
+    t.repeat.set(Math.max(1, Math.round(w / 10)), Math.max(1, Math.round(d / 10)));
+    t.needsUpdate = true;
+    return t;
+  }, [baseTex, w, d]);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return (
+    <mesh rotation-x={-Math.PI / 2} position={[cx, 0.02, cz]} receiveShadow>
+      <planeGeometry args={[w + 1.2, d + 1.2]} />
+      <meshStandardMaterial map={tex} color={color} roughness={0.52} metalness={0.28} />
+    </mesh>
+  );
+}
 
 function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
   const reactorRef = useRef<THREE.Mesh>(null);
+  const baseTileTex = useMemo(() => makeSkeldTileTexture(), []);
+  useEffect(() => () => baseTileTex.dispose(), [baseTileTex]);
   useFrame(({ clock }) => {
     if (reactorRef.current) {
       reactorRef.current.rotation.y = clock.elapsedTime * 1.4;
@@ -167,37 +236,41 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
   });
 
   const S = 2.2;
-  const lightCol = lightsOut ? "#1e293b" : "#e0f2fe";
   const rooms = amongUsRuntime.rooms;
 
   return (
     <group>
-      {/* Room-Fitted Hull Floor Tiles & Ceiling Light Strips (Starfield Void visible outside ship!) */}
+      {/* Colorful Skeld Deck Tiles, Neon Ceiling Bars & Accent Strips */}
       {rooms.map((r) => {
-        const pal = ROOM_PALETTE[r.id] ?? { floor: "#263040", accent: "#64748b" };
+        const pal = ROOM_PALETTE[r.id] ?? { floor: "#5c6f87", accent: "#94a3b8" };
         const w = r.x1 - r.x0;
         const d = r.z1 - r.z0;
+        const isHall = r.id.includes("hall");
         return (
           <group key={r.id}>
-            <mesh rotation-x={-Math.PI / 2} position={[r.cx, 0.02, r.cz]} receiveShadow>
-              <planeGeometry args={[w + 1.2, d + 1.2]} />
-              <meshStandardMaterial color={pal.floor} roughness={0.58} metalness={0.38} />
-            </mesh>
-            {/* Ceiling Support Girder & Light Strip */}
+            <RoomFloorTile baseTex={baseTileTex} cx={r.cx} cz={r.cz} w={w} d={d} color={pal.floor} />
+            {/* Glowing Accent Trim Strip on Floor Center Perimeter */}
+            {!isHall && (
+              <mesh rotation-x={-Math.PI / 2} position={[r.cx, 0.03, r.cz]}>
+                <ringGeometry args={[Math.min(w, d) * 0.3, Math.min(w, d) * 0.32, 4]} />
+                <meshBasicMaterial color={pal.accent} transparent opacity={lightsOut ? 0.14 : 0.48} side={THREE.DoubleSide} toneMapped={false} />
+              </mesh>
+            )}
+            {/* Ceiling Support Girder & Colored Light Strip */}
             <mesh position={[r.cx, 6.25, r.cz]}>
               <boxGeometry args={[Math.min(w - 2, 16), 0.28, 1.4]} />
               <meshStandardMaterial color="#0f172a" metalness={0.7} roughness={0.35} />
             </mesh>
             <mesh position={[r.cx, 6.08, r.cz]}>
-              <boxGeometry args={[Math.min(w - 4, 12), 0.08, 0.6]} />
-              <meshBasicMaterial color={lightCol} transparent opacity={lightsOut ? 0.12 : 0.95} toneMapped={false} />
+              <boxGeometry args={[Math.min(w - 4, 12), 0.09, 0.65]} />
+              <meshBasicMaterial color={lightsOut ? "#1e293b" : pal.accent} transparent opacity={lightsOut ? 0.15 : 0.92} toneMapped={false} />
             </mesh>
-            {!r.id.includes("hall") && <RoomSignBadge name={r.name} x={r.cx} z={r.cz} accent={pal.accent} />}
+            {!isHall && <RoomSignBadge name={r.name} x={r.cx} z={r.cz} accent={pal.accent} />}
           </group>
         );
       })}
 
-      {/* Classic Cafeteria: 4 Outer Blue Round Dining Tables around Emergency Table */}
+      {/* Classic Cafeteria: 4 Vibrant Blue Tables with Pizza Trays & Drinks */}
       {[
         [-8 * S, -20 * S],
         [8 * S, -20 * S],
@@ -207,11 +280,23 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
         <group key={`c-tab-${idx}`} position={[tx, 0, tz]}>
           <mesh position={[0, 1.1, 0]}>
             <cylinderGeometry args={[2.1, 2.2, 0.25, 18]} />
-            <meshStandardMaterial color="#1d4ed8" roughness={0.4} metalness={0.3} />
+            <meshStandardMaterial color="#2563eb" roughness={0.35} metalness={0.25} />
+          </mesh>
+          <mesh position={[0, 1.24, 0]}>
+            <cylinderGeometry args={[1.65, 1.65, 0.04, 18]} />
+            <meshStandardMaterial color="#60a5fa" roughness={0.4} />
+          </mesh>
+          <mesh position={[0.4, 1.28, -0.3]}>
+            <cylinderGeometry args={[0.42, 0.42, 0.06, 12]} />
+            <meshStandardMaterial color="#f59e0b" />
+          </mesh>
+          <mesh position={[-0.5, 1.38, 0.35]}>
+            <cylinderGeometry args={[0.14, 0.11, 0.24, 10]} />
+            <meshStandardMaterial color="#ef4444" />
           </mesh>
           <mesh position={[0, 0.55, 0]}>
             <cylinderGeometry args={[0.45, 0.6, 1.1, 10]} />
-            <meshStandardMaterial color="#334155" />
+            <meshStandardMaterial color="#475569" />
           </mesh>
         </group>
       ))}
@@ -220,23 +305,27 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
       <group position={[-56 * S, 0, 10 * S]}>
         <mesh ref={reactorRef} position={[0, 2.8, 0]}>
           <cylinderGeometry args={[2.0, 2.4, 5.4, 8]} />
-          <meshStandardMaterial color="#1d4ed8" emissive="#38bdf8" emissiveIntensity={lightsOut ? 0.3 : 1.1} wireframe />
+          <meshStandardMaterial color="#38bdf8" emissive="#818cf8" emissiveIntensity={lightsOut ? 0.3 : 1.25} wireframe />
         </mesh>
         <mesh position={[0, 2.8, 0]}>
-          <cylinderGeometry args={[1.1, 1.1, 5.2, 14]} />
+          <cylinderGeometry args={[1.15, 1.15, 5.2, 14]} />
           <meshBasicMaterial color="#67e8f9" toneMapped={false} />
         </mesh>
       </group>
 
-      {/* Upper Engine & Lower Engine Giant Thruster Cores */}
+      {/* Upper Engine & Lower Engine Giant Thruster Cores + Orange Plasma Glow */}
       {[-14 * S, 34 * S].map((ez, i) => (
         <group key={`eng-${i}`} position={[-53 * S, 2.2, ez]}>
           <mesh rotation-z={Math.PI / 2}>
             <cylinderGeometry args={[2.1, 2.6, 4.8, 16]} />
-            <meshStandardMaterial color="#334155" metalness={0.8} roughness={0.25} />
+            <meshStandardMaterial color="#475569" metalness={0.75} roughness={0.25} />
           </mesh>
           <mesh position={[2.5, 0, 0]} rotation-z={Math.PI / 2}>
-            <cylinderGeometry args={[1.5, 1.5, 0.35, 16]} />
+            <cylinderGeometry args={[1.55, 1.55, 0.35, 16]} />
+            <meshBasicMaterial color="#fb923c" toneMapped={false} />
+          </mesh>
+          <mesh position={[-2.5, 0, 0]} rotation-z={Math.PI / 2}>
+            <cylinderGeometry args={[1.35, 1.35, 0.35, 16]} />
             <meshBasicMaterial color="#38bdf8" toneMapped={false} />
           </mesh>
         </group>
@@ -246,25 +335,45 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
       <group position={[-26 * S, 0, 8 * S]}>
         <mesh position={[0, 0.16, 0]}>
           <cylinderGeometry args={[2.4, 2.5, 0.3, 20]} />
-          <meshStandardMaterial color="#0f766e" metalness={0.5} />
+          <meshStandardMaterial color="#14b8a6" metalness={0.45} />
         </mesh>
         <mesh position={[0, 0.35, 0]} rotation-x={-Math.PI / 2}>
           <ringGeometry args={[1.7, 2.3, 24]} />
           <meshBasicMaterial color="#34d399" side={THREE.DoubleSide} toneMapped={false} />
         </mesh>
         {[-5, 5].map((bx, i) => (
-          <mesh key={`bed-${i}`} position={[bx, 0.55, -8]}>
-            <boxGeometry args={[2.2, 0.8, 4.2]} />
-            <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
+          <group key={`bed-${i}`} position={[bx, 0, -8]}>
+            <mesh position={[0, 0.55, 0]}>
+              <boxGeometry args={[2.2, 0.8, 4.2]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.5} />
+            </mesh>
+            <mesh position={[0, 0.98, 0.6]}>
+              <boxGeometry args={[2.1, 0.16, 2.6]} />
+              <meshStandardMaterial color="#38bdf8" roughness={0.6} />
+            </mesh>
+          </group>
+        ))}
+      </group>
+
+      {/* Electrical Hazard Floor Strip & Colorful Breaker LEDs */}
+      <group position={[-25 * S, 0, 21 * S]}>
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.04, 5.2]}>
+          <planeGeometry args={[9.5, 1.1]} />
+          <meshBasicMaterial color="#facc15" side={THREE.DoubleSide} toneMapped={false} />
+        </mesh>
+        {["#ef4444", "#38bdf8", "#facc15", "#22c55e"].map((col, bi) => (
+          <mesh key={`el-led-${bi}`} position={[-2.2 + bi * 1.45, 2.4, -6.2]}>
+            <boxGeometry args={[0.7, 1.6, 0.35]} />
+            <meshBasicMaterial color={col} toneMapped={false} />
           </mesh>
         ))}
       </group>
 
-      {/* Weapons Swivel Gunner Chair & Laser Turret */}
+      {/* Weapons Swivel Gunner Chair & Emerald Targeting Console */}
       <group position={[34 * S, 0, -20 * S]}>
         <mesh position={[0, 0.9, 0]}>
           <boxGeometry args={[3.2, 1.5, 2.4]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.6} />
+          <meshStandardMaterial color="#1e3a2f" metalness={0.55} />
         </mesh>
         <mesh position={[0, 2.0, 0]} rotation-x={-0.3}>
           <cylinderGeometry args={[0.3, 0.4, 3.2, 10]} />
@@ -272,26 +381,46 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
         </mesh>
       </group>
 
-      {/* O2 Bio-Canisters */}
+      {/* O2 Bio-Canisters & Lush Greenery Trees */}
       <group position={[22 * S, 0, 3 * S]}>
         {[-2.2, 2.2].map((ox, i) => (
           <mesh key={`o2-${i}`} position={[ox, 2.1, 0]}>
             <cylinderGeometry args={[1.0, 1.0, 4.2, 12]} />
-            <meshStandardMaterial color="#15803d" emissive="#22c55e" emissiveIntensity={0.25} roughness={0.3} />
+            <meshStandardMaterial color="#16a34a" emissive="#4ade80" emissiveIntensity={0.38} roughness={0.3} />
           </mesh>
         ))}
+        <mesh position={[0, 2.4, 5.2]}>
+          <sphereGeometry args={[1.45, 12, 10]} />
+          <meshStandardMaterial color="#22c55e" roughness={0.7} />
+        </mesh>
       </group>
 
-      {/* Navigation Panoramic Helm Console */}
+      {/* Navigation Panoramic Helm Console & Star-Chart Lights */}
       <group position={[63 * S, 0, 11 * S]}>
         <mesh position={[0, 1.1, 0]}>
           <boxGeometry args={[2.6, 1.8, 6.5]} />
-          <meshStandardMaterial color="#1e293b" metalness={0.7} />
+          <meshStandardMaterial color="#312e81" metalness={0.65} />
         </mesh>
         <mesh position={[-1.35, 1.4, 0]} rotation-y={-Math.PI / 2}>
-          <planeGeometry args={[5.5, 1.1]} />
-          <meshBasicMaterial color="#818cf8" toneMapped={false} />
+          <planeGeometry args={[5.5, 1.2]} />
+          <meshBasicMaterial color="#a78bfa" toneMapped={false} />
         </mesh>
+      </group>
+
+      {/* Shields Hex Core & Communications Waveform Bars */}
+      <group position={[37 * S, 0, 36 * S]}>
+        <mesh position={[0, 1.2, 0]}>
+          <cylinderGeometry args={[1.6, 1.8, 2.2, 6]} />
+          <meshStandardMaterial color="#0284c7" emissive="#38bdf8" emissiveIntensity={0.6} />
+        </mesh>
+      </group>
+      <group position={[21 * S, 0, 48 * S]}>
+        {["#ef4444", "#facc15", "#22c55e", "#ec4899"].map((col, ci) => (
+          <mesh key={`cm-${ci}`} position={[-2.1 + ci * 1.4, 1.2 + (ci % 2) * 0.4, 3.2]}>
+            <boxGeometry args={[0.85, 1.5 + (ci % 2) * 0.7, 0.5]} />
+            <meshBasicMaterial color={col} toneMapped={false} />
+          </mesh>
+        ))}
       </group>
 
       {/* Storage Classic Red Gas Canisters */}
@@ -299,7 +428,7 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
         {[-1.5, 1.5].map((rx, i) => (
           <mesh key={`gas-${i}`} position={[rx, 1.1, 0]}>
             <boxGeometry args={[1.4, 2.2, 1.4]} />
-            <meshStandardMaterial color="#dc2626" roughness={0.4} />
+            <meshStandardMaterial color="#ef4444" roughness={0.35} />
           </mesh>
         ))}
       </group>
@@ -360,9 +489,9 @@ export function AmongUsScene() {
         fog.near = 35;
         fog.far = 175;
       } else {
-        fog.color.set("#0b1326");
-        fog.near = 65;
-        fog.far = 260;
+        fog.color.set("#13203d");
+        fog.near = 88;
+        fog.far = 310;
       }
     }
   });
