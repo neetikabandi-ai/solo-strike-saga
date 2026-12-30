@@ -4140,7 +4140,6 @@ export function damageCarrierTurret(turretId: number, dmg: number): boolean {
   const tur = sc.aaTurrets[turretId];
   if (!tur || tur.destroyed) return false;
   tur.hp = Math.max(0, tur.hp - dmg);
-  sound.hit(false);
   sound.hitmarker(false);
   const st = useGameStore.getState();
   st.markHit();
@@ -4226,7 +4225,6 @@ export function damageSkyCarrierVault(dmg: number): boolean {
     return false;
   }
   sc.vaultHp = Math.max(0, sc.vaultHp - dmg);
-  sound.hit(false);
   sound.hitmarker(false);
   st.markHit();
   st.recordDamageDealt(dmg);
