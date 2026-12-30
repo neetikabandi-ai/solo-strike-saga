@@ -13,7 +13,7 @@ import {
   type AmongUsTaskHud,
   useGameStore,
 } from "../store/useGameStore";
-import { addDynamicBox, clampMap, moveWithCollision, rayBlocked, removeDynamicBox, setCustomWorldBoxes, type Box } from "./world";
+import { addDynamicBox, moveWithCollision, rayBlocked, removeDynamicBox, setCustomWorldBoxes, type Box } from "./world";
 
 export const AMONGUS_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Red", hex: "#ef4444" },
@@ -101,16 +101,15 @@ export type AmongUsActor = {
   abilityCd: number;
   visualPulseUntil: number;
   visualKind: "medbay" | "weapons" | null;
-  // Bot AI
   tasksTotal: number;
   tasksDone: number;
   route: { x: number; z: number; room: string }[];
   pauseUntil: number;
   doingTaskAtSpot: boolean;
-  targetRoom: string;
+  stuckTimer: number;
+  lastProgressPos: THREE.Vector3;
   lastRoom: string;
   lastRoomAt: number;
-  // Memory for meetings
   seenKill: { killerColor: string; room: string; at: number } | null;
   seenVent: { whoColor: string; room: string; at: number } | null;
   seenShapeshift: { whoColor: string; room: string; at: number } | null;
@@ -130,7 +129,7 @@ export type AmongUsBody = {
   z: number;
   diedAt: number;
   viperAcid: boolean;
-  dissolveLeft: number; // 15s -> 0 -> vanished
+  dissolveLeft: number;
   dissolved: boolean;
   noisemakerLeft: number;
   reported: boolean;
@@ -158,8 +157,6 @@ type ArenaBlueprint = {
   arena: AmongUsMapId;
   halfW: number;
   halfD: number;
-  wallColor: string;
-  trimColor: string;
   boxes: Box[];
   rooms: AmongUsRoom[];
   taskSpots: { kind: AmongUsTaskHud["kind"]; label: string; room: string; x: number; z: number; visual?: boolean }[];
@@ -197,7 +194,7 @@ export const amongUsRuntime = {
   doorCd: 8,
   meetingsLeft: 1,
   meetingCd: 15,
-  roleBannerLeft: 4.5,
+  roleBannerLeft: 4.8,
   trackedBotId: null as number | null,
   trackedUntil: -1,
   meeting: null as null | {
@@ -209,21 +206,30 @@ export const amongUsRuntime = {
     bodyColorHex?: string;
     bodyRoom?: string;
     timer: number;
+    discussionLeft: number;
     phase: "voting" | "results";
     resultsTimer: number;
     chat: AmongUsChatMsg[];
-    votes: Map<number, number>; // voterId -> targetId (-1 skip)
+    pendingChat: { wait: number; sender: string; colorHex: string; text: string }[];
+    votes: Map<number, number>;
     ejectText: string | null;
     ejectedId: number | null;
     botVoteCds: Map<number, number>;
+    suspectWeights: Map<number, number>;
   },
   popup: null as AmongUsPopup,
   winner: null as null | { winner: "crewmate" | "impostor" | "jester"; title: string; subtitle: string },
   hudAccum: 0,
-  stepAccum: 0,
   footprintAccum: 0,
   nextId: 1,
 };
+
+function turnAngleToward(cur: number, target: number, maxStep: number): number {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+}
 
 function addRoomPerimeter(
   boxes: Box[],
@@ -234,7 +240,7 @@ function addRoomPerimeter(
   openings: { side: "n" | "s" | "w" | "e"; center: number; width: number }[],
   wallColor: string,
   h = 4.6,
-  t = 1.2,
+  t = 0.9,
 ) {
   const pushSpan = (fixed: number, a: number, b: number, horiz: boolean) => {
     const cuts = openings
@@ -272,8 +278,7 @@ function addRoomPerimeter(
 
 function buildSkeldArena(): ArenaBlueprint {
   const boxes: Box[] = [];
-  const wallColor = "#334155";
-  const trimColor = "#1e293b";
+  const wallColor = "#475569";
 
   const rooms: AmongUsRoom[] = [
     {
@@ -388,18 +393,18 @@ function buildSkeldArena(): ArenaBlueprint {
   for (const r of rooms) {
     const ops: { side: "n" | "s" | "w" | "e"; center: number; width: number }[] = [];
     for (const d of r.doors) {
-      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 5.5 });
-      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 5.5 });
-      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 5.5 });
-      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 5.5 });
+      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 6.4 });
+      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 6.4 });
+      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 6.4 });
+      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 6.4 });
     }
-    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.6, 1.0);
+    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.6, 0.9);
   }
 
-  // Cafeteria central Emergency Table pedestal + Storage crates for sleek cover
-  boxes.push({ x: 0, z: 0, w: 3.4, d: 3.4, h: 1.2, y0: 0, kind: "wall", color: "#475569", g: 0, mat: "metal" });
-  boxes.push({ x: -5, z: 25, w: 3.6, d: 3.6, h: 2.2, y0: 0, kind: "wall", color: "#78350f", g: 0, mat: "wood" });
-  boxes.push({ x: 6, z: 28, w: 3.2, d: 3.2, h: 2.0, y0: 0, kind: "wall", color: "#854d0e", g: 0, mat: "wood" });
+  // Cafeteria Emergency Table pedestal (clear of doorways) + corner Storage boxes
+  boxes.push({ x: 0, z: 0, w: 3.2, d: 3.2, h: 1.15, y0: 0, kind: "wall", color: "#334155", g: 0, mat: "metal" });
+  boxes.push({ x: -7.5, z: 29.5, w: 3.2, d: 3.2, h: 2.0, y0: 0, kind: "wall", color: "#92400e", g: 0, mat: "wood" });
+  boxes.push({ x: 7.5, z: 29.5, w: 3.2, d: 3.2, h: 2.0, y0: 0, kind: "wall", color: "#78350f", g: 0, mat: "wood" });
 
   const taskSpots: ArenaBlueprint["taskSpots"] = [
     { kind: "upload", label: "Upload Cafeteria Data", room: "Cafeteria", x: 10, z: -10 },
@@ -449,20 +454,18 @@ function buildSkeldArena(): ArenaBlueprint {
   ];
 
   const doors: ArenaBlueprint["doors"] = [
-    { room: "Cafeteria West", x: -14, z: 0, w: 1.1, d: 5.5 },
-    { room: "Cafeteria South", x: 0, z: 14, w: 5.5, d: 1.1 },
-    { room: "Medbay", x: -24, z: -10, w: 5.5, d: 1.1 },
-    { room: "Electrical", x: -24, z: 10, w: 5.5, d: 1.1 },
-    { room: "Storage West", x: -14, z: 22, w: 1.1, d: 5.5 },
-    { room: "Security", x: -34, z: 0, w: 1.1, d: 5.5 },
+    { room: "Cafeteria West", x: -14, z: 0, w: 1.0, d: 6.4 },
+    { room: "Cafeteria South", x: 0, z: 14, w: 6.4, d: 1.0 },
+    { room: "Medbay", x: -24, z: -10, w: 6.4, d: 1.0 },
+    { room: "Electrical", x: -24, z: 10, w: 6.4, d: 1.0 },
+    { room: "Storage West", x: -14, z: 22, w: 1.0, d: 6.4 },
+    { room: "Security", x: -34, z: 0, w: 1.0, d: 6.4 },
   ];
 
   return {
     arena: "skeld",
     halfW: 58,
     halfD: 38,
-    wallColor,
-    trimColor,
     boxes,
     rooms,
     taskSpots,
@@ -478,10 +481,8 @@ function buildSkeldArena(): ArenaBlueprint {
 
 function buildMiniBackroomsArena(): ArenaBlueprint {
   const boxes: Box[] = [];
-  const wallColor = "#d6be6b";
-  const trimColor = "#a89249";
+  const wallColor = "#d9c273";
 
-  // Compact 3x3 Backrooms Grid (-48..48 x -48..48)
   const rooms: AmongUsRoom[] = [
     {
       id: "lobby", name: "Main Lobby", x0: -16, x1: 16, z0: -16, z1: 16, cx: 0, cz: 0,
@@ -557,40 +558,40 @@ function buildMiniBackroomsArena(): ArenaBlueprint {
   for (const r of rooms) {
     const ops: { side: "n" | "s" | "w" | "e"; center: number; width: number }[] = [];
     for (const d of r.doors) {
-      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 6.2 });
-      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 6.2 });
-      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 6.2 });
-      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 6.2 });
+      if (Math.abs(d.z - r.z0) < 0.2) ops.push({ side: "n", center: d.x, width: 6.6 });
+      else if (Math.abs(d.z - r.z1) < 0.2) ops.push({ side: "s", center: d.x, width: 6.6 });
+      else if (Math.abs(d.x - r.x0) < 0.2) ops.push({ side: "w", center: d.z, width: 6.6 });
+      else if (Math.abs(d.x - r.x1) < 0.2) ops.push({ side: "e", center: d.z, width: 6.6 });
     }
-    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.8, 1.2);
+    addRoomPerimeter(boxes, r.x0, r.x1, r.z0, r.z1, ops, wallColor, 4.8, 1.0);
   }
 
-  // Interior Backrooms maze columns for sneaky ambushes & cover
-  boxes.push({ x: 0, z: 0, w: 3.4, d: 3.4, h: 1.2, y0: 0, kind: "wall", color: "#854d0e", g: 0, mat: "wood" });
-  boxes.push({ x: -32, z: 32, w: 7, d: 1.4, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
-  boxes.push({ x: 32, z: -32, w: 1.4, d: 7, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
-  boxes.push({ x: 32, z: 32, w: 5.5, d: 5.5, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  // Lobby emergency table + side corner dividers (away from doorway centers!)
+  boxes.push({ x: 0, z: 0, w: 3.2, d: 3.2, h: 1.15, y0: 0, kind: "wall", color: "#854d0e", g: 0, mat: "wood" });
+  boxes.push({ x: -38, z: 24, w: 5.5, d: 1.2, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  boxes.push({ x: 38, z: -24, w: 1.2, d: 5.5, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
+  boxes.push({ x: 38, z: 38, w: 4.2, d: 4.2, h: 4.6, y0: 0, kind: "wall", color: wallColor, g: 0 });
 
   const taskSpots: ArenaBlueprint["taskSpots"] = [
-    { kind: "wires", label: "Fix Breaker Wiring", room: "Breaker Vault", x: -40, z: -6 },
-    { kind: "reactor_seq", label: "Stabilize Generator", room: "North Generator", x: 0, z: -40 },
-    { kind: "medbay", label: "Bio-Alcove Scan", room: "Bio-Alcove", x: 40, z: 0, visual: true },
-    { kind: "upload", label: "Upload Archive Logs", room: "Archive Room", x: 8, z: 40 },
-    { kind: "filter", label: "Clean Duct Filters", room: "Ventilation Ducts", x: 40, z: -40 },
-    { kind: "asteroids", label: "Laser Turret Test", room: "Backrooms Armory", x: 42, z: 42, visual: true },
-    { kind: "shields", label: "Prime Containment", room: "Yellow Maze", x: -40, z: 40, visual: true },
-    { kind: "wires", label: "Reconnect Observation", room: "Observation", x: -40, z: -40 },
-    { kind: "upload", label: "Sync Lobby Terminal", room: "Main Lobby", x: 10, z: -10 },
+    { kind: "wires", label: "Fix Breaker Wiring", room: "Breaker Vault", x: -42, z: -8 },
+    { kind: "reactor_seq", label: "Stabilize Generator", room: "North Generator", x: 0, z: -42 },
+    { kind: "medbay", label: "Bio-Alcove Scan", room: "Bio-Alcove", x: 42, z: 0, visual: true },
+    { kind: "upload", label: "Upload Archive Logs", room: "Archive Room", x: 9, z: 42 },
+    { kind: "filter", label: "Clean Duct Filters", room: "Ventilation Ducts", x: 42, z: -42 },
+    { kind: "asteroids", label: "Laser Turret Test", room: "Backrooms Armory", x: 43, z: 22, visual: true },
+    { kind: "shields", label: "Prime Containment", room: "Yellow Maze", x: -42, z: 42, visual: true },
+    { kind: "wires", label: "Reconnect Observation", room: "Observation", x: -42, z: -42 },
+    { kind: "upload", label: "Sync Lobby Terminal", room: "Main Lobby", x: 11, z: -11 },
   ];
 
   const vents: AmongUsVent[] = [
-    { id: 0, room: "Observation", x: -24, z: -40, links: [1, 2] },
-    { id: 1, room: "Breaker Vault", x: -40, z: 8, links: [0, 2] },
-    { id: 2, room: "Yellow Maze", x: -24, z: 40, links: [0, 1, 3] },
-    { id: 3, room: "Archive Room", x: -10, z: 40, links: [2, 4] },
-    { id: 4, room: "Backrooms Armory", x: 24, z: 40, links: [3, 5] },
-    { id: 5, room: "Bio-Alcove", x: 40, z: -8, links: [4, 6] },
-    { id: 6, room: "Ventilation Ducts", x: 24, z: -40, links: [5, 0] },
+    { id: 0, room: "Observation", x: -24, z: -42, links: [1, 2] },
+    { id: 1, room: "Breaker Vault", x: -42, z: 9, links: [0, 2] },
+    { id: 2, room: "Yellow Maze", x: -24, z: 42, links: [0, 1, 3] },
+    { id: 3, room: "Archive Room", x: -10, z: 42, links: [2, 4] },
+    { id: 4, room: "Backrooms Armory", x: 24, z: 42, links: [3, 5] },
+    { id: 5, room: "Bio-Alcove", x: 42, z: -9, links: [4, 6] },
+    { id: 6, room: "Ventilation Ducts", x: 24, z: -42, links: [5, 0] },
   ];
 
   const cams: AmongUsCam[] = [
@@ -601,27 +602,25 @@ function buildMiniBackroomsArena(): ArenaBlueprint {
   ];
 
   const sabStations: AmongUsSabotageStation[] = [
-    { kind: "lights", slot: "a", room: "Breaker Vault", x: -42, z: 0 },
-    { kind: "reactor", slot: "a", room: "North Generator", x: -10, z: -42 },
-    { kind: "reactor", slot: "b", room: "North Generator", x: 10, z: -42 },
-    { kind: "o2", slot: "a", room: "Ventilation Ducts", x: 40, z: -22 },
-    { kind: "o2", slot: "b", room: "Archive Room", x: -10, z: 32 },
+    { kind: "lights", slot: "a", room: "Breaker Vault", x: -43, z: 0 },
+    { kind: "reactor", slot: "a", room: "North Generator", x: -10, z: -43 },
+    { kind: "reactor", slot: "b", room: "North Generator", x: 10, z: -43 },
+    { kind: "o2", slot: "a", room: "Ventilation Ducts", x: 42, z: -22 },
+    { kind: "o2", slot: "b", room: "Archive Room", x: -10, z: 34 },
     { kind: "comms", slot: "a", room: "Archive Room", x: 10, z: 36 },
   ];
 
   const doors: ArenaBlueprint["doors"] = [
-    { room: "Lobby North", x: 0, z: -16, w: 6.2, d: 1.2 },
-    { room: "Lobby South", x: 0, z: 16, w: 6.2, d: 1.2 },
-    { room: "Lobby West", x: -16, z: 0, w: 1.2, d: 6.2 },
-    { room: "Lobby East", x: 16, z: 0, w: 1.2, d: 6.2 },
+    { room: "Lobby North", x: 0, z: -16, w: 6.6, d: 1.0 },
+    { room: "Lobby South", x: 0, z: 16, w: 6.6, d: 1.0 },
+    { room: "Lobby West", x: -16, z: 0, w: 1.0, d: 6.6 },
+    { room: "Lobby East", x: 16, z: 0, w: 1.0, d: 6.6 },
   ];
 
   return {
     arena: "mini_backrooms",
     halfW: 50,
     halfD: 50,
-    wallColor,
-    trimColor,
     boxes,
     rooms,
     taskSpots,
@@ -648,13 +647,23 @@ export function getAmongUsRoomAt(x: number, z: number): AmongUsRoom {
   return best;
 }
 
-function buildWaypointRoute(fromRoomId: string, toRoomId: string, tx: number, tz: number): { x: number; z: number; room: string }[] {
+function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, toRoomId: string, tx: number, tz: number): { x: number; z: number; room: string }[] {
   const from = amongUsRuntime.roomMap.get(fromRoomId);
   const to = amongUsRuntime.roomMap.get(toRoomId);
   if (!from || !to) return [{ x: tx, z: tz, room: toRoomId }];
-  if (from.id === to.id) return [{ x: tx, z: tz, room: to.name }];
+  const steps: { x: number; z: number; room: string }[] = [];
 
-  // BFS shortest room path through real doorways
+  if (from.id === to.id) {
+    // Route smoothly around central Emergency Table (0,0) inside Cafeteria/Lobby!
+    if ((from.id === "cafeteria" || from.id === "lobby") && (fromX * tx < 0 || fromZ * tz < 0) && Math.abs(fromX - tx) + Math.abs(fromZ - tz) > 6) {
+      const sideX = fromX >= 0 ? 5.8 : -5.8;
+      const sideZ = fromZ >= 0 ? 5.8 : -5.8;
+      steps.push({ x: sideX, z: sideZ, room: from.name });
+    }
+    steps.push({ x: tx, z: tz, room: to.name });
+    return steps;
+  }
+
   const queue: string[] = [from.id];
   const parent = new Map<string, { prev: string; doorX: number; doorZ: number } | null>([[from.id, null]]);
   while (queue.length > 0) {
@@ -669,27 +678,49 @@ function buildWaypointRoute(fromRoomId: string, toRoomId: string, tx: number, tz
       }
     }
   }
-  const steps: { x: number; z: number; room: string }[] = [];
+  const chain: { x: number; z: number; room: string }[] = [];
   let cur: string | undefined = to.id;
   while (cur && cur !== from.id) {
     const link = parent.get(cur);
     if (!link) break;
     const rObj = amongUsRuntime.roomMap.get(cur);
-    steps.push({ x: rObj ? rObj.cx : tx, z: rObj ? rObj.cz : tz, room: rObj?.name ?? cur });
-    steps.push({ x: link.doorX, z: link.doorZ, room: rObj?.name ?? cur });
+    const prevObj = amongUsRuntime.roomMap.get(link.prev);
+    // Add an interior center point after stepping cleanly inside the doorway
+    if (rObj && rObj.id !== to.id) {
+      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorX >= 0 ? 5.5 : -5.5) : rObj.cx;
+      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorZ >= 0 ? 5.5 : -5.5) : rObj.cz;
+      chain.push({ x: offCx, z: offCz, room: rObj.name });
+    }
+    // Step cleanly onto doorway threshold
+    chain.push({ x: link.doorX, z: link.doorZ, room: prevObj?.name ?? cur });
     cur = link.prev;
   }
-  steps.reverse();
-  if (steps.length > 0) {
-    steps[steps.length - 1] = { x: tx, z: tz, room: to.name };
-  } else {
-    steps.push({ x: tx, z: tz, room: to.name });
+  chain.reverse();
+  if ((from.id === "cafeteria" || from.id === "lobby") && chain[0]) {
+    const d0 = chain[0];
+    if (Math.hypot(fromX, fromZ) < 11 && (fromX * d0.x < 0 || fromZ * d0.z < 0)) {
+      chain.unshift({ x: d0.x !== 0 ? Math.sign(d0.x) * 5.8 : 5.8, z: d0.z !== 0 ? Math.sign(d0.z) * 5.8 : 5.8, room: from.name });
+    }
   }
-  return steps;
+  chain.push({ x: tx, z: tz, room: to.name });
+  return chain;
 }
 
 const CREW_SPECIALS: AmongUsRole[] = ["engineer", "scientist", "noisemaker", "tracker", "detective"];
 const IMP_SPECIALS: AmongUsRole[] = ["shapeshifter", "phantom", "viper"];
+
+export function dismissRoleBanner() {
+  if (!amongUsRuntime.active) return;
+  amongUsRuntime.roleBannerLeft = 0;
+  syncAmongUsHud();
+}
+
+export function toggleAmongUsMapPopup() {
+  if (!amongUsRuntime.active || amongUsRuntime.winner || amongUsRuntime.meeting) return;
+  amongUsRuntime.popup = amongUsRuntime.popup?.type === "map" ? null : { type: "map" };
+  if (amongUsRuntime.popup && typeof document !== "undefined") document.exitPointerLock?.();
+  syncAmongUsHud();
+}
 
 export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const st = useGameStore.getState();
@@ -719,26 +750,23 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.doorCd = 10;
   amongUsRuntime.meetingsLeft = 1;
   amongUsRuntime.meetingCd = 14;
-  amongUsRuntime.roleBannerLeft = 4.5;
+  amongUsRuntime.roleBannerLeft = 4.8;
   amongUsRuntime.trackedBotId = null;
   amongUsRuntime.trackedUntil = -1;
   amongUsRuntime.meeting = null;
   amongUsRuntime.popup = null;
   amongUsRuntime.winner = null;
   amongUsRuntime.hudAccum = 0;
-  amongUsRuntime.stepAccum = 0;
   amongUsRuntime.footprintAccum = 0;
 
   const totalPlayers = Math.max(6, Math.min(14, st.amongUsPlayers));
   const impCount = Math.min(Math.max(1, Math.floor(totalPlayers / 3)), st.amongUsImpostors);
   const colors = [...AMONGUS_COLORS].slice(0, totalPlayers);
-  // Shuffle colors so player gets varied colors each run
   for (let i = colors.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [colors[i], colors[j]] = [colors[j]!, colors[i]!];
   }
 
-  // Assign Roles honoring Player Role Preference
   const roles = new Array<AmongUsRole>(totalPlayers).fill("crewmate");
   const pref = st.amongUsRolePref;
   const isPrefImp = pref === "impostor" || pref === "shapeshifter" || pref === "phantom" || pref === "viper";
@@ -755,18 +783,12 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   }
   const impList = Array.from(impIndices);
   impList.forEach((idx, k) => {
-    if (idx === 0 && isPrefImp && pref !== "impostor") {
-      roles[idx] = pref;
-    } else if (k === 0) {
-      roles[idx] = IMP_SPECIALS[Math.floor(Math.random() * IMP_SPECIALS.length)]!;
-    } else if (k === 1) {
-      roles[idx] = Math.random() < 0.75 ? IMP_SPECIALS[(Math.floor(Math.random() * IMP_SPECIALS.length))]! : "impostor";
-    } else {
-      roles[idx] = "viper";
-    }
+    if (idx === 0 && isPrefImp && pref !== "impostor") roles[idx] = pref;
+    else if (k === 0) roles[idx] = IMP_SPECIALS[Math.floor(Math.random() * IMP_SPECIALS.length)]!;
+    else if (k === 1) roles[idx] = Math.random() < 0.75 ? IMP_SPECIALS[Math.floor(Math.random() * IMP_SPECIALS.length)]! : "impostor";
+    else roles[idx] = "viper";
   });
 
-  // Assign Optional Jester
   const jesterEligible = st.amongUsJesterEnabled || isPrefJester;
   let jesterIdx = -1;
   if (jesterEligible && totalPlayers >= 7) {
@@ -785,7 +807,6 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
     }
   }
 
-  // Assign Crewmate Special Roles
   const crewIndices = Array.from({ length: totalPlayers }, (_, i) => i).filter((i) => !impIndices.has(i) && i !== jesterIdx);
   if (isPrefCrew && roles[0] !== "jester") {
     roles[0] = pref === "guardian_angel" ? "crewmate" : pref;
@@ -801,16 +822,15 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
     }
   }
 
-  // Spawn everyone cleanly around the Emergency Table
   amongUsRuntime.actors = colors.map((col, idx) => {
     const ang = (idx / colors.length) * Math.PI * 2;
-    const rSpawn = 6.5;
+    const rSpawn = 6.2;
     const sx = Math.cos(ang) * rSpawn;
     const sz = Math.sin(ang) * rSpawn;
     const role = roles[idx]!;
     const team: AmongUsActor["team"] =
       role === "jester" ? "neutral" : role === "impostor" || role === "shapeshifter" || role === "phantom" || role === "viper" ? "impostor" : "crewmate";
-    const actor: AmongUsActor = {
+    return {
       id: idx,
       isPlayer: idx === 0,
       colorName: idx === 0 ? `${col.name} (YOU)` : col.name,
@@ -828,16 +848,17 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       ventId: null,
       ventStayLeft: 0,
       ventCd: 0,
-      killCd: st.amongUsKillCd * 0.65,
+      killCd: st.amongUsKillCd * 0.75,
       abilityCd: 6,
       visualPulseUntil: -1,
       visualKind: null,
       tasksTotal: team === "crewmate" ? 5 : 0,
       tasksDone: 0,
       route: [],
-      pauseUntil: 1.8 + Math.random() * 2.5,
+      pauseUntil: 0.4 + Math.random() * 1.4,
       doingTaskAtSpot: false,
-      targetRoom: bp.rooms[0]!.id,
+      stuckTimer: 0,
+      lastProgressPos: new THREE.Vector3(sx, 0, sz),
       lastRoom: bp.rooms[0]!.name,
       lastRoomAt: 0,
       seenKill: null,
@@ -846,10 +867,8 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       recentSightings: [],
       roomHistory: new Map([[bp.rooms[0]!.name, 0]]),
     };
-    return actor;
   });
 
-  // Assign 5 interactive Tasks to human player (or fake task markers if Impostor/Jester)
   const shuffledSpots = [...bp.taskSpots].sort(() => Math.random() - 0.5).slice(0, 5);
   amongUsRuntime.playerTasks = shuffledSpots.map((t, i) => ({
     id: i,
@@ -864,6 +883,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
 
   const pActor = amongUsRuntime.actors[0]!;
   playerOutPos.copy(pActor.pos);
+  if (typeof document !== "undefined") document.exitPointerLock?.();
   syncAmongUsHud();
 }
 
@@ -879,7 +899,7 @@ export function getDisplayAppearance(actor: AmongUsActor): { name: string; color
 
 function getEffectiveSightDist(actor: AmongUsActor): number {
   if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 9.5;
-  return 24;
+  return 22;
 }
 
 function checkWinConditions() {
@@ -904,11 +924,11 @@ function checkWinConditions() {
     return;
   }
   if (aliveImp <= 0) {
-    finishAmongUsMatch("crewmate", "CREWMATES VICTORY!", "Every Impostor has been ejected into the void!");
+    finishAmongUsMatch("crewmate", "CREWMATES VICTORY!", "Every Impostor has been ejected into space!");
     return;
   }
   if (aliveImp >= aliveCrew + amongUsRuntime.actors.filter((a) => a.alive && a.team === "neutral").length) {
-    finishAmongUsMatch("impostor", "IMPOSTORS VICTORY!", "Impostors outnumbered the remaining Crewmates!");
+    finishAmongUsMatch("impostor", "IMPOSTORS VICTORY!", "Impostors overwhelmed the remaining Crewmates!");
   }
 }
 
@@ -994,9 +1014,8 @@ export function fixSabotageSlot(slot: "a" | "b") {
 export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): boolean {
   if (!killer.alive || !target.alive || killer.id === target.id || target.team === "impostor") return false;
   if (killer.killCd > 0 || killer.ventId !== null || target.ventId !== null) return false;
-  if (amongUsRuntime.clock < killer.invisibleUntil) return false; // Phantom must uncloak!
+  if (amongUsRuntime.clock < killer.invisibleUntil) return false;
 
-  // Guardian Angel shield block check!
   if (amongUsRuntime.clock < target.shieldUntil) {
     killer.killCd = useGameStore.getState().amongUsKillCd * 0.5;
     target.shieldUntil = -1;
@@ -1015,7 +1034,6 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
   const killApp = getDisplayAppearance(killer);
   const room = getAmongUsRoomAt(target.pos.x, target.pos.z);
 
-  // Move killer slightly onto kill spot like classic Among Us
   killer.pos.x = target.pos.x;
   killer.pos.z = target.pos.z;
 
@@ -1047,18 +1065,17 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     useGameStore.getState().pushFeed(`📢 NOISEMAKER ALERT! ${body.colorName}'s distress siren is ringing in ${room.name}!`);
   }
 
-  // Become Guardian Angel if a Crewmate dies & no Guardian Angel yet
   if (target.team === "crewmate" && !amongUsRuntime.actors.some((a) => a.role === "guardian_angel")) {
     target.role = "guardian_angel";
     target.abilityCd = 8;
     if (target.isPlayer) {
-      useGameStore.getState().pushFeed("🪽 You fell in battle and awakened as a GUARDIAN ANGEL! Press [T] near teammates to Shield them!");
+      useGameStore.getState().pushFeed("🪽 You fell and awakened as GUARDIAN ANGEL! Press [T] near teammates to Shield them!");
     }
   }
 
   if (target.isPlayer) {
     sound.hurt(false);
-    useGameStore.getState().pushFeed(`☠ You were eliminated by ${killer.colorName}! Finish Ghost Tasks or watch!`);
+    useGameStore.getState().pushFeed(`☠ Eliminated by ${killer.colorName}! Complete Ghost Tasks through walls!`);
   } else if (killer.isPlayer) {
     sound.elim();
     useGameStore.getState().pushFeed(`🗡 Eliminated ${body.colorName}${killer.role === "viper" ? " (Viper Acid dissolving in 15s!)" : ""}`);
@@ -1087,12 +1104,11 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   if (reason === "emergency" && (amongUsRuntime.sabotage || amongUsRuntime.meetingCd > 0)) return;
   if (body) body.reported = true;
   amongUsRuntime.popup = null;
-  amongUsRuntime.sabotage = null; // Meeting clears active sabotages cleanly except resetting states
+  amongUsRuntime.sabotage = null;
   for (const d of amongUsRuntime.doors) {
     d.closedLeft = 0;
     if (d.box) { removeDynamicBox(d.box); d.box = null; }
   }
-  // Reset positions around the Cafeteria / Lobby Emergency Table
   const n = amongUsRuntime.actors.length;
   amongUsRuntime.actors.forEach((a, idx) => {
     a.ventId = null;
@@ -1102,74 +1118,77 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     a.route = [];
     if (a.alive) {
       const ang = (idx / Math.max(1, n)) * Math.PI * 2;
-      a.pos.set(Math.cos(ang) * 6.5, 0, Math.sin(ang) * 6.5);
+      a.pos.set(Math.cos(ang) * 6.2, 0, Math.sin(ang) * 6.2);
       a.yaw = ang + Math.PI;
     }
   });
   amongUsRuntime.bodies = [];
   amongUsRuntime.footprints = [];
 
-  // Build AI testimony chat based on real observed evidence!
   const chat: AmongUsChatMsg[] = [];
-  let chatId = 1;
+  const pendingChat: { wait: number; sender: string; colorHex: string; text: string }[] = [];
   const callerName = caller.colorName;
   if (reason === "body" && body) {
-    chat.push({ id: chatId++, sender: callerName, colorHex: caller.colorHex, text: `Dead body (${body.colorName}) reported in ${body.room}!` });
+    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Body (${body.colorName}) reported in ${body.room}!` });
   } else {
-    chat.push({ id: chatId++, sender: callerName, colorHex: caller.colorHex, text: `Called an Emergency Meeting at the table!` });
+    chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Called an Emergency Meeting! Who's acting sus?` });
   }
 
-  const suspects = new Map<number, number>(); // actorId -> suspicion weight
-  for (const bot of amongUsRuntime.actors) {
-    if (!bot.alive || bot.isPlayer) continue;
+  const suspectWeights = new Map<number, number>();
+  const speakingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
+  let msgDelay = 1.1;
+
+  for (const bot of speakingBots) {
     let line = "";
     if (bot.team === "crewmate") {
-      if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 28) {
-        line = `I SAW ${bot.seenKill.killerColor} kill right inside ${bot.seenKill.room}!! Vote ${bot.seenKill.killerColor}!`;
+      if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 30) {
+        line = `I SAW ${bot.seenKill.killerColor} kill in ${bot.seenKill.room}!! Vote ${bot.seenKill.killerColor}!`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenKill!.killerColor);
-        if (blamed && blamed.alive) suspects.set(blamed.id, (suspects.get(blamed.id) ?? 0) + 5);
-      } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 25) {
+        if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
+      } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 26) {
         line = `${bot.seenVent.whoColor} vented near ${bot.seenVent.room}!`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
-        if (blamed && blamed.alive) suspects.set(blamed.id, (suspects.get(blamed.id) ?? 0) + 3);
+        if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
       } else if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 28) {
-        line = `WATCH OUT! Someone Shapeshifted in ${bot.seenShapeshift.room}!`;
+        line = `Someone Shapeshifted near ${bot.seenShapeshift.room}! Watch out for fake IDs!`;
       } else if (bot.role === "scientist" && body) {
         const ago = Math.max(1, Math.round(amongUsRuntime.clock - body.diedAt));
         line = `Scientist Vitals: ${body.colorName} died ${ago}s ago!`;
       } else if (bot.role === "detective" && body) {
         const recent = body.visitors.filter((v) => v !== body.colorName).slice(-2);
-        line = recent.length > 0 ? `Forensics: ${recent.join(" & ")} visited ${body.room} near death!` : `No clear prints in ${body.room}.`;
-      } else if (bot.recentSightings.length > 0 && Math.random() < 0.7) {
+        line = recent.length > 0 ? `Detective Forensics: ${recent.join(" & ")} passed through ${body.room}!` : `No prints found near ${body.room}.`;
+      } else if (bot.recentSightings.length > 0 && Math.random() < 0.72) {
         const s = bot.recentSightings[bot.recentSightings.length - 1]!;
-        line = `I was in ${bot.lastRoom}; saw ${s.color} around ${s.room}.`;
-      } else {
-        line = `I was doing tasks in ${bot.lastRoom}. Any leads?`;
+        line = `I was in ${bot.lastRoom} — passed ${s.color} around ${s.room}.`;
+      } else if (pendingChat.length < 4) {
+        line = `Doing tasks in ${bot.lastRoom}. Any suspects yet?`;
       }
     } else if (bot.role === "jester") {
-      line = `Uhh... I was totally NOT near ${body?.room ?? "Vent"}... don't look at me 👀`;
+      line = `Uhh... why are we looking near ${body?.room ?? "Vents"}? Definitely wasn't me 👀`;
     } else {
-      // Impostor alibi + occasional blame deflect
-      if (Math.random() < 0.35 && bot.recentSightings.length > 0) {
+      if (Math.random() < 0.4 && bot.recentSightings.length > 0) {
         const frame = bot.recentSightings[0]!;
-        line = `Pretty sure I saw ${frame.color} acting sus near ${body?.room ?? frame.room}.`;
+        line = `I saw ${frame.color} lurking near ${body?.room ?? frame.room}... pretty sus.`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === frame.color);
-        if (blamed && blamed.alive && blamed.team !== "impostor") suspects.set(blamed.id, (suspects.get(blamed.id) ?? 0) + 1);
-      } else {
-        line = `I was nowhere near ${body?.room ?? "there"} — busy in ${bot.lastRoom}.`;
+        if (blamed && blamed.alive && blamed.team !== "impostor") suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
+      } else if (pendingChat.length < 6) {
+        line = `I was clear on the other side in ${bot.lastRoom}.`;
       }
     }
-    if (chat.length < 9 && line) {
-      chat.push({ id: chatId++, sender: bot.colorName, colorHex: bot.colorHex, text: line });
+    if (line && pendingChat.length < 7) {
+      pendingChat.push({ wait: msgDelay, sender: bot.colorName, colorHex: bot.colorHex, text: line });
+      msgDelay += 1.4 + Math.random() * 1.3;
     }
   }
 
+  // Spread bot voting times realistically across 2s..22s AFTER 6s discussion unlocks!
   const botVoteCds = new Map<number, number>();
-  for (const a of amongUsRuntime.actors) {
-    if (a.alive && !a.isPlayer) botVoteCds.set(a.id, 1.8 + Math.random() * 6.5);
-  }
+  const livingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
+  livingBots.forEach((a, orderIdx) => {
+    const spread = 2.2 + (orderIdx / Math.max(1, livingBots.length)) * 18.5 + Math.random() * 2.2;
+    botVoteCds.set(a.id, spread);
+  });
 
-  // Store suspects bias subtly via meeting votes logic later
   amongUsRuntime.meeting = {
     reason,
     callerId: caller.id,
@@ -1178,14 +1197,17 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     bodyColorName: body?.colorName,
     bodyColorHex: body?.colorHex,
     bodyRoom: body?.room,
-    timer: 32,
+    timer: 38,
+    discussionLeft: 6,
     phase: "voting",
     resultsTimer: 0,
     chat,
+    pendingChat,
     votes: new Map(),
     ejectText: null,
     ejectedId: null,
     botVoteCds,
+    suspectWeights,
   };
 
   if (typeof document !== "undefined") document.exitPointerLock?.();
@@ -1195,7 +1217,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
 
 export function castAmongUsVote(voterId: number, targetId: number) {
   const m = amongUsRuntime.meeting;
-  if (!m || m.phase !== "voting") return;
+  if (!m || m.phase !== "voting" || m.discussionLeft > 0) return;
   const voter = amongUsRuntime.actors[voterId];
   if (!voter || !voter.alive || m.votes.has(voterId)) return;
   m.votes.set(voterId, targetId);
@@ -1281,13 +1303,13 @@ export function completePlayerTask(taskId: number) {
 }
 
 export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | "task" | "ability" | "emergency" | "sab_fix" | "cam_switch", extra?: number) {
-  if (!amongUsRuntime.active || amongUsRuntime.winner) return;
+  if (!amongUsRuntime.active || amongUsRuntime.winner || amongUsRuntime.meeting || amongUsRuntime.roleBannerLeft > 0) return;
   const p = amongUsRuntime.actors[0];
   if (!p) return;
 
   if (action === "kill") {
     if (p.role === "tracker" && p.alive) {
-      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 5.5);
+      const target = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) <= 5.8);
       if (target && p.abilityCd <= 0) {
         amongUsRuntime.trackedBotId = target.id;
         amongUsRuntime.trackedUntil = amongUsRuntime.clock + 25;
@@ -1300,7 +1322,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     }
     if (p.team !== "impostor" || !p.alive) return;
     let best: AmongUsActor | null = null;
-    let bestD = 4.6;
+    let bestD = 4.8;
     for (const a of amongUsRuntime.actors) {
       if (!a.alive || a.id === 0 || a.team === "impostor") continue;
       const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
@@ -1314,7 +1336,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     if (!p.alive) return;
     for (const b of amongUsRuntime.bodies) {
       if (b.dissolved || b.reported) continue;
-      if (Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 6.5) {
+      if (Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 6.8) {
         startAmongUsMeeting(p, "body", b);
         return;
       }
@@ -1333,7 +1355,6 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         }
         return;
       }
-      // Hop out of vent
       p.ventId = null;
       p.ventCd = p.role === "engineer" ? 20 : 2;
       sound.gliderDeploy();
@@ -1342,12 +1363,11 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
     }
     if (p.ventCd > 0) return;
     for (const v of amongUsRuntime.vents) {
-      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.2) {
+      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.4) {
         p.ventId = v.id;
         p.ventStayLeft = p.role === "engineer" ? 12 : 999;
         p.pos.set(v.x, 0, v.z);
         sound.uiClick();
-        // Witness check for venting!
         const app = getDisplayAppearance(p);
         const r = getAmongUsRoomAt(v.x, v.z);
         for (const w of amongUsRuntime.actors) {
@@ -1361,44 +1381,36 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
       }
     }
   } else if (action === "task") {
-    if (!p.alive) {
-      // Ghosts can still complete their tasks!
-    }
     if (p.ventId !== null) return;
-    // Check Sabotage repair station first
     if (amongUsRuntime.sabotage && p.alive) {
       for (const s of amongUsRuntime.sabStations) {
-        if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.2) {
+        if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.5) {
           fixSabotageSlot(s.slot);
           return;
         }
       }
     }
-    // Emergency button
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.0) {
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.2) {
       if (amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0) {
         amongUsRuntime.meetingsLeft--;
         startAmongUsMeeting(p, "emergency");
         return;
       }
     }
-    // Admin Table
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.0) {
-      amongUsRuntime.popup = { type: "admin" };
-      if (typeof document !== "undefined") document.exitPointerLock?.();
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.2) {
+      amongUsRuntime.popup = amongUsRuntime.popup?.type === "admin" ? null : { type: "admin" };
+      if (amongUsRuntime.popup && typeof document !== "undefined") document.exitPointerLock?.();
       syncAmongUsHud();
       return;
     }
-    // Security Cams
-    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.0) {
-      amongUsRuntime.popup = { type: "cameras", camIdx: 0 };
-      if (typeof document !== "undefined") document.exitPointerLock?.();
+    if (p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.2) {
+      amongUsRuntime.popup = amongUsRuntime.popup?.type === "cameras" ? null : { type: "cameras", camIdx: 0 };
+      if (amongUsRuntime.popup && typeof document !== "undefined") document.exitPointerLock?.();
       syncAmongUsHud();
       return;
     }
-    // Open matching task popup
     for (const t of amongUsRuntime.playerTasks) {
-      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.0) {
+      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.2) {
         if (p.team === "crewmate" || p.role === "jester") {
           amongUsRuntime.popup = { type: "task", taskId: t.id, kind: t.kind, label: t.label, room: t.room };
           if (typeof document !== "undefined") document.exitPointerLock?.();
@@ -1417,6 +1429,9 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         p.disguiseUntil = -1;
         p.disguisedAsId = null;
         amongUsRuntime.vfx.push({ kind: "shift", x: p.pos.x, y: 1.2, z: p.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.0 });
+        syncAmongUsHud();
+      } else if (amongUsRuntime.popup?.type === "morph") {
+        amongUsRuntime.popup = null;
         syncAmongUsHud();
       } else if (p.abilityCd <= 0) {
         amongUsRuntime.popup = { type: "morph" };
@@ -1445,6 +1460,11 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         syncAmongUsHud();
       }
     } else if (p.role === "detective" && p.alive) {
+      if (amongUsRuntime.popup?.type === "forensics") {
+        amongUsRuntime.popup = null;
+        syncAmongUsHud();
+        return;
+      }
       const nearBody = amongUsRuntime.bodies.find((b) => !b.dissolved && Math.hypot(b.x - p.pos.x, b.z - p.pos.z) <= 7.5);
       if (nearBody) {
         amongUsRuntime.popup = {
@@ -1454,7 +1474,7 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
             colorHex: nearBody.colorHex,
             room: nearBody.room,
             ageSec: Math.max(1, Math.round(amongUsRuntime.clock - nearBody.diedAt)),
-            killerHint: nearBody.viperAcid ? "Corrosive Viper Venom detected — Footprints lit for 10s!" : "Sharp blade strike — Glowing killer footprints lit near body!",
+            killerHint: nearBody.viperAcid ? "Corrosive Viper Venom detected — Footprints lit!" : "Sharp blade strike — Glowing killer footprints lit!",
             visitors: nearBody.visitors.slice(-5),
           },
         };
@@ -1468,9 +1488,12 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
         p.abilityCd = 28;
         amongUsRuntime.vfx.push({ kind: "shield", x: friend.pos.x, y: 1.4, z: friend.pos.z, color: "#38bdf8", expiresAt: amongUsRuntime.clock + 1.2 });
         sound.consumableDone("shield");
-        useGameStore.getState().pushFeed(`🪽 Shielded ${friend.colorName} for 6 seconds!`);
+        useGameStore.getState().pushFeed(`🪽 Shielded ${friend.colorName} for 6s!`);
         syncAmongUsHud();
       }
+    } else {
+      // Fallback: Crewmate pressing [T] toggles Tactical Map cleanly instead of BR menu!
+      toggleAmongUsMapPopup();
     }
   } else if (action === "emergency") {
     if (p.team === "impostor" && p.alive) {
@@ -1509,7 +1532,17 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   if (!amongUsRuntime.active || amongUsRuntime.winner) return;
   amongUsRuntime.clock += dt;
 
-  // Sync human actor pos & room tracking
+  // Hold actors in dramatic freeze during Start Role Reveal intro screen
+  if (amongUsRuntime.roleBannerLeft > 0) {
+    amongUsRuntime.roleBannerLeft = Math.max(0, amongUsRuntime.roleBannerLeft - dt);
+    amongUsRuntime.hudAccum += dt;
+    if (amongUsRuntime.hudAccum >= 0.1 || amongUsRuntime.roleBannerLeft <= 0) {
+      amongUsRuntime.hudAccum = 0;
+      syncAmongUsHud();
+    }
+    return;
+  }
+
   const p = amongUsRuntime.actors[0];
   if (p) {
     p.pos.x = THREE.MathUtils.clamp(playerPos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
@@ -1531,33 +1564,63 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     p.roomHistory.set(pr, amongUsRuntime.clock);
   }
 
-  // Handle Meeting Timer + AI Voting
+  // Meeting Phase (Staggered Chat & Staggered Realistic Bot Voting)
   if (amongUsRuntime.meeting) {
     const m = amongUsRuntime.meeting;
     if (m.phase === "voting") {
-      m.timer = Math.max(0, m.timer - dt);
-      for (const a of amongUsRuntime.actors) {
-        if (!a.alive || a.isPlayer || m.votes.has(a.id)) continue;
-        const left = (m.botVoteCds.get(a.id) ?? 2) - dt;
-        m.botVoteCds.set(a.id, left);
-        if (left <= 0) {
-          // Vote logic based on testimony/witnessing
-          let voteTarget = -1; // skip
-          if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 30) {
-            const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
-            if (k) voteTarget = k.id;
-          } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 26) {
-            const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
-            if (v) voteTarget = v.id;
-          } else if (a.team === "impostor" && Math.random() < 0.45) {
-            const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
-            if (nonImps.length > 0) voteTarget = nonImps[Math.floor(Math.random() * nonImps.length)]!.id;
-          } else if (Math.random() < 0.28) {
-            // Look for someone blamed in chat or jester bait
-            const jester = amongUsRuntime.actors.find((x) => x.alive && x.role === "jester");
-            if (jester && Math.random() < 0.35) voteTarget = jester.id;
+      if (m.discussionLeft > 0) {
+        m.discussionLeft = Math.max(0, m.discussionLeft - dt);
+      } else {
+        m.timer = Math.max(0, m.timer - dt);
+      }
+
+      // Drip AI chat testimonies progressively over time
+      const delivered: number[] = [];
+      m.pendingChat.forEach((pc, idx) => {
+        pc.wait -= dt;
+        if (pc.wait <= 0) {
+          m.chat.push({ id: m.chat.length + 1, sender: pc.sender, colorHex: pc.colorHex, text: pc.text });
+          delivered.push(idx);
+        }
+      });
+      for (let i = delivered.length - 1; i >= 0; i--) {
+        m.pendingChat.splice(delivered[i]!, 1);
+      }
+
+      // Bots ONLY begin casting staggered votes once discussion timer finishes!
+      if (m.discussionLeft <= 0) {
+        for (const a of amongUsRuntime.actors) {
+          if (!a.alive || a.isPlayer || m.votes.has(a.id)) continue;
+          const left = (m.botVoteCds.get(a.id) ?? 4) - dt;
+          m.botVoteCds.set(a.id, left);
+          if (left <= 0) {
+            let voteTarget = -1;
+            if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 30) {
+              const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
+              if (k) voteTarget = k.id;
+            } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 26) {
+              const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
+              if (v) voteTarget = v.id;
+            } else if (a.team === "crewmate") {
+              let bestSus = 0;
+              let bestId = -1;
+              for (const [sid, w] of m.suspectWeights.entries()) {
+                const cand = amongUsRuntime.actors[sid];
+                if (cand && cand.alive && sid !== a.id && w > bestSus) { bestSus = w; bestId = sid; }
+              }
+              if (bestId >= 0 && Math.random() < 0.72) voteTarget = bestId;
+              else if (Math.random() < 0.14) {
+                const jester = amongUsRuntime.actors.find((x) => x.alive && x.role === "jester");
+                if (jester) voteTarget = jester.id;
+              }
+            } else if (a.team === "impostor") {
+              const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
+              if (nonImps.length > 0 && Math.random() < 0.55) {
+                voteTarget = nonImps[Math.floor(Math.random() * nonImps.length)]!.id;
+              }
+            }
+            castAmongUsVote(a.id, voteTarget);
           }
-          castAmongUsVote(a.id, voteTarget);
         }
       }
       if (m.timer <= 0) resolveAmongUsVotes();
@@ -1571,7 +1634,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           if (a.team === "impostor") a.killCd = Math.max(a.killCd, useGameStore.getState().amongUsKillCd * 0.7);
         }
         if (ej && ej.role === "jester") {
-          finishAmongUsMatch("jester", "JESTER VICTORY!", `${ej.colorName} tricked the entire lobby into ejecting them!`);
+          finishAmongUsMatch("jester", "JESTER VICTORY!", `${ej.colorName} tricked everyone into voting them out!`);
           return;
         }
         checkWinConditions();
@@ -1585,12 +1648,10 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     return;
   }
 
-  amongUsRuntime.roleBannerLeft = Math.max(0, amongUsRuntime.roleBannerLeft - dt);
   amongUsRuntime.sabotageCd = Math.max(0, amongUsRuntime.sabotageCd - dt);
   amongUsRuntime.doorCd = Math.max(0, amongUsRuntime.doorCd - dt);
   amongUsRuntime.meetingCd = Math.max(0, amongUsRuntime.meetingCd - dt);
 
-  // Update doors
   for (const door of amongUsRuntime.doors) {
     if (door.closedLeft > 0) {
       door.closedLeft = Math.max(0, door.closedLeft - dt);
@@ -1601,7 +1662,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
-  // Update Viper dissolving bodies & Noisemaker beacons
   for (const b of amongUsRuntime.bodies) {
     if (b.dissolved) continue;
     if (b.noisemakerLeft > 0) b.noisemakerLeft = Math.max(0, b.noisemakerLeft - dt);
@@ -1614,7 +1674,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
-  // Footprints for killer & Detective sight + expire old VFX
   amongUsRuntime.footprintAccum += dt;
   if (amongUsRuntime.footprintAccum >= 0.35) {
     amongUsRuntime.footprintAccum = 0;
@@ -1627,7 +1686,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   amongUsRuntime.footprints = amongUsRuntime.footprints.filter((f) => f.expiresAt > amongUsRuntime.clock);
   amongUsRuntime.vfx = amongUsRuntime.vfx.filter((v) => v.expiresAt > amongUsRuntime.clock);
 
-  // Sabotage timer check
   if (amongUsRuntime.sabotage) {
     const sab = amongUsRuntime.sabotage;
     if (sab.kind === "reactor" || sab.kind === "o2") {
@@ -1639,8 +1697,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
-  // Update AI Bots
-  const playerTeamImp = p?.team === "impostor";
+  // Update Smart AI Bots
   for (const bot of amongUsRuntime.actors) {
     if (bot.isPlayer) continue;
     bot.killCd = Math.max(0, bot.killCd - dt);
@@ -1648,7 +1705,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     bot.ventCd = Math.max(0, bot.ventCd - dt);
 
     if (!bot.alive) {
-      // Guardian Angel Ghost AI: shield Crewmates occasionally!
       if (bot.role === "guardian_angel" && bot.abilityCd <= 0) {
         const ally = amongUsRuntime.actors.find((x) => x.alive && x.team === "crewmate");
         if (ally) {
@@ -1656,7 +1712,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.abilityCd = 32;
         }
       }
-      // Dead Crewmate bots slowly finish remaining ghost tasks
       if (bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal && amongUsRuntime.clock >= bot.pauseUntil) {
         bot.pauseUntil = amongUsRuntime.clock + 16 + Math.random() * 10;
         bot.tasksDone++;
@@ -1670,11 +1725,10 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     bot.lastRoomAt = amongUsRuntime.clock;
     bot.roomHistory.set(curRoom.name, amongUsRuntime.clock);
 
-    // Record sightings of nearby players
     const sight = getEffectiveSightDist(bot);
     for (const other of amongUsRuntime.actors) {
       if (other.id === bot.id || !other.alive || other.ventId !== null || amongUsRuntime.clock < other.invisibleUntil) continue;
-      if (Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z) <= sight * 0.7) {
+      if (Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z) <= sight * 0.72) {
         const app = getDisplayAppearance(other);
         const last = bot.recentSightings[bot.recentSightings.length - 1];
         if (!last || last.color !== app.colorName || curRoom.name !== last.room) {
@@ -1684,7 +1738,6 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
-    // Report dead bodies if Crewmate or Jester/sneaky Impostor
     if (bot.team === "crewmate") {
       for (const b of amongUsRuntime.bodies) {
         if (b.dissolved || b.reported) continue;
@@ -1701,13 +1754,13 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
-    // Impostor AI Sabotage + Special Abilities + Kill Logic
+    // Impostor AI Stealth, Stalking, Sabotage & Kill
     if (bot.team === "impostor") {
-      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.15) {
+      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.14) {
         const sabKinds: AmongUsSabotageKind[] = ["lights", "reactor", "o2", "comms"];
         triggerSabotage(sabKinds[Math.floor(Math.random() * sabKinds.length)]!);
       }
-      if (bot.role === "shapeshifter" && bot.abilityCd <= 0 && Math.random() < dt * 0.12) {
+      if (bot.role === "shapeshifter" && bot.abilityCd <= 0 && Math.random() < dt * 0.15) {
         const livingNonImps = amongUsRuntime.actors.filter((a) => a.alive && a.team !== "impostor");
         if (livingNonImps.length > 0) {
           const pick = livingNonImps[Math.floor(Math.random() * livingNonImps.length)]!;
@@ -1718,31 +1771,32 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       }
       if (bot.killCd <= 0 && bot.ventId === null) {
-        const prey = amongUsRuntime.actors.find((a) => a.alive && a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 3.6);
+        const prey = amongUsRuntime.actors.find((a) => a.alive && a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 3.8);
         if (prey) {
           const witnesses = amongUsRuntime.actors.filter(
-            (w) => w.alive && w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < (amongUsRuntime.sabotage?.kind === "lights" ? 8 : 16),
+            (w) => w.alive && w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < (amongUsRuntime.sabotage?.kind === "lights" ? 7.5 : 14),
           ).length;
-          if (witnesses === 0 || (prey.isPlayer && Math.random() < 0.45)) {
-            attemptKillActor(bot, prey);
-            if (bot.role === "phantom" && bot.abilityCd <= 0) {
-              bot.invisibleUntil = amongUsRuntime.clock + 10;
-              bot.abilityCd = 24;
-            } else if (bot.ventCd <= 0 && Math.random() < 0.55) {
-              const nearV = amongUsRuntime.vents.find((v) => Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z) <= 10);
-              if (nearV && nearV.links.length > 0) {
+          if (witnesses === 0 || (bot.disguisedAsId !== null && amongUsRuntime.clock < bot.disguiseUntil)) {
+            if (attemptKillActor(bot, prey)) {
+              // Escape cleanly immediately after a kill!
+              if (bot.role === "phantom" && bot.abilityCd <= 0) {
+                bot.invisibleUntil = amongUsRuntime.clock + 10;
+                bot.abilityCd = 24;
+              }
+              const nearV = amongUsRuntime.vents.find((v) => Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z) <= 9.5);
+              if (nearV && nearV.links.length > 0 && Math.random() < 0.7) {
                 const destV = amongUsRuntime.vents[nearV.links[Math.floor(Math.random() * nearV.links.length)]!]!;
                 bot.pos.set(destV.x, 0, destV.z);
-                bot.ventCd = 16;
-                bot.route = [];
               }
+              const farRoom = amongUsRuntime.rooms.find((r) => r.id !== curRoom.id && Math.hypot(r.cx - bot.pos.x, r.cz - bot.pos.z) > 25) ?? amongUsRuntime.rooms[0]!;
+              bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, farRoom.id, farRoom.cx, farRoom.cz);
             }
           }
         }
       }
     }
 
-    // Destination Selection when route empty
+    // Smart Route Choosing
     if (bot.route.length === 0) {
       if (amongUsRuntime.clock < bot.pauseUntil) {
         bot.moving = false;
@@ -1753,28 +1807,45 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         bot.tasksDone++;
         checkWinConditions();
       }
-      // Emergency sabotage priority!
-      if (amongUsRuntime.sabotage && bot.team === "crewmate" && (amongUsRuntime.sabotage.kind === "reactor" || amongUsRuntime.sabotage.kind === "o2" || Math.random() < 0.7)) {
+      // 1) Fix Sabotage
+      if (amongUsRuntime.sabotage && bot.team === "crewmate" && (amongUsRuntime.sabotage.kind === "reactor" || amongUsRuntime.sabotage.kind === "o2" || Math.random() < 0.75)) {
         const sab = amongUsRuntime.sabotage;
         const station = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && ((s.slot === "a" && !sab.fixA) || (s.slot === "b" && !sab.fixB) || sab.kind === "lights" || sab.kind === "comms"));
         if (station) {
           const destRoom = amongUsRuntime.rooms.find((r) => r.name === station.room) ?? curRoom;
-          bot.route = buildWaypointRoute(curRoom.id, destRoom.id, station.x, station.z);
+          bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, station.x, station.z);
         }
       }
-      // Noisemaker siren attracts bots!
+      // 2) Respond to Noisemaker Siren
       const nmBody = amongUsRuntime.bodies.find((b) => !b.dissolved && !b.reported && b.noisemakerLeft > 0);
       if (bot.route.length === 0 && nmBody && bot.team === "crewmate") {
         const destRoom = amongUsRuntime.rooms.find((r) => r.name === nmBody.room) ?? curRoom;
-        bot.route = buildWaypointRoute(curRoom.id, destRoom.id, nmBody.x, nmBody.z);
+        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, nmBody.x, nmBody.z);
       }
+      // 3) Impostor stalks isolated victim when kill is almost ready
+      if (bot.route.length === 0 && bot.team === "impostor" && bot.killCd <= 2.5) {
+        let lonePrey: AmongUsActor | null = null;
+        for (const cand of amongUsRuntime.actors) {
+          if (!cand.alive || cand.team === "impostor") continue;
+          const cr = getAmongUsRoomAt(cand.pos.x, cand.pos.z);
+          const othersInRoom = amongUsRuntime.actors.filter((o) => o.alive && o.id !== cand.id && o.id !== bot.id && getAmongUsRoomAt(o.pos.x, o.pos.z).id === cr.id).length;
+          if (othersInRoom === 0) { lonePrey = cand; break; }
+        }
+        if (lonePrey) {
+          const destR = getAmongUsRoomAt(lonePrey.pos.x, lonePrey.pos.z);
+          bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destR.id, lonePrey.pos.x, lonePrey.pos.z);
+        }
+      }
+      // 4) Normal Task / Room Patrol (staying away from walls!)
       if (bot.route.length === 0) {
         const nextRoom = amongUsRuntime.rooms[Math.floor(Math.random() * amongUsRuntime.rooms.length)]!;
-        const tx = THREE.MathUtils.lerp(nextRoom.x0 + 2.5, nextRoom.x1 - 2.5, Math.random());
-        const tz = THREE.MathUtils.lerp(nextRoom.z0 + 2.5, nextRoom.z1 - 2.5, Math.random());
-        bot.route = buildWaypointRoute(curRoom.id, nextRoom.id, tx, tz);
+        const tx = THREE.MathUtils.lerp(nextRoom.x0 + 3.4, nextRoom.x1 - 3.4, Math.random());
+        const tz = THREE.MathUtils.lerp(nextRoom.z0 + 3.4, nextRoom.z1 - 3.4, Math.random());
+        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, nextRoom.id, tx, tz);
         bot.doingTaskAtSpot = bot.team === "crewmate";
       }
+      bot.stuckTimer = 0;
+      bot.lastProgressPos.copy(bot.pos);
     }
 
     const wp = bot.route[0];
@@ -1782,54 +1853,59 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       const dx = wp.x - bot.pos.x;
       const dz = wp.z - bot.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 1.2) {
+      if (dist < 1.15) {
         bot.route.shift();
         if (bot.route.length === 0) {
-          bot.pauseUntil = amongUsRuntime.clock + 2.2 + Math.random() * 3.5;
-          // Auto-fix sabotage when bot reaches station!
+          bot.pauseUntil = amongUsRuntime.clock + 2.6 + Math.random() * 3.8;
           if (amongUsRuntime.sabotage && bot.team === "crewmate") {
             const sab = amongUsRuntime.sabotage;
-            const hit = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && Math.hypot(s.x - bot.pos.x, s.z - bot.pos.z) <= 4.5);
+            const hit = amongUsRuntime.sabStations.find((s) => s.kind === sab.kind && Math.hypot(s.x - bot.pos.x, s.z - bot.pos.z) <= 5.5);
             if (hit) fixSabotageSlot(hit.slot);
           }
           if (bot.team === "crewmate" && useGameStore.getState().amongUsVisualTasks && (curRoom.name === "Medbay" || curRoom.name === "Weapons")) {
             bot.visualKind = curRoom.name === "Medbay" ? "medbay" : "weapons";
-            bot.visualPulseUntil = amongUsRuntime.clock + 3.5;
+            bot.visualPulseUntil = amongUsRuntime.clock + 4.0;
           }
         }
       } else {
         bot.moving = true;
-        const spd = amongUsRuntime.clock < bot.invisibleUntil ? 7.6 : 5.6;
+        const spd = amongUsRuntime.clock < bot.invisibleUntil ? 7.6 : 5.7;
         const step = Math.min(dist, spd * dt);
-        const mx = (dx / dist) * step;
-        const mz = (dz / dist) * step;
-        const prevX = bot.pos.x;
-        const prevZ = bot.pos.z;
-        moveWithCollision(bot.pos, mx, mz, 0.45, 0);
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+        moveWithCollision(bot.pos, dirX * step, dirZ * step, 0.42, 0);
         bot.pos.x = THREE.MathUtils.clamp(bot.pos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
         bot.pos.z = THREE.MathUtils.clamp(bot.pos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
-        if (Math.hypot(bot.pos.x - prevX, bot.pos.z - prevZ) < step * 0.15) {
-          // Blocked (e.g. closed Blast Door!) — wait slightly or pick fresh route
-          bot.route.shift();
+
+        // Slide smoothly around obstacles / crates instead of getting stuck!
+        bot.stuckTimer += dt;
+        if (bot.stuckTimer >= 0.45) {
+          const moved = Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z);
+          bot.lastProgressPos.copy(bot.pos);
+          bot.stuckTimer = 0;
+          if (moved < 0.35) {
+            const slideDir = bot.id % 2 === 0 ? 1 : -1;
+            moveWithCollision(bot.pos, -dirZ * slideDir * 2.2, dirX * slideDir * 2.2, 0.42, 0);
+            if (Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z) < 0.15) {
+              bot.route = [];
+            }
+          }
         }
-        bot.yaw = Math.atan2(dx, dz);
+        bot.yaw = turnAngleToward(bot.yaw, Math.atan2(dx, dz), 10 * dt);
       }
     }
   }
 
-  // Throttle HUD sync cleanly (~10Hz)
   amongUsRuntime.hudAccum += dt;
   if (amongUsRuntime.hudAccum >= 0.1) {
     amongUsRuntime.hudAccum = 0;
     syncAmongUsHud();
   }
-  void playerTeamImp;
 }
 
 export function syncAmongUsHud() {
   const p = amongUsRuntime.actors[0];
   if (!p) return;
-  const st = useGameStore.getState();
 
   let tasksDone = 0;
   let tasksTotal = 0;
@@ -1844,10 +1920,9 @@ export function syncAmongUsHud() {
     }
   }
 
-  // Compute nearest actionable targets for prompts & buttons
   let canKillId: number | null = null;
   if (p.alive && p.team === "impostor" && p.killCd <= 0 && p.ventId === null && amongUsRuntime.clock >= p.invisibleUntil) {
-    let bestD = 4.6;
+    let bestD = 4.8;
     for (const a of amongUsRuntime.actors) {
       if (!a.alive || a.isPlayer || a.team === "impostor") continue;
       const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
@@ -1857,7 +1932,7 @@ export function syncAmongUsHud() {
 
   let canReportBodyId: number | null = null;
   if (p.alive) {
-    let bestD = 6.5;
+    let bestD = 6.8;
     for (const b of amongUsRuntime.bodies) {
       if (b.dissolved || b.reported) continue;
       const d = Math.hypot(b.x - p.pos.x, b.z - p.pos.z);
@@ -1868,28 +1943,28 @@ export function syncAmongUsHud() {
   let canVentId: number | null = p.ventId;
   if (canVentId === null && p.alive && (p.team === "impostor" || p.role === "engineer") && p.ventCd <= 0) {
     for (const v of amongUsRuntime.vents) {
-      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.2) { canVentId = v.id; break; }
+      if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) <= 4.4) { canVentId = v.id; break; }
     }
   }
 
   let canFixSabotageSlot: "a" | "b" | null = null;
   if (p.alive && amongUsRuntime.sabotage) {
     for (const s of amongUsRuntime.sabStations) {
-      if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.2) {
+      if (s.kind === amongUsRuntime.sabotage.kind && Math.hypot(s.x - p.pos.x, s.z - p.pos.z) <= 5.5) {
         canFixSabotageSlot = s.slot;
         break;
       }
     }
   }
 
-  const canEmergency = p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.0 && amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0;
-  const canAdmin = p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.0 && amongUsRuntime.sabotage?.kind !== "comms";
-  const canCameras = p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.0 && amongUsRuntime.sabotage?.kind !== "comms";
+  const canEmergency = p.alive && Math.hypot(p.pos.x - amongUsRuntime.emergencySpot.x, p.pos.z - amongUsRuntime.emergencySpot.z) <= 5.2 && amongUsRuntime.meetingsLeft > 0 && !amongUsRuntime.sabotage && amongUsRuntime.meetingCd <= 0;
+  const canAdmin = p.alive && Math.hypot(p.pos.x - amongUsRuntime.adminSpot.x, p.pos.z - amongUsRuntime.adminSpot.z) <= 5.2 && amongUsRuntime.sabotage?.kind !== "comms";
+  const canCameras = p.alive && Math.hypot(p.pos.x - amongUsRuntime.camsSpot.x, p.pos.z - amongUsRuntime.camsSpot.z) <= 5.2 && amongUsRuntime.sabotage?.kind !== "comms";
 
   let canTaskId: number | null = null;
   if (p.ventId === null && (p.team === "crewmate" || p.role === "jester")) {
     for (const t of amongUsRuntime.playerTasks) {
-      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.0) { canTaskId = t.id; break; }
+      if (!t.done && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) <= 5.2) { canTaskId = t.id; break; }
     }
   }
 
@@ -1914,10 +1989,10 @@ export function syncAmongUsHud() {
   let nearbyPrompt: string | null = null;
   if (canFixSabotageSlot) nearbyPrompt = "[F] REPAIR SABOTAGE";
   else if (canReportBodyId !== null) nearbyPrompt = "[R] REPORT DEAD BODY";
-  else if (canEmergency) nearbyPrompt = "[F] EMERGENCY MEETING";
-  else if (canTaskId !== null) nearbyPrompt = `[F] TASK: ${amongUsRuntime.playerTasks.find((t) => t.id === canTaskId)?.label ?? "Task"}`;
+  else if (canEmergency) nearbyPrompt = "[F] CALL EMERGENCY MEETING";
+  else if (canTaskId !== null) nearbyPrompt = `[F] OPEN TASK: ${amongUsRuntime.playerTasks.find((t) => t.id === canTaskId)?.label ?? "Task"}`;
   else if (canAdmin) nearbyPrompt = "[F] OPEN ADMIN MAP";
-  else if (canCameras) nearbyPrompt = "[F] VIEW SECURITY CAMS";
+  else if (canCameras) nearbyPrompt = "[F] OPEN SECURITY CAMS";
   else if (canVentId !== null) nearbyPrompt = p.ventId !== null ? "[V] EXIT VENT" : "[V] ENTER VENT";
 
   const trackedActor = amongUsRuntime.trackedBotId !== null && amongUsRuntime.clock < amongUsRuntime.trackedUntil ? amongUsRuntime.actors[amongUsRuntime.trackedBotId] : null;
@@ -1953,6 +2028,18 @@ export function syncAmongUsHud() {
           }),
   }));
 
+  const impostorsAll = amongUsRuntime.actors.filter((a) => a.team === "impostor");
+  const impostorPartners = p.team === "impostor"
+    ? impostorsAll.map((a) => ({
+        id: a.id,
+        name: a.colorName,
+        colorHex: a.colorHex,
+        roleName: AMONGUS_ROLE_INFO[a.role].name,
+        isSelf: a.isPlayer,
+      }))
+    : [];
+
+  const curRoomObj = getAmongUsRoomAt(p.pos.x, p.pos.z);
   const disguiseTarget = p.disguisedAsId !== null && amongUsRuntime.clock < p.disguiseUntil ? amongUsRuntime.actors[p.disguisedAsId] : null;
   const hudState: AmongUsHudState = {
     arena: amongUsRuntime.arena,
@@ -1962,6 +2049,11 @@ export function syncAmongUsHud() {
     playerColorHex: p.colorHex,
     alive: p.alive,
     roleBannerLeft: amongUsRuntime.roleBannerLeft,
+    impostorPartners,
+    totalImpostorCount: impostorsAll.length,
+    playerNormX: THREE.MathUtils.clamp((p.pos.x + amongUsRuntime.halfW) / (amongUsRuntime.halfW * 2), 0, 1),
+    playerNormZ: THREE.MathUtils.clamp((p.pos.z + amongUsRuntime.halfD) / (amongUsRuntime.halfD * 2), 0, 1),
+    currentRoom: curRoomObj.name,
     killCd: p.killCd,
     abilityCd: p.abilityCd,
     abilityActiveLeft: p.role === "phantom" ? Math.max(0, p.invisibleUntil - amongUsRuntime.clock) : p.role === "shapeshifter" && disguiseTarget ? Math.max(0, p.disguiseUntil - amongUsRuntime.clock) : 0,
@@ -2002,6 +2094,7 @@ export function syncAmongUsHud() {
           bodyColorHex: amongUsRuntime.meeting.bodyColorHex,
           bodyRoom: amongUsRuntime.meeting.bodyRoom,
           timer: Math.ceil(amongUsRuntime.meeting.timer),
+          discussionLeft: Math.ceil(amongUsRuntime.meeting.discussionLeft),
           phase: amongUsRuntime.meeting.phase,
           chat: [...amongUsRuntime.meeting.chat],
           participants: amongUsRuntime.actors.map((a) => ({
@@ -2050,5 +2143,4 @@ export function syncAmongUsHud() {
     prompt: nearbyPrompt,
     alive: amongUsRuntime.actors.filter((a) => a.alive).length,
   });
-  void st;
 }

@@ -83,6 +83,7 @@ export type AmongUsMeetingHud = {
   bodyColorHex?: string;
   bodyRoom?: string;
   timer: number;
+  discussionLeft: number;
   phase: "voting" | "results";
   chat: AmongUsChatMsg[];
   participants: {
@@ -106,6 +107,7 @@ export type AmongUsPopup =
   | { type: "vitals" }
   | { type: "admin" }
   | { type: "cameras"; camIdx: number }
+  | { type: "map" }
   | { type: "forensics"; report: { victimName: string; colorHex: string; room: string; ageSec: number; killerHint: string; visitors: string[] } };
 
 export type AmongUsHudState = {
@@ -116,6 +118,11 @@ export type AmongUsHudState = {
   playerColorHex: string;
   alive: boolean;
   roleBannerLeft: number;
+  impostorPartners: { id: number; name: string; colorHex: string; roleName: string; isSelf: boolean }[];
+  totalImpostorCount: number;
+  playerNormX: number;
+  playerNormZ: number;
+  currentRoom: string;
   killCd: number;
   abilityCd: number;
   abilityActiveLeft: number;

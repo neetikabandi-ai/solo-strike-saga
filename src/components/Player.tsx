@@ -1425,7 +1425,6 @@ export function Player() {
         if (pressed.has("KeyF")) triggerPlayerAmongUsAction("task");
         if (pressed.has("KeyR")) triggerPlayerAmongUsAction("report");
         if (pressed.has("KeyV")) triggerPlayerAmongUsAction("vent");
-        if (pressed.has("KeyT")) triggerPlayerAmongUsAction("ability");
         if (pressed.has("KeyQ") || (mouse.clicked && pActor.team === "impostor")) triggerPlayerAmongUsAction("kill");
       }
       const eyeY = pActor?.ventId !== null ? 0.95 : pActor && !pActor.alive ? 2.15 : 1.65;

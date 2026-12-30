@@ -6,7 +6,7 @@ import { BACKROOMS_TOP_Y, BACKROOMS_WORLD } from "../lib/backrooms";
 import { SKY_HANGAR_Y, SKY_WORLD } from "../lib/sky";
 import { ARCHIPELAGO_WORLD, navalFleet, terrainBiomeAt, terrainHeightAt, type MapId } from "../lib/naval";
 import { sound } from "../lib/sound";
-import { amongUsRuntime, closeAmongUsPopup, triggerPlayerAmongUsAction } from "../lib/amongus";
+import { amongUsRuntime, closeAmongUsPopup, toggleAmongUsMapPopup, triggerPlayerAmongUsAction } from "../lib/amongus";
 import { AmongUsOverlay } from "./AmongUsUI";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
@@ -1452,6 +1452,11 @@ export function HUD() {
   const toggleTpMenu = () => {
     const st = useGameStore.getState();
     if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.battleMode === "amongus") {
+      if (st.paused) st.setPaused(false);
+      toggleAmongUsMapPopup();
+      return;
+    }
     if (st.paused) st.setPaused(false);
     runtime.shopOpen = false;
     setShopOpen(false);
@@ -1465,6 +1470,13 @@ export function HUD() {
   const toggleShopMenu = () => {
     const st = useGameStore.getState();
     if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.battleMode === "amongus") {
+      const pAu = amongUsRuntime.actors[0];
+      if (pAu?.team === "impostor") triggerPlayerAmongUsAction("emergency");
+      else if (pAu?.role === "scientist") triggerPlayerAmongUsAction("ability");
+      else toggleAmongUsMapPopup();
+      return;
+    }
     if (st.paused) st.setPaused(false);
     runtime.tpOpen = false;
     setTp(false);
@@ -1478,6 +1490,10 @@ export function HUD() {
   const toggleCmdMenu = () => {
     const st = useGameStore.getState();
     if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
+    if (st.battleMode === "amongus") {
+      triggerPlayerAmongUsAction("ability");
+      return;
+    }
     if (st.paused) st.setPaused(false);
     runtime.tpOpen = false;
     setTp(false);
@@ -1530,7 +1546,7 @@ export function HUD() {
         const st = useGameStore.getState();
         if (st.phase !== "playing" && st.phase !== "dive" && st.phase !== "bus") return;
         if (st.touchControls === "on" || isTouchDevice()) return;
-        if (st.battleMode === "amongus" && (amongUsRuntime.meeting || amongUsRuntime.popup)) return;
+        if (st.battleMode === "amongus" && (amongUsRuntime.meeting || amongUsRuntime.popup || amongUsRuntime.roleBannerLeft > 0)) return;
         if (!runtime.tpOpen && !runtime.shopOpen && !runtime.cmdOpen && !st.paused) {
           st.setPaused(true);
         }
@@ -1567,12 +1583,6 @@ export function HUD() {
         return;
       }
       if (e.code === "KeyB") {
-        if (st.battleMode === "amongus") {
-          const pAu = amongUsRuntime.actors[0];
-          if (pAu?.team === "impostor") triggerPlayerAmongUsAction("emergency");
-          else if (pAu?.role === "scientist") triggerPlayerAmongUsAction("ability");
-          return;
-        }
         toggleShopMenu();
         return;
       }
@@ -1696,7 +1706,9 @@ export function HUD() {
     return (
       <div className="fixed inset-0 z-10 flex items-center justify-center bg-background/60">
         <div className="w-[min(880px,95vw)] max-h-[92vh] overflow-y-auto rounded-lg border border-border bg-card p-6 sm:p-8 text-center text-card-foreground shadow-xl">
-          <h1 className="text-4xl font-black tracking-widest">ZONE ROYALE</h1>
+          <h1 className="text-4xl font-black tracking-widest">
+            {s.battleMode === "amongus" ? "AMONG US PROTOCOL" : "ZONE ROYALE"}
+          </h1>
           <p className="mt-2 text-muted-foreground">
             {s.battleMode === "amongus"
               ? `Among Us Social Deduction (${s.amongUsPlayers} Players · ${s.amongUsImpostors} Impostor${s.amongUsImpostors > 1 ? "s" : ""}). Complete Tasks or find the Impostors!`
@@ -1756,6 +1768,7 @@ export function HUD() {
               </div>
             </>
           )}
+          {s.battleMode !== "amongus" && (
           <div className="mt-2.5 grid grid-cols-3 gap-2">
             {(["chill", "normal", "chaos"] as Difficulty[]).map((d) => (
               <button
@@ -1772,6 +1785,7 @@ export function HUD() {
               </button>
             ))}
           </div>
+          )}
           <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
             {(
               [
@@ -1998,6 +2012,14 @@ export function HUD() {
               ))}
             </div>
           )}
+          {s.battleMode === "amongus" ? (
+            <div className="mt-3 rounded-xl border border-white/10 bg-slate-900/70 p-3 text-left text-xs text-slate-300 space-y-1">
+              <div className="font-black uppercase text-cyan-300">Controls</div>
+              <div><b>WASD</b> Walk · <b>Shift</b> Sprint · <b>F</b> Open Task / Meeting Button / Admin / Cams / Repair</div>
+              <div><b>R</b> Report Dead Body · <b>Q / Click</b> Assassinate (Impostor) · <b>V</b> Vent · <b>T</b> Role Ability · <b>B</b> Sabotage / Vitals · <b>M</b> Tactical Map</div>
+            </div>
+          ) : (
+          <>
           <div className="mt-3 rounded-lg border border-amber-400/35 bg-secondary/45 p-3 text-left text-xs">
             <div className="mb-2 flex items-center justify-between font-black uppercase tracking-wider text-amber-300">
               <span>🎛️ Custom Match Mutators</span>
@@ -2253,6 +2275,8 @@ export function HUD() {
               })}
             </div>
           </div>
+          </>
+          )}
           <div className="mt-3 flex items-center justify-center gap-3 rounded border border-border bg-secondary/40 px-4 py-2 text-xs font-bold">
             <span>🔊 Volume {Math.round(s.volume * 100)}%</span>
             <input
@@ -2270,9 +2294,17 @@ export function HUD() {
           <div className="mt-4 flex items-center justify-center gap-3">
             <button
               onClick={startMatch}
-              className="rounded bg-primary px-8 py-3 font-bold text-primary-foreground hover:opacity-90"
+              className={`rounded px-8 py-3 font-black shadow-lg hover:opacity-90 ${
+                s.battleMode === "amongus"
+                  ? "bg-gradient-to-r from-rose-500 to-cyan-500 text-white"
+                  : "bg-primary text-primary-foreground"
+              }`}
             >
-              DROP IN · {mapLabel.toUpperCase()}
+              {s.battleMode === "amongus"
+                ? s.amongUsMap === "mini_backrooms"
+                  ? "🟨 ENTER AMONG US · MINI BACKROOMS"
+                  : "🚀 LAUNCH AMONG US · THE SKELD"
+                : `DROP IN · ${mapLabel.toUpperCase()}`}
             </button>
             <button
               type="button"
@@ -2845,20 +2877,24 @@ export function HUD() {
           >
             📱
           </button>
-          <button
-            type="button"
-            onClick={toggleTpMenu}
-            className="rounded border border-sky-400/60 bg-sky-950/85 px-2 py-1 text-xs font-black text-sky-200 active:scale-95"
-          >
-            📍 TP
-          </button>
-          <button
-            type="button"
-            onClick={toggleShopMenu}
-            className="rounded border border-amber-400/60 bg-amber-950/85 px-2 py-1 text-xs font-black text-amber-300 active:scale-95"
-          >
-            💰 {s.credits}
-          </button>
+          {s.battleMode !== "amongus" && (
+            <>
+              <button
+                type="button"
+                onClick={toggleTpMenu}
+                className="rounded border border-sky-400/60 bg-sky-950/85 px-2 py-1 text-xs font-black text-sky-200 active:scale-95"
+              >
+                📍 TP
+              </button>
+              <button
+                type="button"
+                onClick={toggleShopMenu}
+                className="rounded border border-amber-400/60 bg-amber-950/85 px-2 py-1 text-xs font-black text-amber-300 active:scale-95"
+              >
+                💰 {s.credits}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => useGameStore.getState().togglePaused()}
