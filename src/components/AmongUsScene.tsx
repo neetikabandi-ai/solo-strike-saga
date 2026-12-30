@@ -119,7 +119,7 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
   const lightIntensity = lightsOut ? 0.12 : 1.0;
 
   return (
-    <group>
+    <group scale={[2.2, 1.3, 2.2]}>
       {/* Sleek Starship Hull Deck Floor + Room Accent Tiles */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
         <planeGeometry args={[120, 80]} />
@@ -245,7 +245,7 @@ function SkeldArchitecture({ lightsOut }: { lightsOut: boolean }) {
 
 function MiniBackroomsArchitecture({ lightsOut }: { lightsOut: boolean }) {
   return (
-    <group>
+    <group scale={[2.2, 1.3, 2.2]}>
       {/* Backrooms Carpeted Floor */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} receiveShadow>
         <planeGeometry args={[102, 102]} />
@@ -291,12 +291,12 @@ export function AmongUsScene() {
         fog.far = 14;
       } else if (amongUsRuntime.arena === "mini_backrooms") {
         fog.color.set("#d8ca82");
-        fog.near = 20;
-        fog.far = 120;
+        fog.near = 35;
+        fog.far = 175;
       } else {
         fog.color.set("#0b1326");
-        fog.near = 40;
-        fog.far = 190;
+        fog.near = 60;
+        fog.far = 260;
       }
     }
   });

@@ -2902,7 +2902,9 @@ export function HUD() {
           >
             ⏸
           </button>
-          <div className="rounded bg-card/80 px-2 py-1 text-xs sm:px-3 sm:text-sm">Alive {s.alive} · {s.kills}K</div>
+          <div className="rounded bg-card/80 px-2 py-1 text-xs sm:px-3 sm:text-sm">
+            Alive {s.alive}{s.battleMode !== "amongus" ? ` · ${s.kills}K` : ""}
+          </div>
         </div>
         {s.battleMode === "team" && (
           <div className="space-y-1 rounded border border-border bg-card/85 p-1.5 text-[11px] font-bold">
@@ -2947,7 +2949,7 @@ export function HUD() {
             )}
           </div>
         )}
-        {s.stormLabel && (
+        {s.battleMode !== "amongus" && s.stormLabel && (
           <div
             className={`rounded border px-3 py-1 text-xs font-bold ${
               s.stormLabel.includes("closing")
@@ -3003,7 +3005,7 @@ export function HUD() {
             </div>
           </div>
         )}
-        {s.battleMode !== "team" && (
+        {s.battleMode !== "team" && s.battleMode !== "amongus" && (
           <div className="pointer-events-auto mt-1 flex flex-wrap gap-1.5 text-[10px] font-bold">
             <button type="button" onClick={toggleCmdMenu} className="rounded border border-border bg-card/80 px-2 py-0.5 text-sky-300 active:scale-95">
               🧭 Orders: {s.tribeOrder.toUpperCase()}
@@ -3334,7 +3336,7 @@ export function HUD() {
         </div>
       )}
       <div className="absolute bottom-2 left-1/2 flex w-[min(96vw,540px)] -translate-x-1/2 flex-col items-center gap-1.5 sm:bottom-4 sm:w-auto sm:gap-2">
-        {(s.wingmanLeft > 0 || s.gunshipLeft > 0 || s.overchargeLeft > 0 || s.relics.length > 0 || (!s.inIronMan && !s.vehicleName)) && (
+        {s.battleMode !== "amongus" && (s.wingmanLeft > 0 || s.gunshipLeft > 0 || s.overchargeLeft > 0 || s.relics.length > 0 || (!s.inIronMan && !s.vehicleName)) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-black">
             {s.relics.map((rk) => {
               const info = BOSS_RELIC_INFO[rk];

@@ -113,6 +113,7 @@ export type AmongUsActor = {
   seenKill: { killerColor: string; room: string; at: number } | null;
   seenVent: { whoColor: string; room: string; at: number } | null;
   seenShapeshift: { whoColor: string; room: string; at: number } | null;
+  pendingReportBody: { id: number; wait: number } | null;
   recentSightings: { color: string; room: string; at: number }[];
   roomHistory: Map<string, number>;
 };
@@ -655,9 +656,9 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
 
   if (from.id === to.id) {
     // Route smoothly around central Emergency Table (0,0) inside Cafeteria/Lobby!
-    if ((from.id === "cafeteria" || from.id === "lobby") && (fromX * tx < 0 || fromZ * tz < 0) && Math.abs(fromX - tx) + Math.abs(fromZ - tz) > 6) {
-      const sideX = fromX >= 0 ? 5.8 : -5.8;
-      const sideZ = fromZ >= 0 ? 5.8 : -5.8;
+    if ((from.id === "cafeteria" || from.id === "lobby") && (fromX * tx < 0 || fromZ * tz < 0) && Math.abs(fromX - tx) + Math.abs(fromZ - tz) > 8) {
+      const sideX = fromX >= 0 ? 11.5 : -11.5;
+      const sideZ = fromZ >= 0 ? 11.5 : -11.5;
       steps.push({ x: sideX, z: sideZ, room: from.name });
     }
     steps.push({ x: tx, z: tz, room: to.name });
@@ -687,8 +688,8 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
     const prevObj = amongUsRuntime.roomMap.get(link.prev);
     // Add an interior center point after stepping cleanly inside the doorway
     if (rObj && rObj.id !== to.id) {
-      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorX >= 0 ? 5.5 : -5.5) : rObj.cx;
-      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorZ >= 0 ? 5.5 : -5.5) : rObj.cz;
+      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorX >= 0 ? 11.0 : -11.0) : rObj.cx;
+      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? (link.doorZ >= 0 ? 11.0 : -11.0) : rObj.cz;
       chain.push({ x: offCx, z: offCz, room: rObj.name });
     }
     // Step cleanly onto doorway threshold
@@ -698,8 +699,8 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
   chain.reverse();
   if ((from.id === "cafeteria" || from.id === "lobby") && chain[0]) {
     const d0 = chain[0];
-    if (Math.hypot(fromX, fromZ) < 11 && (fromX * d0.x < 0 || fromZ * d0.z < 0)) {
-      chain.unshift({ x: d0.x !== 0 ? Math.sign(d0.x) * 5.8 : 5.8, z: d0.z !== 0 ? Math.sign(d0.z) * 5.8 : 5.8, room: from.name });
+    if (Math.hypot(fromX, fromZ) < 22 && (fromX * d0.x < 0 || fromZ * d0.z < 0)) {
+      chain.unshift({ x: d0.x !== 0 ? Math.sign(d0.x) * 11.5 : 11.5, z: d0.z !== 0 ? Math.sign(d0.z) * 11.5 : 11.5, room: from.name });
     }
   }
   chain.push({ x: tx, z: tz, room: to.name });
@@ -722,10 +723,55 @@ export function toggleAmongUsMapPopup() {
   syncAmongUsHud();
 }
 
+function scaleArenaBlueprint(bp: ArenaBlueprint, s: number): ArenaBlueprint {
+  return {
+    ...bp,
+    halfW: bp.halfW * s,
+    halfD: bp.halfD * s,
+    boxes: bp.boxes.map((b) =>
+      Math.abs(b.x) < 0.5 && Math.abs(b.z) < 0.5
+        ? { ...b, w: 3.6, d: 3.6 }
+        : {
+            ...b,
+            x: b.x * s,
+            z: b.z * s,
+            w: b.w > 1.5 ? b.w * s : b.w,
+            d: b.d > 1.5 ? b.d * s : b.d,
+            h: b.h > 3 ? b.h * 1.25 : b.h,
+          },
+    ),
+    rooms: bp.rooms.map((r) => ({
+      ...r,
+      x0: r.x0 * s,
+      x1: r.x1 * s,
+      z0: r.z0 * s,
+      z1: r.z1 * s,
+      cx: r.cx * s,
+      cz: r.cz * s,
+      doors: r.doors.map((d) => ({ to: d.to, x: d.x * s, z: d.z * s })),
+    })),
+    taskSpots: bp.taskSpots.map((t) => ({ ...t, x: t.x * s, z: t.z * s })),
+    vents: bp.vents.map((v) => ({ ...v, x: v.x * s, z: v.z * s })),
+    cams: bp.cams.map((c) => ({ ...c, x: c.x * s, z: c.z * s, radius: c.radius * s })),
+    sabStations: bp.sabStations.map((st) => ({ ...st, x: st.x * s, z: st.z * s })),
+    doors: bp.doors.map((dr) => ({
+      ...dr,
+      x: dr.x * s,
+      z: dr.z * s,
+      w: dr.w > 2 ? dr.w * s : dr.w,
+      d: dr.d > 2 ? dr.d * s : dr.d,
+    })),
+    adminSpot: { ...bp.adminSpot, x: bp.adminSpot.x * s, z: bp.adminSpot.z * s },
+    camsSpot: { ...bp.camsSpot, x: bp.camsSpot.x * s, z: bp.camsSpot.z * s },
+    emergencySpot: { ...bp.emergencySpot, x: bp.emergencySpot.x * s, z: bp.emergencySpot.z * s },
+  };
+}
+
 export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const st = useGameStore.getState();
   const arena = st.amongUsMap;
-  const bp = arena === "mini_backrooms" ? buildMiniBackroomsArena() : buildSkeldArena();
+  const rawBp = arena === "mini_backrooms" ? buildMiniBackroomsArena() : buildSkeldArena();
+  const bp = scaleArenaBlueprint(rawBp, 2.2);
   setCustomWorldBoxes(bp.boxes);
 
   amongUsRuntime.active = true;
@@ -864,6 +910,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       seenKill: null,
       seenVent: null,
       seenShapeshift: null,
+      pendingReportBody: null,
       recentSightings: [],
       roomHistory: new Map([[bp.rooms[0]!.name, 0]]),
     };
@@ -898,8 +945,8 @@ export function getDisplayAppearance(actor: AmongUsActor): { name: string; color
 }
 
 function getEffectiveSightDist(actor: AmongUsActor): number {
-  if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 9.5;
-  return 22;
+  if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 11.5;
+  return 34;
 }
 
 function checkWinConditions() {
@@ -1081,16 +1128,19 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     useGameStore.getState().pushFeed(`🗡 Eliminated ${body.colorName}${killer.role === "viper" ? " (Viper Acid dissolving in 15s!)" : ""}`);
   }
 
-  // Witness checks
+  // Witness checks — if an alive bot sees a kill in front of them, they record it AND react fast to report!
   for (const w of amongUsRuntime.actors) {
     if (!w.alive || w.isPlayer || w.id === killer.id || w.id === target.id) continue;
-    if (Math.hypot(w.pos.x - body.x, w.pos.z - body.z) <= getEffectiveSightDist(w)) {
-      const EYE = new THREE.Vector3(w.pos.x, 1.4, w.pos.z);
+    const dist = Math.hypot(w.pos.x - body.x, w.pos.z - body.z);
+    if (dist <= getEffectiveSightDist(w)) {
+      const EYE = new THREE.Vector3(w.pos.x, 1.5, w.pos.z);
       const T = new THREE.Vector3(body.x, 1.4, body.z);
       const dir = T.clone().sub(EYE);
-      const dist = dir.length();
-      if (dist < 1.2 || !rayBlocked(EYE, dir.normalize(), dist - 0.6)) {
+      if (dist < 2.2 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
         w.seenKill = { killerColor: killApp.colorName, room: room.name, at: amongUsRuntime.clock };
+        if (w.team === "crewmate" && !w.pendingReportBody) {
+          w.pendingReportBody = { id: body.id, wait: 0.55 + Math.random() * 0.65 };
+        }
       }
     }
   }
@@ -1116,6 +1166,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     a.disguisedAsId = null;
     a.moving = false;
     a.route = [];
+    a.pendingReportBody = null;
     if (a.alive) {
       const ang = (idx / Math.max(1, n)) * Math.PI * 2;
       a.pos.set(Math.cos(ang) * 6.2, 0, Math.sin(ang) * 6.2);
@@ -1177,15 +1228,15 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     }
     if (line && pendingChat.length < 7) {
       pendingChat.push({ wait: msgDelay, sender: bot.colorName, colorHex: bot.colorHex, text: line });
-      msgDelay += 1.4 + Math.random() * 1.3;
+      msgDelay += 2.0 + Math.random() * 1.4;
     }
   }
 
-  // Spread bot voting times realistically across 2s..22s AFTER 6s discussion unlocks!
+  // Spread bot voting times realistically across 2.5s..23s AFTER 8s discussion unlocks!
   const botVoteCds = new Map<number, number>();
   const livingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
   livingBots.forEach((a, orderIdx) => {
-    const spread = 2.2 + (orderIdx / Math.max(1, livingBots.length)) * 18.5 + Math.random() * 2.2;
+    const spread = 2.5 + (orderIdx / Math.max(1, livingBots.length)) * 20.0 + Math.random() * 2.5;
     botVoteCds.set(a.id, spread);
   });
 
@@ -1197,8 +1248,8 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     bodyColorName: body?.colorName,
     bodyColorHex: body?.colorHex,
     bodyRoom: body?.room,
-    timer: 38,
-    discussionLeft: 6,
+    timer: 42,
+    discussionLeft: 8,
     phase: "voting",
     resultsTimer: 0,
     chat,
@@ -1738,15 +1789,27 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
+    if (bot.pendingReportBody) {
+      bot.pendingReportBody.wait -= dt;
+      if (bot.pendingReportBody.wait <= 0) {
+        const bObj = amongUsRuntime.bodies.find((x) => x.id === bot.pendingReportBody!.id && !x.dissolved && !x.reported);
+        bot.pendingReportBody = null;
+        if (bObj) {
+          startAmongUsMeeting(bot, "body", bObj);
+          return;
+        }
+      }
+    }
+
     if (bot.team === "crewmate") {
       for (const b of amongUsRuntime.bodies) {
         if (b.dissolved || b.reported) continue;
         const d = Math.hypot(b.x - bot.pos.x, b.z - bot.pos.z);
-        if (d <= Math.min(14, sight)) {
-          const EYE = new THREE.Vector3(bot.pos.x, 1.3, bot.pos.z);
-          const T = new THREE.Vector3(b.x, 0.5, b.z);
+        if (d <= Math.min(26, sight)) {
+          const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
+          const T = new THREE.Vector3(b.x, 1.35, b.z);
           const dir = T.clone().sub(EYE);
-          if (d < 2 || !rayBlocked(EYE, dir.normalize(), d - 0.6)) {
+          if (d < 2.8 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, d - 0.6))) {
             startAmongUsMeeting(bot, "body", b);
             return;
           }

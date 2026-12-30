@@ -29,8 +29,8 @@ function CrewmateIcon({ colorHex, dead = false, size = 34 }: { colorHex: string;
 
 function TacticalMapPopup({ au }: { au: AmongUsHudState }) {
   const isSkeld = au.arena === "skeld";
-  const halfW = isSkeld ? 58 : 50;
-  const halfD = isSkeld ? 38 : 50;
+  const halfW = amongUsRuntime.halfW;
+  const halfD = amongUsRuntime.halfD;
   const rooms = amongUsRuntime.rooms;
 
   return (
