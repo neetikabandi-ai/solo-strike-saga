@@ -9,7 +9,7 @@ import { sound } from "../lib/sound";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, HEIST_TUTORIAL_STEPS, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1582,9 +1582,11 @@ export function HUD() {
   const [skipCinematic, setSkipCinematic] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [tutChars, setTutChars] = useState(0);
-  const curTutStep = TUTORIAL_STEPS[Math.min(s.tutorialStep, TUTORIAL_STEPS.length - 1)]!;
+  const tutList = s.battleMode === "heist_tutorial" ? HEIST_TUTORIAL_STEPS : TUTORIAL_STEPS;
+  const isAnyTutorial = s.battleMode === "tutorial" || s.battleMode === "heist_tutorial";
+  const curTutStep = tutList[Math.min(s.tutorialStep, tutList.length - 1)]!;
   useEffect(() => {
-    if (s.battleMode !== "tutorial" || (s.phase !== "bus" && s.phase !== "dive" && s.phase !== "playing")) return;
+    if (!isAnyTutorial || (s.phase !== "bus" && s.phase !== "dive" && s.phase !== "playing")) return;
     setTutChars(0);
     const fullLen = curTutStep.text.length;
     const iv = setInterval(() => {
@@ -1597,14 +1599,14 @@ export function HUD() {
       });
     }, 20);
     return () => clearInterval(iv);
-  }, [s.battleMode, s.tutorialStep, s.phase, curTutStep.text.length]);
+  }, [isAnyTutorial, s.battleMode, s.tutorialStep, s.phase, curTutStep.text.length]);
   useEffect(() => {
-    if (s.battleMode !== "tutorial" || !s.tutorialStepJustCleared) return;
+    if (!isAnyTutorial || !s.tutorialStepJustCleared) return;
     const t = setTimeout(() => {
       useGameStore.getState().advanceTutorialStep();
     }, 1100);
     return () => clearTimeout(t);
-  }, [s.battleMode, s.tutorialStepJustCleared, s.tutorialStep]);
+  }, [isAnyTutorial, s.tutorialStepJustCleared, s.tutorialStep]);
   useEffect(() => {
     if (s.phase !== "won" || skipCinematic || !s.endCinematicAt) return;
     setNowTick(Date.now());
@@ -1758,7 +1760,8 @@ export function HUD() {
                 ["juggernaut", "👑 Omega Juggernaut"],
                 ["gungame", "🔫 Gun Game (11 Tiers)"],
                 ["heist", "🛸 Dreadnought Heist"],
-                ["tutorial", "🎓 Tutorial Mode"],
+                ["heist_tutorial", "🎓 Heist Tutorial"],
+                ["tutorial", "🎓 Core Tutorial"],
               ] as const
             ).map(([bm, label]) => (
               <button
@@ -1769,13 +1772,15 @@ export function HUD() {
                   s.battleMode === bm
                     ? bm === "tutorial"
                       ? "border-emerald-400 bg-emerald-500 text-black"
-                      : bm === "juggernaut"
-                        ? "border-yellow-300 bg-yellow-400 text-black"
-                        : bm === "gungame"
-                          ? "border-cyan-300 bg-cyan-400 text-black"
-                          : bm === "heist"
-                            ? "border-pink-400 bg-pink-500 text-black"
-                            : "border-amber-400 bg-amber-500 text-black"
+                      : bm === "heist_tutorial"
+                        ? "border-fuchsia-300 bg-fuchsia-500 text-black"
+                        : bm === "juggernaut"
+                          ? "border-yellow-300 bg-yellow-400 text-black"
+                          : bm === "gungame"
+                            ? "border-cyan-300 bg-cyan-400 text-black"
+                            : bm === "heist"
+                              ? "border-pink-400 bg-pink-500 text-black"
+                              : "border-amber-400 bg-amber-500 text-black"
                     : "border-border bg-secondary text-secondary-foreground hover:bg-secondary/80"
                 }`}
               >
@@ -1783,11 +1788,13 @@ export function HUD() {
               </button>
             ))}
           </div>
-          {(s.battleMode === "gungame" || s.battleMode === "heist") && (
+          {(s.battleMode === "gungame" || s.battleMode === "heist" || s.battleMode === "heist_tutorial") && (
             <div className="mt-2 rounded border border-white/10 bg-secondary/60 px-3 py-1.5 text-[11px] text-muted-foreground">
               {s.battleMode === "gungame"
-                ? "🔫 Climb all 11 weapons from Hand Cannon to Omega Katana — every elimination upgrades your gun, heals +25 HP/Sh, and refills Jetpack!"
-                : "🛸 Storm a 2.2x Giant Fortified Sky-Dreadnought armed with 6 AA turrets, blast walls, Bosses & Leaders — breach the 1,500 HP Vault and survive 45s Galactus extraction!"}
+                ? "🔫 Climb all 11 weapons from Hand Cannon to Omega Katana — only your direct eliminations upgrade your gun!"
+                : s.battleMode === "heist_tutorial"
+                  ? "🎓 Step-by-step Heist Academy on the Giant Sky-Dreadnought: shoot AA Turrets to drop Vault Shield, dodge Laser Grids, Drill Vault [F], & survive Extraction!"
+                  : "🛸 HARDCORE RAID: Destroy 3/6 Anti-Air Turrets to break Vault Shield, battle Patrol Tanks/Mechs & Radar Sweeps, weave Laser Grids, Drill/Blast the 3,000 HP Vault (No Free Heal!), & survive 65s 3-Wave Meltdown inside the 95m deck!"}
             </div>
           )}
           {s.battleMode === "team" && (
@@ -2174,7 +2181,9 @@ export function HUD() {
                   ? "GUN GAME CHAMPION!"
                   : s.battleMode === "heist"
                     ? "SKY-DREADNOUGHT HEIST COMPLETE!"
-                    : "VICTORY ROYALE!"}
+                    : s.battleMode === "heist_tutorial"
+                      ? "HEIST TRAINING COMPLETE!"
+                      : "VICTORY ROYALE!"}
             </div>
             <div className="mt-1 text-sm font-bold text-emerald-300">{s.kills} Eliminations · {s.damageDealt.toLocaleString()} Damage</div>
           </div>
@@ -2214,8 +2223,10 @@ export function HUD() {
             : s.battleMode === "gungame"
               ? `🎙️ "PERFECT 11/11 LADDER RUN in ${mapTitle}! Climbed all ${GUN_GAME_LADDER.length} tiers and sealed Gun Game with the OMEGA KATANA in ${durStr}!"`
               : s.battleMode === "heist"
-                ? `🎙️ "HEIST OF THE CENTURY in ${mapTitle}! Stormed the Giant Fortified Sky-Dreadnought, breached the Omega Vault, and survived extraction in ${durStr}!"`
-                : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
+                ? `🎙️ "HEIST OF THE CENTURY in ${mapTitle}! Cracked the AA Shield, survived Patrol Armor, drilled the Vault & outlasted the 65s Meltdown in ${durStr}!"`
+                : s.battleMode === "heist_tutorial"
+                  ? `🎙️ "HEIST ACADEMY PASSED in ${durStr}! Operative mastered AA Turrets, Laser Grids, Vault Drilling, and Extraction!"`
+                  : `🎙️ "UNBELIEVABLE FINISH in ${mapTitle}! What a ${durStr} clinic — ${s.kills} eliminations and last survivor standing!"`,
       );
     } else {
       lines.push(
@@ -2281,12 +2292,14 @@ export function HUD() {
                   ? "GUN GAME CHAMPION!"
                   : s.battleMode === "heist"
                     ? "SKY-DREADNOUGHT HEIST COMPLETE!"
-                    : "WINNER WINNER CHICKEN DINNER!"
+                    : s.battleMode === "heist_tutorial"
+                      ? "HEIST TRAINING COMPLETE!"
+                      : "WINNER WINNER CHICKEN DINNER!"
               : `You placed #${s.alive}`}
           </h2>
           <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground">
             {mapTitle} ·{" "}
-            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "gungame" ? "Gun Game · " : s.battleMode === "heist" ? "Dreadnought Heist · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
+            {s.battleMode === "team" ? `${TEAM_COLORS[s.playerTeam].name} · ` : s.battleMode === "rush" ? "Boss Rush · " : s.battleMode === "juggernaut" ? "Omega Juggernaut · " : s.battleMode === "gungame" ? "Gun Game · " : s.battleMode === "heist" ? "Hardcore Heist · " : s.battleMode === "heist_tutorial" ? "Heist Academy · " : s.battleMode === "tutorial" ? "Training Academy · " : ""}
             {s.vehicleMode === "off" ? "Without Vehicles" : s.vehicleMode === "only" ? "Only Vehicles!" : s.vehicleMode === "normal" ? "Normal" : "All Vehicles (OP)"} ·{" "}
             {DIFFICULTY_TUNING[s.difficulty].label}
           </p>
@@ -2834,12 +2847,12 @@ export function HUD() {
           </div>
         )}
       </div>
-      {s.battleMode === "tutorial" && (
-        <div className="pointer-events-none fixed left-1/2 top-2 z-30 w-[min(92vw,600px)] -translate-x-1/2 rounded-xl border-2 border-emerald-400/80 bg-slate-950/92 px-4 py-2.5 text-left shadow-2xl backdrop-blur-xs sm:top-3">
+      {isAnyTutorial && (
+        <div className={`pointer-events-none fixed left-1/2 top-2 z-30 w-[min(92vw,600px)] -translate-x-1/2 rounded-xl border-2 bg-slate-950/92 px-4 py-2.5 text-left shadow-2xl backdrop-blur-xs sm:top-3 ${s.battleMode === "heist_tutorial" ? "border-fuchsia-400/85" : "border-emerald-400/80"}`}>
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-emerald-300">
-              <span>🎓 TUTORIAL · STEP {Math.min(s.tutorialStep + 1, TUTORIAL_STEPS.length)}/{TUTORIAL_STEPS.length}</span>
-              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-200">{curTutStep.title}</span>
+            <div className={`flex items-center gap-2 text-[11px] font-black uppercase tracking-wider ${s.battleMode === "heist_tutorial" ? "text-fuchsia-300" : "text-emerald-300"}`}>
+              <span>{s.battleMode === "heist_tutorial" ? "🛸 HEIST ACADEMY" : "🎓 TUTORIAL"} · STEP {Math.min(s.tutorialStep + 1, tutList.length)}/{tutList.length}</span>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] ${s.battleMode === "heist_tutorial" ? "bg-fuchsia-500/20 text-fuchsia-200" : "bg-emerald-500/20 text-emerald-200"}`}>{curTutStep.title}</span>
             </div>
             <div className="pointer-events-auto flex items-center gap-1.5">
               <button
@@ -2864,7 +2877,7 @@ export function HUD() {
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <div className="flex flex-1 gap-1">
-              {TUTORIAL_STEPS.map((stItem, idx) => (
+              {tutList.map((stItem, idx) => (
                 <div
                   key={stItem.key}
                   className={`h-1.5 flex-1 rounded-full transition-all ${
@@ -2953,12 +2966,22 @@ export function HUD() {
           </div>
         </div>
       )}
-      {s.battleMode === "heist" && (
-        <div className={`pointer-events-none fixed left-1/2 top-2 z-20 w-[min(88vw,420px)] -translate-x-1/2 rounded-xl border-2 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xs sm:top-3 ${s.heistStage === "extract" ? "border-emerald-400" : "border-pink-500/85"}`}>
+      {(s.battleMode === "heist" || s.battleMode === "heist_tutorial") && (
+        <div className={`pointer-events-none fixed left-1/2 z-20 w-[min(88vw,430px)] -translate-x-1/2 rounded-xl border-2 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xs ${s.battleMode === "heist_tutorial" ? "top-[7.5rem] sm:top-[8.4rem]" : "top-2 sm:top-3"} ${s.heistStage === "extract" ? "border-emerald-400" : s.heistVaultShielded ? "border-sky-400/85" : "border-pink-500/85"}`}>
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-black">
+            <span className={s.heistTurretsAlive > 0 ? "text-rose-300" : "text-emerald-300"}>
+              🔴 AA Turrets Left: {s.heistTurretsAlive} {s.heistVaultShielded ? `· Shield Unlocks at ${s.heistTurretsDestroyed}/${s.heistTurretsNeeded} Killed` : "· Shield Broken"}
+            </span>
+            {s.heistRadarActive && (
+              <span className="animate-pulse rounded bg-rose-500/30 px-1.5 py-0.5 text-rose-200">📡 RADAR LOCK</span>
+            )}
+          </div>
           {s.heistStage === "breach" ? (
             <>
               <div className="flex items-center justify-between gap-2 text-[11px] font-black">
-                <span className="text-pink-300">🛸 GIANT DREADNOUGHT · BREACH OMEGA VAULT</span>
+                <span className={s.heistVaultShielded ? "text-sky-300" : "text-pink-300"}>
+                  {s.heistVaultShielded ? "🛡 VAULT SHIELDED — DESTROY AA TURRETS!" : "🛸 BREACH OMEGA VAULT"}
+                </span>
                 <span className="shrink-0 rounded bg-pink-500/20 px-1.5 py-0.5 text-[10px] text-pink-200">
                   {Math.round(Math.hypot(
                     runtime.skyCarrier.x + Math.sin(runtime.skyCarrier.yaw) * 30 * (runtime.skyCarrier.scale || 1) - runtime.player.x,
@@ -2967,31 +2990,35 @@ export function HUD() {
                 </span>
               </div>
               <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
-                <span>Shoot Vault Core or Press [F] up close</span>
+                <span>{s.heistVaultShielded ? `Destroy ${Math.max(1, s.heistTurretsNeeded - s.heistTurretsDestroyed)} more AA Turret(s)` : s.heistDrillPct > 0 ? `🚨 DRILLING VAULT: ${s.heistDrillPct}%` : "Shoot Core or Press [F] to Drill (6s)"}</span>
                 <span className="text-pink-300">{s.heistVaultHp} / {s.heistVaultMaxHp} HP</span>
               </div>
               <div className="mt-1 h-2 overflow-hidden rounded bg-black/70">
                 <div
-                  className="h-full bg-gradient-to-r from-pink-500 to-fuchsia-400 transition-all"
-                  style={{ width: `${Math.max(0, Math.min(100, (s.heistVaultHp / Math.max(1, s.heistVaultMaxHp)) * 100))}%` }}
+                  className={`h-full transition-all ${s.heistVaultShielded ? "bg-gradient-to-r from-sky-500 to-indigo-400" : "bg-gradient-to-r from-pink-500 to-fuchsia-400"}`}
+                  style={{ width: `${Math.max(0, Math.min(100, s.heistDrillPct > 0 && !s.heistVaultShielded ? s.heistDrillPct : (s.heistVaultHp / Math.max(1, s.heistVaultMaxHp)) * 100))}%` }}
                 />
               </div>
             </>
           ) : (
             <>
               <div className="flex items-center justify-between gap-2 text-[11px] font-black">
-                <span className="animate-pulse text-emerald-300">🚨 VAULT BREACHED · SURVIVE ON DECK!</span>
+                <span className="animate-pulse text-emerald-300">🚨 MELTDOWN · HOLD THE {s.battleMode === "heist_tutorial" ? "120m" : "95m"} DECK!</span>
                 <span className="shrink-0 rounded bg-emerald-400/25 px-2 py-0.5 text-xs font-black text-emerald-200">
                   {s.heistExtractLeft}s
                 </span>
               </div>
               <div className="mt-1 text-[10px] font-bold text-amber-200">
-                Galactus &amp; Raider Waves attacking Sky-Dreadnought — Stay Alive!
+                {s.heistExtractLeft <= 20 && s.battleMode === "heist"
+                  ? "☢️ SELF-DESTRUCT METEORS + BOSS RAIDERS — SURVIVE!"
+                  : s.heistExtractLeft <= 42 && s.battleMode === "heist"
+                    ? "🦾 IRON MAN SKY-WING + GALACTUS ATTACKING!"
+                    : "Galactus, Hulkbusters & Raiders Attacking — Stay Inside Zone!"}
               </div>
               <div className="mt-1 h-2 overflow-hidden rounded bg-black/70">
                 <div
                   className="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all"
-                  style={{ width: `${Math.max(0, Math.min(100, (s.heistExtractLeft / 45) * 100))}%` }}
+                  style={{ width: `${Math.max(0, Math.min(100, (s.heistExtractLeft / Math.max(1, s.heistExtractTotal)) * 100))}%` }}
                 />
               </div>
             </>

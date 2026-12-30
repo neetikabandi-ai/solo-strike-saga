@@ -442,12 +442,19 @@ export const runtime = {
     scale: 1,
     vaultHp: 550,
     vaultMaxHp: 550,
+    vaultShielded: false,
     vaultOpened: false,
+    drillProgress: 0,
     fireCd: 0,
-    extractLeft: 45,
+    radarCd: 6,
+    radarUntil: -1,
+    extractLeft: 65,
+    extractTotal: 65,
     reinforceWave: 0,
+    selfDestructCd: 4,
     heistHudAccum: 0,
-    aaTurrets: [] as { lx: number; lz: number }[],
+    aaTurrets: [] as { id: number; lx: number; lz: number; hp: number; maxHp: number; destroyed: boolean }[],
+    laserGates: [] as { z: number; xSpan: number; period: number; onTime: number; phase: number }[],
   },
   carrierCoverBoxes: [] as Box[],
   sub: -1,
@@ -583,30 +590,50 @@ export function initRun() {
   runtime.vehTurboCdUntil = -1;
   for (const cb of runtime.carrierCoverBoxes) removeDynamicBox(cb);
   runtime.carrierCoverBoxes = [];
-  const isHeistMode = state.battleMode === "heist";
+  const isHeistMain = state.battleMode === "heist";
+  const isHeistTut = state.battleMode === "heist_tutorial";
+  const isHeistMode = isHeistMain || isHeistTut;
   runtime.skyCarrier.active = isHeistMode || currentMap !== "backrooms";
   runtime.skyCarrier.scale = isHeistMode ? 2.2 : 1;
   runtime.skyCarrier.deckW = isHeistMode ? 88 : 40;
   runtime.skyCarrier.deckL = isHeistMode ? 236 : 108;
   runtime.skyCarrier.deckY = isHeistMode ? 9.7 : 4.5;
   runtime.skyCarrier.y = isHeistMode ? 52 : currentMap === "sky" ? 66 : currentMap === "mega" ? 72 : 58;
-  runtime.skyCarrier.vaultHp = isHeistMode ? 1500 : 550;
-  runtime.skyCarrier.vaultMaxHp = isHeistMode ? 1500 : 550;
+  runtime.skyCarrier.vaultHp = isHeistMain ? 3000 : isHeistTut ? 800 : 550;
+  runtime.skyCarrier.vaultMaxHp = runtime.skyCarrier.vaultHp;
+  runtime.skyCarrier.vaultShielded = isHeistMode;
   runtime.skyCarrier.vaultOpened = false;
-  runtime.skyCarrier.fireCd = isHeistMode ? 0.65 : 1.5;
-  runtime.skyCarrier.extractLeft = 45;
+  runtime.skyCarrier.drillProgress = 0;
+  runtime.skyCarrier.fireCd = isHeistMain ? 0.55 : isHeistTut ? 1.6 : 1.5;
+  runtime.skyCarrier.radarCd = 5;
+  runtime.skyCarrier.radarUntil = -1;
+  runtime.skyCarrier.extractLeft = isHeistTut ? 18 : 65;
+  runtime.skyCarrier.extractTotal = isHeistTut ? 18 : 65;
   runtime.skyCarrier.reinforceWave = 0;
+  runtime.skyCarrier.selfDestructCd = 3.5;
   runtime.skyCarrier.heistHudAccum = 0;
-  runtime.skyCarrier.aaTurrets = isHeistMode
+  runtime.skyCarrier.aaTurrets = isHeistTut
     ? [
-        { lx: -26, lz: -84 },
-        { lx: 26, lz: -84 },
-        { lx: -32, lz: 0 },
-        { lx: 32, lz: 0 },
-        { lx: -24, lz: 82 },
-        { lx: 24, lz: 82 },
+        { id: 0, lx: -26, lz: -54, hp: 220, maxHp: 220, destroyed: false },
+        { id: 1, lx: 26, lz: -54, hp: 220, maxHp: 220, destroyed: false },
       ]
-    : [{ lx: 0, lz: 0 }];
+    : isHeistMain
+      ? [
+          { id: 0, lx: -26, lz: -84, hp: 450, maxHp: 450, destroyed: false },
+          { id: 1, lx: 26, lz: -84, hp: 450, maxHp: 450, destroyed: false },
+          { id: 2, lx: -32, lz: 0, hp: 450, maxHp: 450, destroyed: false },
+          { id: 3, lx: 32, lz: 0, hp: 450, maxHp: 450, destroyed: false },
+          { id: 4, lx: -24, lz: 82, hp: 450, maxHp: 450, destroyed: false },
+          { id: 5, lx: 24, lz: 82, hp: 450, maxHp: 450, destroyed: false },
+        ]
+      : [{ id: 0, lx: 0, lz: 0, hp: 999, maxHp: 999, destroyed: false }];
+  runtime.skyCarrier.laserGates = isHeistMode
+    ? [
+        { z: -40, xSpan: 18, period: 4.8, onTime: 2.8, phase: 0 },
+        { z: -2, xSpan: 18, period: 4.8, onTime: 2.8, phase: 1.6 },
+        { z: 32, xSpan: 18, period: 4.8, onTime: 2.8, phase: 3.2 },
+      ]
+    : [];
   updateSkyCarrier(0, true);
   if (isHeistMode) {
     const deckY0 = runtime.skyCarrier.y + runtime.skyCarrier.deckY;
@@ -908,31 +935,103 @@ export function initRun() {
     bm.z = spot.z;
     bm.y = currentMap === "naval" ? groundAt(spot.x, spot.z, 25) : currentMap === "backrooms" ? groundAt(spot.x, spot.z, BACKROOMS_TOP_Y + 2) : currentMap === "mega" ? groundAt(spot.x, spot.z, 60) : currentMap === "sky" ? Math.max(SKY_DECK_Y, groundAt(spot.x, spot.z, 60)) : 0;
   }
-  if (isHeistMode && opVehiclesEnabled) {
+  let deckTankStartIdx = -1;
+  let deckTankCount = 0;
+  let deckMechStartIdx = -1;
+  let deckMechCount = 0;
+  if (isHeistMode) {
     const deckY0 = runtime.skyCarrier.y + runtime.skyCarrier.deckY;
-    runtime.tanks.push({
-      id: runtime.tanks.length,
-      x: -14,
-      y: deckY0,
-      z: -78,
-      yaw: 0,
-      turretYaw: 0,
-      hp: 950,
-      maxHp: 950,
-      destroyed: false,
-      fireCd: 0,
-    });
-    runtime.mechs.push({
-      id: runtime.mechs.length,
-      x: 14,
-      y: deckY0,
-      z: -78,
-      yaw: 0,
-      hp: 1100,
-      maxHp: 1100,
-      destroyed: false,
-      fireCd: 0,
-    });
+    if (isHeistMain) {
+      deckTankStartIdx = runtime.tanks.length;
+      deckTankCount = 2;
+      runtime.tanks.push(
+        {
+          id: runtime.tanks.length,
+          name: "Dreadnought Patrol Tank 1",
+          x: -16,
+          y: deckY0,
+          z: -74,
+          yaw: 0,
+          turretYaw: 0,
+          speed: 0,
+          hp: 950,
+          maxHp: 950,
+          destroyed: false,
+          fireCd: 0,
+          driverBotId: null,
+        },
+        {
+          id: runtime.tanks.length + 1,
+          name: "Dreadnought Patrol Tank 2",
+          x: 16,
+          y: deckY0,
+          z: -74,
+          yaw: 0,
+          turretYaw: 0,
+          speed: 0,
+          hp: 950,
+          maxHp: 950,
+          destroyed: false,
+          fireCd: 0,
+          driverBotId: null,
+        },
+      );
+      deckMechStartIdx = runtime.mechs.length;
+      deckMechCount = 2;
+      runtime.mechs.push(
+        {
+          id: runtime.mechs.length,
+          name: "Citadel Buster Mk-1",
+          x: -20,
+          y: deckY0,
+          z: 30,
+          yaw: Math.PI,
+          speed: 0,
+          hp: 1100,
+          maxHp: 1100,
+          destroyed: false,
+          fireCd: 0,
+          rocketCd: 1.5,
+          stompCd: 0,
+          pilotBotId: null,
+        },
+        {
+          id: runtime.mechs.length + 1,
+          name: "Citadel Buster Mk-2",
+          x: 20,
+          y: deckY0,
+          z: 30,
+          yaw: Math.PI,
+          speed: 0,
+          hp: 1100,
+          maxHp: 1100,
+          destroyed: false,
+          fireCd: 0,
+          rocketCd: 1.5,
+          stompCd: 0,
+          pilotBotId: null,
+        },
+      );
+    } else if (isHeistTut) {
+      deckMechStartIdx = runtime.mechs.length;
+      deckMechCount = 1;
+      runtime.mechs.push({
+        id: runtime.mechs.length,
+        name: "Training Buster Mech",
+        x: 14,
+        y: deckY0,
+        z: -24,
+        yaw: Math.PI,
+        speed: 0,
+        hp: 420,
+        maxHp: 420,
+        destroyed: false,
+        fireCd: 1,
+        rocketCd: 4,
+        stompCd: 0,
+        pilotBotId: null,
+      });
+    }
   }
   resetNavalFleet(currentMap, vehicleMode);
   for (const hf of navalFleet.hydrofoils) {
@@ -966,7 +1065,7 @@ export function initRun() {
   const isJuggernautMode = state.battleMode === "juggernaut";
   const isGunGameMode = state.battleMode === "gungame";
   const totalBots = getEffectiveBotCount(currentMap, state.battleMode, state.customBotCount);
-  const bossCount = isTutorialBotMode || isGunGameMode ? 0 : isJuggernautMode ? Math.min(4, Math.max(0, totalBots)) : isHeistMode ? 4 : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
+  const bossCount = isTutorialBotMode || isGunGameMode ? 0 : isJuggernautMode ? Math.min(4, Math.max(0, totalBots)) : isHeistTut ? 1 : isHeistMain ? 4 : isBossRush ? 2 : Math.min(getBossCount(currentMap), Math.max(0, totalBots - (isTeamBattle ? 4 : 0)));
   const halfSpread = mapHalf() * 0.88;
   const busDx = b.ex - b.sx;
   const busDz = b.ez - b.sz;
@@ -1149,8 +1248,8 @@ export function initRun() {
       revivesLeft: isTeamBattle && team === state.playerTeam ? 1 : 0,
       lastHurtAt: -99,
       tpRequestCd: 0,
-      leaderCredits: isLeader ? 150 : 0,
-      leaderShopCd: isLeader ? 6 + Math.random() * 4 : 99,
+      leaderCredits: isLeader ? (isHeistMode ? 350 : 150) : 0,
+      leaderShopCd: isLeader ? (isHeistMode ? 2 + Math.random() * 2 : 6 + Math.random() * 4) : 99,
       leaderDynamiteCd: isLeader ? 3 : 99,
       leaderTpCd: isLeader ? 12 + Math.random() * 5 : 99,
       leaderRecallCd: isLeader ? 18 + Math.random() * 6 : 99,
@@ -1160,6 +1259,34 @@ export function initRun() {
       kills: 0,
     };
   });
+
+  if (isHeistMode) {
+    let assignIdx = 0;
+    for (let k = 0; k < deckTankCount; k++) {
+      const tk = runtime.tanks[deckTankStartIdx + k];
+      const bot = runtime.bots[assignIdx];
+      if (tk && bot && !bot.isBoss && !bot.isLeader) {
+        tk.driverBotId = bot.id;
+        bot.vehicle = { kind: "tank", id: tk.id };
+        bot.vehicleTime = 9999;
+        bot.pos.set(tk.x, tk.y, tk.z);
+        bot.dest.set(tk.x, tk.y, tk.z + 25);
+        assignIdx++;
+      }
+    }
+    for (let k = 0; k < deckMechCount; k++) {
+      const bm = runtime.mechs[deckMechStartIdx + k];
+      const bot = runtime.bots[assignIdx];
+      if (bm && bot && !bot.isBoss && !bot.isLeader) {
+        bm.pilotBotId = bot.id;
+        bot.vehicle = { kind: "mech", id: bm.id };
+        bot.vehicleTime = 9999;
+        bot.pos.set(bm.x, bm.y, bm.z);
+        bot.dest.set(bm.x, bm.y, bm.z - 20);
+        assignIdx++;
+      }
+    }
+  }
 
   const ALLY_NAMES = ["Valkyrie", "Nomad", "Echo"];
   const allyCount = isTeamBattle ? 0 : Math.max(0, state.squadSize - 1);
@@ -2821,6 +2948,22 @@ export function detonateRocket(
     if (bm.id === shooterMechId || (shooterBotId === null && runtime.mech === bm.id) || (shooterBotId !== null && bm.pilotBotId === shooterBotId)) continue;
     if (Math.hypot(bm.x - x, bm.y - y, bm.z - z) <= ROCKET_RADIUS) damageVehicle("mech", bm.id, 260, byPlayerOrAlly);
   }
+  if (byPlayerOrAlly && runtime.skyCarrier.active) {
+    const sc = runtime.skyCarrier;
+    for (const tur of sc.aaTurrets) {
+      if (!tur.destroyed && Math.hypot(sc.x + tur.lx - x, sc.y + sc.deckY + 2.8 - y, sc.z + tur.lz - z) <= ROCKET_RADIUS + 4) {
+        damageCarrierTurret(tur.id, 240);
+      }
+    }
+    if (!sc.vaultOpened) {
+      const scScale = sc.scale || 1;
+      const vx = sc.x + Math.sin(sc.yaw) * 30 * scScale;
+      const vz = sc.z + Math.cos(sc.yaw) * 30 * scScale;
+      if (Math.hypot(vx - x, sc.y + 6.2 * scScale - y, vz - z) <= ROCKET_RADIUS + 5 * scScale) {
+        damageSkyCarrierVault(240);
+      }
+    }
+  }
   for (const hf of navalFleet.hydrofoils) {
     if (!hf.destroyed && Math.hypot(hf.x - x, hf.y - y, hf.z - z) <= ROCKET_RADIUS) damageVehicle("hydrofoil", hf.id, 260, byPlayerOrAlly);
   }
@@ -3486,6 +3629,22 @@ export function detonateDynamite(
     for (const tk of runtime.tanks) {
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
     }
+    if (byPlayer && runtime.skyCarrier.active) {
+      const sc = runtime.skyCarrier;
+      for (const tur of sc.aaTurrets) {
+        if (!tur.destroyed && Math.hypot(sc.x + tur.lx - d.x, sc.y + sc.deckY + 2.8 - d.y, sc.z + tur.lz - d.z) <= DYNAMITE_BLAST_RADIUS + 3) {
+          damageCarrierTurret(tur.id, 260);
+        }
+      }
+      if (!sc.vaultOpened) {
+        const scScale = sc.scale || 1;
+        const vx = sc.x + Math.sin(sc.yaw) * 30 * scScale;
+        const vz = sc.z + Math.cos(sc.yaw) * 30 * scScale;
+        if (Math.hypot(vx - d.x, sc.y + 6.2 * scScale - d.y, vz - d.z) <= DYNAMITE_BLAST_RADIUS + 5 * scScale) {
+          damageSkyCarrierVault(260);
+        }
+      }
+    }
     for (const bm of runtime.mechs) {
       if (!bm.destroyed && Math.hypot(bm.x - d.x, bm.y - d.y, bm.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("mech", bm.id, 350, byPlayer);
     }
@@ -3565,6 +3724,22 @@ export function detonateAllDynamite(
     }
     for (const tk of runtime.tanks) {
       if (!tk.destroyed && Math.hypot(tk.x - d.x, tk.y - d.y, tk.z - d.z) <= DYNAMITE_BLAST_RADIUS) damageVehicle("tank", tk.id, 350, byPlayer);
+    }
+    if (byPlayer && runtime.skyCarrier.active) {
+      const sc = runtime.skyCarrier;
+      for (const tur of sc.aaTurrets) {
+        if (!tur.destroyed && Math.hypot(sc.x + tur.lx - d.x, sc.y + sc.deckY + 2.8 - d.y, sc.z + tur.lz - d.z) <= DYNAMITE_BLAST_RADIUS + 3) {
+          damageCarrierTurret(tur.id, 260);
+        }
+      }
+      if (!sc.vaultOpened) {
+        const scScale = sc.scale || 1;
+        const vx = sc.x + Math.sin(sc.yaw) * 30 * scScale;
+        const vz = sc.z + Math.cos(sc.yaw) * 30 * scScale;
+        if (Math.hypot(vx - d.x, sc.y + 6.2 * scScale - d.y, vz - d.z) <= DYNAMITE_BLAST_RADIUS + 5 * scScale) {
+          damageSkyCarrierVault(260);
+        }
+      }
     }
     if (runtime.titanMech.active && !runtime.titanMech.defeated) {
       if (distToGalactus(d.x, d.y, d.z) <= DYNAMITE_BLAST_RADIUS + 6) {
@@ -3782,7 +3957,7 @@ export function updateSkyCarrier(clock: number, init = false) {
   sc.prevX = sc.x;
   sc.prevZ = sc.z;
   sc.prevYaw = sc.yaw;
-  if (useGameStore.getState().battleMode === "heist") {
+  if (useGameStore.getState().battleMode === "heist" || useGameStore.getState().battleMode === "heist_tutorial") {
     sc.x = 0;
     sc.z = 0;
     sc.yaw = 0;
@@ -3842,21 +4017,22 @@ export function repairPlayerVehicle(pct = 1): boolean {
 
 function spawnHeistReinforcements(wave: number) {
   const st = useGameStore.getState();
+  const isTut = st.battleMode === "heist_tutorial";
   const tune = DIFFICULTY_TUNING[st.difficulty];
   const sc = runtime.skyCarrier;
   const deckY0 = sc.y + sc.deckY;
   const B_NAMES = ["Kestrel", "Nova", "Blitz", "Viper", "Pulse", "Drift", "Cipher", "Phantom", "Echo", "Sable"];
-  const count = 10;
+  const count = isTut ? 4 : wave === 2 ? 7 : 10;
   const baseId = runtime.bots.length;
   for (let i = 0; i < count; i++) {
-    const isBoss = i < 2;
+    const isBoss = isTut ? false : i < 2;
     const ang = (i / count) * Math.PI * 2 + wave * 0.8;
     const tx = THREE.MathUtils.clamp(Math.cos(ang) * 28, -36, 36);
     const tz = THREE.MathUtils.clamp(Math.sin(ang) * 65, -92, 92);
-    const maxHealth = Math.round((isBoss ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH + 40) * tune.hpMul);
-    const maxShield = Math.round((isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
+    const maxHealth = Math.round((isTut ? 180 : isBoss ? BOT_BOSS_MAX_HEALTH : BOT_MAX_HEALTH + 55) * tune.hpMul);
+    const maxShield = Math.round((isTut ? 0 : isBoss ? BOT_BOSS_MAX_SHIELD : BOT_MAX_SHIELD) * tune.hpMul);
     const rawName = `${B_NAMES[i % B_NAMES.length]}X${wave}-${i + 1}`;
-    runtime.bots.push({
+    const b: Bot = {
       id: baseId + i,
       name: isBoss ? `[RAIDER BOSS W${wave}] ${rawName}` : `[RAIDER W${wave}] ${rawName}`,
       isBoss,
@@ -3870,7 +4046,7 @@ function spawnHeistReinforcements(wave: number) {
       maxShield,
       alive: true,
       dying: 0,
-      fireCd: 0.7 + Math.random() * 0.7,
+      fireCd: (isTut ? 1.5 : 0.65) + Math.random() * 0.7,
       burst: 2,
       repath: 0,
       scan: 0,
@@ -3884,7 +4060,7 @@ function spawnHeistReinforcements(wave: number) {
       dropY: deckY0,
       dropZ: tz,
       landed: false,
-      landAt: runtime.clock + 2.2,
+      landAt: runtime.clock + 2.0,
       vehicle: null,
       vehicleTime: 0,
       healCooldown: 2,
@@ -3894,13 +4070,155 @@ function spawnHeistReinforcements(wave: number) {
       tpRequestCd: 99,
       omegaWeapon: isBoss ? OMEGA_WEAPON_KINDS[(i + wave) % OMEGA_WEAPON_KINDS.length] : undefined,
       kills: 0,
+    };
+    runtime.bots.push(b);
+
+    // Wave 1 drops 2 Enemy Hulkbuster Mechs onto the deck; Wave 2 deploys 3 Iron Man Sky-Wing Raiders!
+    if (!isTut && wave === 1 && i >= 2 && i < 4) {
+      const bmId = runtime.mechs.length;
+      runtime.mechs.push({
+        id: bmId,
+        name: `Raider Buster W1-${i - 1}`,
+        hp: 1050,
+        maxHp: 1050,
+        destroyed: false,
+        x: tx,
+        y: deckY0,
+        z: tz,
+        yaw: ang + Math.PI,
+        speed: 0,
+        fireCd: 1.0,
+        rocketCd: 2.5,
+        stompCd: 0,
+        pilotBotId: b.id,
+      });
+      b.landed = true;
+      b.pos.set(tx, deckY0, tz);
+      b.vehicle = { kind: "mech", id: bmId };
+      b.vehicleTime = 9999;
+    } else if (!isTut && wave === 2 && i >= 2 && i < 5) {
+      const imId = runtime.ironMen.length;
+      runtime.ironMen.push({
+        id: imId,
+        name: `Raider Iron Man ${i - 1}`,
+        soloOnly: false,
+        locked: false,
+        pilotBotId: b.id,
+        x: tx,
+        y: deckY0 + 38,
+        z: tz,
+        yaw: ang + Math.PI,
+        pitch: 0,
+        speed: 30,
+        mounted: false,
+        mach40: false,
+        invisible: false,
+        poisonAura: false,
+        unlimitedShield: false,
+        megaNukeCd: 99,
+        carpetDynCd: 99,
+        headMissileCd: 2.5,
+        omniMissileCd: 4.5,
+        poisonTick: 0,
+      });
+      b.landed = true;
+      b.pos.set(tx, deckY0 + 38, tz);
+      b.vehicle = { kind: "ironman", id: imId };
+      b.vehicleTime = 9999;
+    }
+  }
+}
+
+export function isHeistLaserGateActive(gate: { period: number; onTime: number; phase: number }, clock: number): boolean {
+  return ((clock + gate.phase) % gate.period) < gate.onTime;
+}
+
+let lastVaultShieldMsgAt = -10;
+export function damageCarrierTurret(turretId: number, dmg: number): boolean {
+  const sc = runtime.skyCarrier;
+  if (!sc.active || dmg <= 0) return false;
+  const tur = sc.aaTurrets[turretId];
+  if (!tur || tur.destroyed) return false;
+  tur.hp = Math.max(0, tur.hp - dmg);
+  sound.hit(false);
+  const st = useGameStore.getState();
+  if (tur.hp <= 0) {
+    tur.destroyed = true;
+    const tx = sc.x + tur.lx;
+    const tz = sc.z + tur.lz;
+    const ty = sc.y + sc.deckY + 2;
+    sound.explosion("dynamite", Math.hypot(tx - runtime.player.x, tz - runtime.player.z));
+    runtime.blasts.push({ x: tx, y: ty, z: tz, life: 0.9, radius: 14 });
+    const destroyedCount = sc.aaTurrets.filter((t) => t.destroyed).length;
+    const aliveCount = sc.aaTurrets.length - destroyedCount;
+    const needed = st.heistTurretsNeeded;
+    const wasShielded = sc.vaultShielded;
+    sc.vaultShielded = destroyedCount < needed;
+    useGameStore.setState({
+      heistTurretsAlive: aliveCount,
+      heistTurretsDestroyed: destroyedCount,
+      heistVaultShielded: sc.vaultShielded,
     });
+    st.completeTutorialAction("turrets");
+    if (wasShielded && !sc.vaultShielded) {
+      sound.supplyDropSignal();
+      st.pushFeed("🔓 VAULT ENERGY SHIELD DOWN! Shoot Vault Core or hold [F] up close to Drill!");
+    } else {
+      st.pushFeed(`💥 AA TURRET #${tur.id + 1} DESTROYED! (${destroyedCount}/${needed} needed for Vault Shield)`);
+    }
+  }
+  return true;
+}
+
+export function tickVaultDrill(dt: number, drilling: boolean) {
+  const sc = runtime.skyCarrier;
+  const st = useGameStore.getState();
+  if ((st.battleMode !== "heist" && st.battleMode !== "heist_tutorial") || !sc.active || sc.vaultOpened) return;
+  if (sc.vaultShielded) {
+    if (drilling && runtime.clock - lastVaultShieldMsgAt > 2.2) {
+      lastVaultShieldMsgAt = runtime.clock;
+      sound.emptyClick();
+      st.pushFeed(`🛡 Vault Shield ACTIVE! Destroy ${Math.max(1, st.heistTurretsNeeded - st.heistTurretsDestroyed)} more AA Turret(s) first!`);
+    }
+    return;
+  }
+  if (drilling) {
+    const drillSecs = st.battleMode === "heist_tutorial" ? 3.5 : 6.0;
+    const prev = sc.drillProgress;
+    sc.drillProgress = Math.min(100, sc.drillProgress + (dt / drillSecs) * 100);
+    if (prev === 0 && sc.drillProgress > 0) {
+      sound.bossAlert();
+      st.pushFeed("🚨 BREACH DRILL STARTED! Hold near Vault — Patrols converging!");
+      const deckY0 = sc.y + sc.deckY;
+      for (const b of runtime.bots) {
+        if (b.alive) {
+          b.aware = true;
+          b.dest.set(sc.x, deckY0, sc.z + 30 * (sc.scale || 1));
+        }
+      }
+    }
+    const pct = Math.round(sc.drillProgress);
+    if (pct !== st.heistDrillPct) useGameStore.setState({ heistDrillPct: pct });
+    if (sc.drillProgress >= 100) openSkyCarrierVault();
+  } else if (sc.drillProgress > 0) {
+    sc.drillProgress = Math.max(0, sc.drillProgress - dt * 12);
+    const pct = Math.round(sc.drillProgress);
+    if (pct !== st.heistDrillPct) useGameStore.setState({ heistDrillPct: pct });
   }
 }
 
 export function damageSkyCarrierVault(dmg: number): boolean {
   const sc = runtime.skyCarrier;
   if (!sc.active || sc.vaultOpened || dmg <= 0) return false;
+  const st = useGameStore.getState();
+  if (sc.vaultShielded) {
+    if (runtime.clock - lastVaultShieldMsgAt > 2.2) {
+      lastVaultShieldMsgAt = runtime.clock;
+      sound.emptyClick();
+      st.pushFeed(`🛡 Vault Energy Shield deflected shot! Destroy ${Math.max(1, st.heistTurretsNeeded - st.heistTurretsDestroyed)} more AA Turrets!`);
+    }
+    return false;
+  }
   sc.vaultHp = Math.max(0, sc.vaultHp - dmg);
   sound.hit(false);
   useGameStore.setState({ heistVaultHp: Math.ceil(sc.vaultHp) });
@@ -3912,15 +4230,56 @@ export function damageSkyCarrierVault(dmg: number): boolean {
 
 export function tickHeistMode(dt: number, matchActive: boolean) {
   const st = useGameStore.getState();
-  if (!matchActive || st.battleMode !== "heist") return;
+  const isHeistMain = st.battleMode === "heist";
+  const isHeistTut = st.battleMode === "heist_tutorial";
+  if (!matchActive || (!isHeistMain && !isHeistTut)) return;
   const sc = runtime.skyCarrier;
-  if (!sc.active || st.heistStage !== "extract") return;
+  if (!sc.active) return;
+
+  // Anti-Cloak Dreadnought Radar Sweep in full Heist mode (forces Iron Man cloaks offline briefly)
+  if (isHeistMain) {
+    sc.radarCd -= dt;
+    if (sc.radarCd <= 0) {
+      sc.radarCd = 9;
+      sc.radarUntil = runtime.clock + 4;
+      if (st.inIronMan && st.ironManInvisible) {
+        st.pushFeed("📡 DREADNOUGHT RADAR LOCK — Iron Man Cloak Bypassed for 4s!");
+      }
+    }
+    const radarNow = runtime.clock < sc.radarUntil;
+    if (radarNow !== st.heistRadarActive) useGameStore.setState({ heistRadarActive: radarNow });
+  }
+
+  if (st.heistStage !== "extract") return;
   sc.extractLeft = Math.max(0, sc.extractLeft - dt);
-  if (sc.extractLeft <= 22 && sc.reinforceWave < 2) {
-    sc.reinforceWave = 2;
-    spawnHeistReinforcements(2);
-    sound.bossAlert();
-    st.pushFeed("🚨 EXTRACTION WAVE 2! Heavy Boss Squad Parachuting Onto the Dreadnought!");
+  if (isHeistMain) {
+    if (sc.extractLeft <= 42 && sc.reinforceWave < 2) {
+      sc.reinforceWave = 2;
+      spawnHeistReinforcements(2);
+      sound.bossAlert();
+      st.pushFeed("🚨 WAVE 2 (42s): IRON MAN SKY-WING & GOLD BOSSES DIVING!");
+    }
+    if (sc.extractLeft <= 20 && sc.reinforceWave < 3) {
+      sc.reinforceWave = 3;
+      spawnHeistReinforcements(3);
+      sound.bossAlert();
+      st.pushFeed("☢️ WAVE 3 (20s): DREADNOUGHT SELF-DESTRUCT MELTDOWN — METEOR STRIKES INBOUND!");
+    }
+    if (sc.reinforceWave >= 3) {
+      sc.selfDestructCd -= dt;
+      if (sc.selfDestructCd <= 0) {
+        sc.selfDestructCd = 4.0;
+        const deckY0 = sc.y + sc.deckY;
+        const mx = (Math.random() - 0.5) * 58;
+        const mz = (Math.random() - 0.5) * 155;
+        sound.explosion("dynamite", Math.hypot(mx - runtime.player.x, mz - runtime.player.z));
+        runtime.blasts.push({ x: mx, y: deckY0 + 0.8, z: mz, life: 1.0, radius: 15 });
+        runtime.shockwaves.push({ id: Date.now() + Math.random(), x: mx, y: deckY0 + 0.25, z: mz, radius: 18, life: 0.5, maxLife: 0.5, color: "#f43f5e" });
+        if (Math.hypot(runtime.player.x - mx, runtime.player.z - mz) < 13 && Math.abs(runtime.altitude - deckY0) < 8) {
+          st.damage(18);
+        }
+      }
+    }
   }
   sc.heistHudAccum += dt;
   if (sc.heistHudAccum >= 0.25 || sc.extractLeft <= 0) {
@@ -3929,7 +4288,13 @@ export function tickHeistMode(dt: number, matchActive: boolean) {
   }
   if (sc.extractLeft <= 0) {
     sound.matchResult(true);
-    st.pushFeed("🛸 🏆 SKY-DREADNOUGHT HEIST COMPLETE! Extracted with the Omega Vault!");
+    st.addCredits(1000);
+    st.completeTutorialAction("extract");
+    st.pushFeed(
+      isHeistTut
+        ? "🎓 HEIST TRAINING COMPLETE! You mastered Turrets, Laser Traps, Vault Drilling & Extraction!"
+        : "🛸 🏆 SKY-DREADNOUGHT HEIST COMPLETE! Extracted the Omega Vault (+1,000 Cr)!",
+    );
     st.recordCareerEnd(true);
     useGameStore.setState({ phase: "won", alive: 1, heistExtractLeft: 0 });
   }
@@ -3998,19 +4363,40 @@ export function respawnGunGameWave() {
 export function openSkyCarrierVault() {
   const sc = runtime.skyCarrier;
   if (!sc.active || sc.vaultOpened) return;
+  const st = useGameStore.getState();
+  if (sc.vaultShielded) {
+    sound.emptyClick();
+    st.pushFeed(`🛡 Vault Shield ACTIVE! Destroy ${Math.max(1, st.heistTurretsNeeded - st.heistTurretsDestroyed)} more AA Turrets first!`);
+    return;
+  }
   sc.vaultOpened = true;
   sc.vaultHp = 0;
+  sc.drillProgress = 100;
   sound.chestOpen();
   sound.supplyDropSignal();
-  const st = useGameStore.getState();
-  st.grantSpecialWeapon("blackhole", "Sky-Dreadnought Vault");
-  st.grantSpecialWeapon("omegaLaser", "Sky-Dreadnought Vault");
-  st.addCredits(350);
-  repairPlayerVehicle(1);
-  const initState = useGameStore.getState();
-  runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
   if (st.battleMode === "heist") {
-    sc.extractLeft = 45;
+    sc.extractLeft = 65;
+    sc.extractTotal = 65;
+    sc.reinforceWave = 1;
+    sc.selfDestructCd = 4;
+    sc.heistHudAccum = 0;
+    st.addCredits(150);
+    st.addMaterials(30);
+    spawnTitanMech(0, 95);
+    spawnHeistReinforcements(1);
+    sound.bossAlert();
+    useGameStore.setState({
+      skyCarrierVaultOpened: true,
+      heistStage: "extract",
+      heistExtractLeft: 65,
+      heistExtractTotal: 65,
+      heistVaultHp: 0,
+      heistDrillPct: 100,
+    });
+    st.pushFeed("🚨 VAULT BREACHED! NO FREE HEAL — SURVIVE THE 95m DECK FOR 65s (GALACTUS + HULKBUSTERS INBOUND)!");
+  } else if (st.battleMode === "heist_tutorial") {
+    sc.extractLeft = 18;
+    sc.extractTotal = 18;
     sc.reinforceWave = 1;
     sc.heistHudAccum = 0;
     spawnTitanMech(0, 95);
@@ -4019,14 +4405,21 @@ export function openSkyCarrierVault() {
     useGameStore.setState({
       skyCarrierVaultOpened: true,
       heistStage: "extract",
-      heistExtractLeft: 45,
+      heistExtractLeft: 18,
+      heistExtractTotal: 18,
       heistVaultHp: 0,
-      health: 100,
-      shield: 100,
-      jetpackFuel: JETPACK_MAX_FUEL,
+      heistDrillPct: 100,
+      potions: { shield: st.potions.shield + 1, med: st.potions.med + 1 },
     });
-    st.pushFeed("🚨 VAULT BREACHED! Hold the Sky-Dreadnought Deck for 45s — GALACTUS & RAIDERS INBOUND!");
+    st.completeTutorialAction("drill");
+    st.pushFeed("🚨 TUTORIAL VAULT BREACHED! Hold inside the 120m Deck Zone for 18s to Extract!");
   } else {
+    st.grantSpecialWeapon("blackhole", "Sky-Dreadnought Vault");
+    st.grantSpecialWeapon("omegaLaser", "Sky-Dreadnought Vault");
+    st.addCredits(350);
+    repairPlayerVehicle(1);
+    const initState = useGameStore.getState();
+    runtime.jetpackFuel = initState.vehicleMode === "normal" && initState.battleMode !== "rush" ? 100 : JETPACK_MAX_FUEL;
     useGameStore.setState({
       skyCarrierVaultOpened: true,
       heistVaultHp: 0,

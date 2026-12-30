@@ -315,7 +315,8 @@ export function Bots() {
       RAY.copy(TARGET).sub(EYE);
       const dist = RAY.length();
       RAY.normalize();
-      const playerCloaked = runtime.ironManMounted && runtime.ironMan.invisible;
+      const radarExposed = store.battleMode === "heist" && runtime.clock < runtime.skyCarrier.radarUntil;
+      const playerCloaked = runtime.ironManMounted && runtime.ironMan.invisible && !radarExposed;
       const friendlyToPlayer = teamMode && bot.team === playerTeam;
       if (friendlyToPlayer) {
         bot.tpRequestCd = Math.max(0, (bot.tpRequestCd ?? 0) - dt);
@@ -1145,8 +1146,11 @@ export function Bots() {
           bm.speed += (22 - bm.speed) * (1 - Math.exp(-3 * dt));
           const nx = clampMap(bm.x - Math.sin(bm.yaw) * bm.speed * dt);
           const nz = clampMap(bm.z - Math.cos(bm.yaw) * bm.speed * dt);
-          const ng = groundAt(nx, nz, bm.y + 4);
-          if (!collides(nx, nz, 1.5, bm.y + 1) && !(currentMap === "sky" && ng < 6)) {
+          const scCarrier = runtime.skyCarrier;
+          const onHeistDeck = (store.battleMode === "heist" || store.battleMode === "heist_tutorial") && scCarrier.active && bm.y >= scCarrier.y + scCarrier.deckY - 2.5;
+          const deckBoundOk = !onHeistDeck || (Math.abs(nx - scCarrier.x) <= scCarrier.deckW * 0.43 && Math.abs(nz - scCarrier.z) <= scCarrier.deckL * 0.43);
+          const ng = onHeistDeck ? Math.max(scCarrier.y + scCarrier.deckY, groundAt(nx, nz, bm.y + 4)) : groundAt(nx, nz, bm.y + 4);
+          if (deckBoundOk && !collides(nx, nz, 1.5, bm.y + 1) && !(currentMap === "sky" && !onHeistDeck && ng < 6)) {
             bm.x = nx; bm.z = nz; bm.y = ng;
           } else {
             bm.yaw += (bot.id % 2 === 0 ? 1 : -1) * 0.9;
@@ -1204,9 +1208,14 @@ export function Bots() {
           tk.speed += ((empTk ? 0 : 16) - tk.speed) * (1 - Math.exp(-(empTk ? 5 : 1.8) * dt));
           const nx = clampMap(tk.x - Math.sin(tk.yaw) * tk.speed * dt);
           const nz = clampMap(tk.z - Math.cos(tk.yaw) * tk.speed * dt);
-          const nextGround = (currentMap === "naval" || currentMap === "mega" || currentMap === "sky") ? groundAt(nx, nz, tk.y + 4) : 0;
-          const waterBlocked = (currentMap === "naval" && nextGround < 0.65) || (currentMap === "sky" && nextGround < 6);
-          if (!waterBlocked && !collides(nx, nz, 2.3, tk.y)) {
+          const scCarrier = runtime.skyCarrier;
+          const onHeistDeck = (store.battleMode === "heist" || store.battleMode === "heist_tutorial") && scCarrier.active && tk.y >= scCarrier.y + scCarrier.deckY - 2.5;
+          const deckBoundOk = !onHeistDeck || (Math.abs(nx - scCarrier.x) <= scCarrier.deckW * 0.43 && Math.abs(nz - scCarrier.z) <= scCarrier.deckL * 0.43);
+          const nextGround = onHeistDeck
+            ? Math.max(scCarrier.y + scCarrier.deckY, groundAt(nx, nz, tk.y + 4))
+            : (currentMap === "naval" || currentMap === "mega" || currentMap === "sky") ? groundAt(nx, nz, tk.y + 4) : 0;
+          const waterBlocked = !onHeistDeck && ((currentMap === "naval" && nextGround < 0.65) || (currentMap === "sky" && nextGround < 6));
+          if (deckBoundOk && !waterBlocked && !collides(nx, nz, 2.3, tk.y)) {
             tk.x = nx;
             tk.z = nz;
             tk.y = nextGround;
@@ -2378,50 +2387,60 @@ export function Bots() {
       entries.sort((a, b) => b.kills - a.kills || Number(!!b.isPlayer) - Number(!!a.isPlayer));
       useGameStore.setState({ topKillers: entries.slice(0, 5) });
     }
-    // Automated Sky-Dreadnought AA laser defense turrets (hostile to intruders until Vault is breached)
+    // Automated Sky-Dreadnought AA laser defense turrets (destructible; Anti-Air Lockdown stays active in Heist!)
     const sc = runtime.skyCarrier;
     if (sc.active && store.phase === "playing") {
       carrierPlayerCd.current = Math.max(0, carrierPlayerCd.current - dt);
       const isHeistAa = store.battleMode === "heist";
-      if (!sc.vaultOpened && store.battleMode !== "tutorial" && carrierPlayerCd.current <= 0) {
-        const playerCloaked = store.inIronMan && store.ironManInvisible;
+      const isHeistTutAa = store.battleMode === "heist_tutorial";
+      const isAnyHeistAa = isHeistAa || isHeistTutAa;
+      const aliveTurrets = sc.aaTurrets.filter((t) => !t.destroyed);
+      if (aliveTurrets.length > 0 && (isAnyHeistAa || !sc.vaultOpened) && store.battleMode !== "tutorial" && carrierPlayerCd.current <= 0) {
+        const radarExposed = isHeistAa && runtime.clock < sc.radarUntil;
+        const playerCloaked = store.inIronMan && store.ironManInvisible && !radarExposed;
         const pDist = Math.hypot(player.x - sc.x, player.z - sc.z);
-        if (!playerCloaked && pDist < (isHeistAa ? 210 : 165)) {
-          carrierPlayerCd.current = isHeistAa ? 0.95 : 1.6;
+        const airborneTarget = runtime.piloting >= 0 || store.inIronMan || runtime.jetpackActive || player.y > sc.y + sc.deckY + 7;
+        const aaRange = isHeistAa ? (airborneTarget ? 260 : 210) : isHeistTutAa ? 175 : 165;
+        if (!playerCloaked && pDist < aaRange) {
+          carrierPlayerCd.current = isHeistTutAa ? 1.8 : isHeistAa ? (airborneTarget ? 0.72 : 0.95) : 1.6;
           let turX = sc.x;
           let turZ = sc.z;
-          if (sc.aaTurrets.length > 0) {
-            const cosY = Math.cos(sc.yaw);
-            const sinY = Math.sin(sc.yaw);
-            let bestTd = Infinity;
-            for (const tur of sc.aaTurrets) {
-              const wx = sc.x + tur.lx * cosY + tur.lz * sinY;
-              const wz = sc.z - tur.lx * sinY + tur.lz * cosY;
-              const td = Math.hypot(wx - player.x, wz - player.z);
-              if (td < bestTd) {
-                bestTd = td;
-                turX = wx;
-                turZ = wz;
-              }
+          const cosY = Math.cos(sc.yaw);
+          const sinY = Math.sin(sc.yaw);
+          let bestTd = Infinity;
+          for (const tur of aliveTurrets) {
+            const wx = sc.x + tur.lx * cosY + tur.lz * sinY;
+            const wz = sc.z - tur.lx * sinY + tur.lz * cosY;
+            const td = Math.hypot(wx - player.x, wz - player.z);
+            if (td < bestTd) {
+              bestTd = td;
+              turX = wx;
+              turZ = wz;
             }
           }
           EYE.set(turX, sc.y + sc.deckY + 4.5, turZ);
           TARGET.set(player.x, player.y + 1.1, player.z);
           addTracer(EYE, TARGET, false, "omega");
-          if (runtime.mech >= 0) damageVehicle("mech", runtime.mech, 18, false);
-          else if (runtime.tank >= 0) damageVehicle("tank", runtime.tank, 18, false);
-          else if (runtime.driving >= 0) damageVehicle("car", runtime.driving, 18, false);
-          else if (runtime.piloting >= 0) damageVehicle("aircraft", runtime.piloting, 18, false);
-          else if (runtime.hydrofoil >= 0) damageVehicle("hydrofoil", runtime.hydrofoil, 18, false);
-          else store.damage(14);
+          const aaMult = isHeistAa && airborneTarget ? 2 : 1;
+          const aaVehDmg = isHeistTutAa ? 8 : 18 * aaMult;
+          const aaPlayerDmg = isHeistTutAa ? 6 : 14 * aaMult;
+          if (isHeistAa && airborneTarget && runtime.jetpackFuel > 0) {
+            runtime.jetpackFuel = Math.max(0, runtime.jetpackFuel - 40);
+          }
+          if (runtime.mech >= 0) damageVehicle("mech", runtime.mech, aaVehDmg, false);
+          else if (runtime.tank >= 0) damageVehicle("tank", runtime.tank, aaVehDmg, false);
+          else if (runtime.driving >= 0) damageVehicle("car", runtime.driving, aaVehDmg, false);
+          else if (runtime.piloting >= 0) damageVehicle("aircraft", runtime.piloting, aaVehDmg, false);
+          else if (runtime.hydrofoil >= 0) damageVehicle("hydrofoil", runtime.hydrofoil, aaVehDmg, false);
+          else store.damage(aaPlayerDmg);
         }
       }
       sc.fireCd -= dt;
-      if (sc.fireCd <= 0) {
+      if (sc.fireCd <= 0 && aliveTurrets.length > 0) {
         sc.fireCd = 0.85;
         let aaBot: Bot | null = null;
         let bestAa = 195;
-        if (!(isHeistAa && !sc.vaultOpened)) {
+        if (!(isAnyHeistAa && !sc.vaultOpened)) {
           for (const b of runtime.bots) {
             if (!b.alive || (teamMode && b.team === playerTeam)) continue;
             const d = Math.hypot(b.pos.x - sc.x, b.pos.z - sc.z);
@@ -2468,10 +2487,14 @@ export function Bots() {
         spawnBossRushWave(store.rushWave + 1);
       } else if (store.battleMode === "gungame" && store.gunGameTier < 10) {
         respawnGunGameWave();
-      } else if (store.battleMode === "heist") {
-        // Heist Victory only happens via tickHeistMode after breaching Vault & surviving 45s extraction!
+      } else if (store.battleMode === "heist" || store.battleMode === "heist_tutorial") {
+        // Heist Victory only happens via tickHeistMode after breaching Vault & surviving extraction!
         if (store.heistStage === "breach" && !runtime.skyCarrier.vaultOpened && !store.feed.some((f) => f.text.includes("Breach the Omega Vault"))) {
-          store.pushFeed("🛸 Defenders cleared — Shoot or Press [F] to Breach the Omega Vault!");
+          store.pushFeed(
+            store.heistVaultShielded
+              ? `🛸 Defenders cleared — Destroy ${Math.max(1, store.heistTurretsNeeded - store.heistTurretsDestroyed)} more AA Turrets, then Shoot or Press [F] to Breach the Omega Vault!`
+              : "🛸 Defenders cleared — Hold [F] or Shoot to Breach the Omega Vault!",
+          );
         }
       } else {
         sound.matchResult(true);

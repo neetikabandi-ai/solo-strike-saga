@@ -68,10 +68,11 @@ export function ZoneController() {
       return;
     }
 
-    if (store.battleMode === "heist") {
-      const heistR = store.heistStage === "extract" ? 185 : 230;
+    if (store.battleMode === "heist" || store.battleMode === "heist_tutorial") {
+      const isTut = store.battleMode === "heist_tutorial";
+      const heistR = store.heistStage === "extract" ? (isTut ? 120 : 95) : 230;
       const heistLabel = store.heistStage === "extract"
-        ? `🚨 EXTRACT ON DECK · Safe Zone ${heistR}m`
+        ? `🚨 EXTRACT ON DECK · Tight Zone ${heistR}m (${isTut ? "8" : "25"} DPS!)`
         : `🛸 Sky-Dreadnought Perimeter · ${heistR}m`;
       if (store.zoneRadius !== heistR || store.zoneX !== 0 || store.zoneZ !== 0 || store.stormLabel !== heistLabel) {
         useGameStore.setState({ zoneX: 0, zoneZ: 0, zoneRadius: heistR, zoneNext: heistR, nextX: 0, nextZ: 0, stormLabel: heistLabel });
@@ -80,7 +81,7 @@ export function ZoneController() {
         dpsTick.current += dt;
         if (dpsTick.current >= 1) {
           dpsTick.current -= 1;
-          store.stormDamage(12);
+          store.stormDamage(store.heistStage === "extract" ? (isTut ? 8 : 25) : 12);
         }
       } else {
         dpsTick.current = 0;

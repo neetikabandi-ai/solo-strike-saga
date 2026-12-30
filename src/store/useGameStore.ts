@@ -7,7 +7,7 @@ import { OMEGA_WEAPON_KINDS, WEAPONS, type SpecialWeaponKind, type Weapon, type 
 export type Phase = "menu" | "bus" | "dive" | "playing" | "spectating" | "dead" | "won";
 export type VehicleMode = "all" | "only" | "normal" | "off";
 export type SquadSize = 1 | 2 | 4;
-export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "juggernaut" | "gungame" | "heist";
+export type BattleMode = "royale" | "team" | "rush" | "tutorial" | "heist_tutorial" | "juggernaut" | "gungame" | "heist";
 export const CROWN_TARGET_SCORE = 450;
 export const GUN_GAME_LADDER: WeaponKind[] = [
   "handcannon",
@@ -35,6 +35,14 @@ export const TUTORIAL_STEPS = [
   { key: "shop", title: "Tactical Shop", text: "Press [B] (or tap SHOP) and spend your Credits on any perk like Shield Dome, Turret, or Overdrive!" },
   { key: "vehicle", title: "Board a Vehicle", text: "Walk up to any nearby Car, Tank, Mech, or Iron Man suit and press [E] (or tap RIDE) to pilot it!" },
   { key: "eliminate", title: "Combat Exam", text: "Final Test! Eliminate any [TRAINER] Bot target to graduate from Training Mode!" },
+] as const;
+
+export const HEIST_TUTORIAL_STEPS = [
+  { key: "drop_deck", title: "Board the Dreadnought", text: "Press [SPACE] (or tap UP) to jump from the Battle Bus and land safely on the Giant Sky-Dreadnought deck!" },
+  { key: "turrets", title: "Destroy AA Turret", text: "The Vault is Energy-Shielded! Shoot any glowing crimson AA Turret on deck until it explodes to overload the Shield." },
+  { key: "armor", title: "Clear Deck Defender", text: "Flank past the pulsing Laser Grids, build cover [Z/X], and eliminate any Patrol Guard or Mech on deck!" },
+  { key: "drill", title: "Breach Omega Vault", text: "Approach the pink Omega Vault at the aft bridge and hold/press [F] (or shoot its Core) until the Breach finishes!" },
+  { key: "extract", title: "Survive Extraction", text: "Stay inside the tight Dreadnought Deck Zone while raiders & Galactus attack until Extraction reaches 0s!" },
 ] as const;
 export type TribeOrder = "follow" | "hold" | "rush" | "vehicles";
 export type TeamColor = "red" | "blue" | "green" | "yellow";
@@ -130,6 +138,7 @@ export function getEffectiveBotCount(
   customBotCount: number | null = null,
 ): number {
   if (battleMode === "tutorial") return 8;
+  if (battleMode === "heist_tutorial") return 6;
   if (customBotCount !== null) return customBotCount;
   if (battleMode === "gungame") return Math.min(180, Math.max(96, getTotalBots(mapId)));
   if (battleMode === "juggernaut") return Math.min(48, getTotalBots(mapId));
@@ -251,8 +260,15 @@ type Data = {
   gunGameTier: number;
   heistStage: "breach" | "extract";
   heistExtractLeft: number;
+  heistExtractTotal: number;
   heistVaultHp: number;
   heistVaultMaxHp: number;
+  heistVaultShielded: boolean;
+  heistTurretsAlive: number;
+  heistTurretsDestroyed: number;
+  heistTurretsNeeded: number;
+  heistDrillPct: number;
+  heistRadarActive: boolean;
   vehShieldLeft: number;
   vehShieldCd: number;
   vehTurboLeft: number;
@@ -504,9 +520,16 @@ function initial(
     skyCarrierVaultOpened: false,
     gunGameTier: 0,
     heistStage: "breach",
-    heistExtractLeft: 45,
-    heistVaultHp: battleMode === "heist" ? 1500 : 550,
-    heistVaultMaxHp: battleMode === "heist" ? 1500 : 550,
+    heistExtractLeft: battleMode === "heist_tutorial" ? 18 : 65,
+    heistExtractTotal: battleMode === "heist_tutorial" ? 18 : 65,
+    heistVaultHp: battleMode === "heist" ? 3000 : battleMode === "heist_tutorial" ? 800 : 550,
+    heistVaultMaxHp: battleMode === "heist" ? 3000 : battleMode === "heist_tutorial" ? 800 : 550,
+    heistVaultShielded: battleMode === "heist" || battleMode === "heist_tutorial",
+    heistTurretsAlive: battleMode === "heist" ? 6 : battleMode === "heist_tutorial" ? 2 : 0,
+    heistTurretsDestroyed: 0,
+    heistTurretsNeeded: battleMode === "heist_tutorial" ? 1 : 3,
+    heistDrillPct: 0,
+    heistRadarActive: false,
     vehShieldLeft: 0,
     vehShieldCd: 0,
     vehTurboLeft: 0,
@@ -666,9 +689,16 @@ export const useGameStore = create<GameState>((set, get) => ({
               potions: isBalancedNormal ? { shield: 1, med: 0 } : { shield: 2, med: 1 },
               gunGameTier: 0,
               heistStage: "breach",
-              heistExtractLeft: 45,
-              heistVaultHp: battleMode === "heist" ? 1500 : 550,
-              heistVaultMaxHp: battleMode === "heist" ? 1500 : 550,
+              heistExtractLeft: battleMode === "heist_tutorial" ? 18 : 65,
+              heistExtractTotal: battleMode === "heist_tutorial" ? 18 : 65,
+              heistVaultHp: battleMode === "heist" ? 3000 : battleMode === "heist_tutorial" ? 800 : 550,
+              heistVaultMaxHp: battleMode === "heist" ? 3000 : battleMode === "heist_tutorial" ? 800 : 550,
+              heistVaultShielded: battleMode === "heist" || battleMode === "heist_tutorial",
+              heistTurretsAlive: battleMode === "heist" ? 6 : battleMode === "heist_tutorial" ? 2 : 0,
+              heistTurretsDestroyed: 0,
+              heistTurretsNeeded: battleMode === "heist_tutorial" ? 1 : 3,
+              heistDrillPct: 0,
+              heistRadarActive: false,
             }
           : {}),
       };
@@ -761,17 +791,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((s) => ({ stormEvent, gravityPulseActive: gravityPulseActive ?? s.gravityPulseActive })),
   completeTutorialAction: (key) => {
     const s = get();
-    if (s.battleMode !== "tutorial" || s.tutorialStepJustCleared) return;
-    const step = TUTORIAL_STEPS[s.tutorialStep];
+    if ((s.battleMode !== "tutorial" && s.battleMode !== "heist_tutorial") || s.tutorialStepJustCleared) return;
+    const list = s.battleMode === "heist_tutorial" ? HEIST_TUTORIAL_STEPS : TUTORIAL_STEPS;
+    const step = list[s.tutorialStep];
     if (!step || step.key !== key) return;
     sound.streakChime(2);
     set({ tutorialStepJustCleared: true });
   },
   advanceTutorialStep: () => {
     const s = get();
-    if (s.battleMode !== "tutorial") return;
+    if (s.battleMode !== "tutorial" && s.battleMode !== "heist_tutorial") return;
+    const list = s.battleMode === "heist_tutorial" ? HEIST_TUTORIAL_STEPS : TUTORIAL_STEPS;
     const nextIdx = s.tutorialStep + 1;
-    if (nextIdx >= TUTORIAL_STEPS.length) {
+    if (nextIdx >= list.length) {
       sound.matchResult(true);
       s.recordCareerEnd(true);
       set({ tutorialStep: nextIdx, tutorialStepJustCleared: false, phase: "won", alive: 1 });
@@ -781,7 +813,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   skipTutorialStep: () => {
     const s = get();
-    if (s.battleMode !== "tutorial") return;
+    if (s.battleMode !== "tutorial" && s.battleMode !== "heist_tutorial") return;
     sound.uiClick();
     s.advanceTutorialStep();
   },
@@ -846,7 +878,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const absorbed = Math.min(s.shield, n);
     const rawHealth = Math.max(0, s.health - (n - absorbed));
-    const health = s.battleMode === "tutorial" ? Math.max(25, rawHealth) : rawHealth;
+    const health = s.battleMode === "tutorial" || s.battleMode === "heist_tutorial" ? Math.max(25, rawHealth) : rawHealth;
     sound.hurt(absorbed > 0);
     if (health <= 0) {
       const savior = squadReviveHook?.() ?? null;
@@ -1044,6 +1076,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     else if (streak >= 2) get().pushFeed(`You eliminated ${name} (${streakLabel} · +${earnedCredits} Cr)`);
     else get().pushFeed(`You eliminated ${name} (+${earnedCredits} Cr)`);
     if (s.battleMode === "tutorial") get().completeTutorialAction("eliminate");
+    if (s.battleMode === "heist_tutorial") get().completeTutorialAction("armor");
   },
   recordShot: (hit, dmg = 0, weaponKind) =>
     set((s) => ({

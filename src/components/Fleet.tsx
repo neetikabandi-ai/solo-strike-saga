@@ -2,7 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 import * as THREE from "three";
 import { NUKE_RADIUS } from "../lib/fleet";
-import { runtime, trainCars } from "../lib/runtime";
+import { isHeistLaserGateActive, runtime, trainCars } from "../lib/runtime";
 import { POIS, TOWER_TOPS } from "../lib/world";
 import { useGameStore } from "../store/useGameStore";
 
@@ -249,10 +249,14 @@ export function Beacons() {
 /** Flying Helicarrier / Sky-Dreadnought with walkable flight deck, bow launch pad & Bridge Vault. */
 export function SkyDreadnought() {
   const grp = useRef<THREE.Group>(null);
+  const gateRefs = useRef<(THREE.Group | null)[]>([]);
   const vaultOpened = useGameStore((s) => s.skyCarrierVaultOpened);
+  const vaultShielded = useGameStore((s) => s.heistVaultShielded);
+  useGameStore((s) => s.heistTurretsDestroyed);
+  useGameStore((s) => s.runSeed);
   const battleMode = useGameStore((s) => s.battleMode);
   const heistStage = useGameStore((s) => s.heistStage);
-  const heist = battleMode === "heist";
+  const heist = battleMode === "heist" || battleMode === "heist_tutorial";
   useFrame(({ clock }) => {
     const sc = runtime.skyCarrier;
     if (!grp.current) return;
@@ -261,6 +265,14 @@ export function SkyDreadnought() {
     const bob = heist ? 0 : Math.sin(clock.elapsedTime * 0.9) * 0.6;
     grp.current.position.set(sc.x, sc.y + bob, sc.z);
     grp.current.rotation.y = sc.yaw;
+    if (heist && sc.laserGates.length > 0) {
+      const clk = useGameStore.getState().phase === "playing" ? runtime.clock : clock.elapsedTime;
+      for (let i = 0; i < sc.laserGates.length; i++) {
+        const g = gateRefs.current[i];
+        const gate = sc.laserGates[i];
+        if (g && gate) g.visible = isHeistLaserGateActive(gate, clk);
+      }
+    }
   });
   return (
     <group ref={grp} scale={heist ? 2.2 : 1}>
@@ -324,7 +336,19 @@ export function SkyDreadnought() {
           roughness={0.25}
         />
       </mesh>
-      {!vaultOpened && <Beam x={0} y={4.5} z={30} color="#ec4899" width={2.2} />}
+      {!vaultOpened && <Beam x={0} y={4.5} z={30} color={heist && vaultShielded ? "#38bdf8" : "#ec4899"} width={2.2} />}
+      {heist && vaultShielded && !vaultOpened && (
+        <group position={[0, 6.2, 30]}>
+          <mesh>
+            <sphereGeometry args={[4.4, 18, 14]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.22} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[4.48, 12, 10]} />
+            <meshBasicMaterial color="#7dd3fc" wireframe transparent opacity={0.45} toneMapped={false} />
+          </mesh>
+        </group>
+      )}
       {heist && (
         <>
           {/* 2 Extra Mid-Ship Repulsor Nacelles (6 Total in Heist) */}
@@ -402,32 +426,48 @@ export function SkyDreadnought() {
               </mesh>
             </group>
           ))}
-          {/* 6 Fortified Deck AA Laser Turrets */}
-          {([
-            [-11.82, -38.18],
-            [11.82, -38.18],
-            [-14.55, 0],
-            [14.55, 0],
-            [-10.9, 37.27],
-            [10.9, 37.27],
-          ] as const).map(([tx, tz], i) => (
-            <group key={`aa-tur-${i}`} position={[tx, 5.13, tz]}>
-              <mesh>
-                <boxGeometry args={[2.36, 1.45, 2.36]} />
-                <meshStandardMaterial color="#4c0519" metalness={0.65} roughness={0.3} />
-              </mesh>
-              <mesh position={[0, 0.9, 0]}>
-                <sphereGeometry args={[0.95, 10, 8]} />
-                <meshStandardMaterial
-                  color={vaultOpened ? "#334155" : "#f43f5e"}
-                  emissive={vaultOpened ? "#000000" : "#e11d48"}
-                  emissiveIntensity={vaultOpened ? 0 : 1.1}
-                />
-              </mesh>
-              <mesh position={[0, 1.35, -0.6]} rotation-x={Math.PI / 4}>
-                <cylinderGeometry args={[0.16, 0.22, 1.5, 8]} />
-                <meshStandardMaterial color="#94a3b8" metalness={0.8} roughness={0.2} />
-              </mesh>
+          {/* Destructible Fortified Deck AA Laser Turrets */}
+          {runtime.skyCarrier.aaTurrets.map((tur, i) => {
+            const dead = tur.destroyed;
+            return (
+              <group key={`aa-tur-${i}`} position={[tur.lx / 2.2, 5.13, tur.lz / 2.2]}>
+                <mesh>
+                  <boxGeometry args={[2.36, 1.45, 2.36]} />
+                  <meshStandardMaterial color={dead ? "#18181b" : "#4c0519"} metalness={0.65} roughness={0.3} />
+                </mesh>
+                <mesh position={[0, 0.9, 0]}>
+                  <sphereGeometry args={[0.95, 10, 8]} />
+                  <meshStandardMaterial
+                    color={dead ? "#27272a" : "#f43f5e"}
+                    emissive={dead ? "#000000" : "#e11d48"}
+                    emissiveIntensity={dead ? 0 : 1.2}
+                  />
+                </mesh>
+                <mesh position={[0, 1.35, -0.6]} rotation-x={dead ? 0.95 : Math.PI / 4}>
+                  <cylinderGeometry args={[0.16, 0.22, 1.5, 8]} />
+                  <meshStandardMaterial color={dead ? "#3f3f46" : "#94a3b8"} metalness={0.8} roughness={0.2} />
+                </mesh>
+                {!dead && <Beam x={0} y={1.2} z={0} color="#fb7185" width={0.45} />}
+              </group>
+            );
+          })}
+          {/* Pulsing Laser Security Grids across Center Deck */}
+          {runtime.skyCarrier.laserGates.map((gate, gi) => (
+            <group key={`l-gate-${gi}`} position={[0, 4.45, gate.z / 2.2]}>
+              {([-gate.xSpan / 4.4, gate.xSpan / 4.4] as const).map((px, pi) => (
+                <mesh key={pi} position={[px, 0.85, 0]}>
+                  <boxGeometry args={[0.45, 1.7, 0.45]} />
+                  <meshStandardMaterial color="#18181b" emissive="#dc2626" emissiveIntensity={0.6} />
+                </mesh>
+              ))}
+              <group ref={(el) => { gateRefs.current[gi] = el; }}>
+                {[0.45, 0.95, 1.45].map((ly, bi) => (
+                  <mesh key={bi} position={[0, ly, 0]} rotation-z={Math.PI / 2}>
+                    <cylinderGeometry args={[0.07, 0.07, gate.xSpan / 2.2, 6]} />
+                    <meshBasicMaterial color="#ef4444" toneMapped={false} />
+                  </mesh>
+                ))}
+              </group>
             </group>
           ))}
           {/* Deck Extraction Beacon Rings (pulse gold/emerald once Vault is breached) */}
