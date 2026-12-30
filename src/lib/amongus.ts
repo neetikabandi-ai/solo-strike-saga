@@ -1096,6 +1096,19 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
   killer.pos.x = target.pos.x;
   killer.pos.z = target.pos.z;
 
+  const nearbyRoomVisitors: string[] = [];
+  for (const a of amongUsRuntime.actors) {
+    if (!a.alive || a.id === target.id) continue;
+    const seenAt = a.roomHistory.get(room.name);
+    const inRoomOrClose =
+      Math.hypot(a.pos.x - target.pos.x, a.pos.z - target.pos.z) <= 26 ||
+      (seenAt !== undefined && amongUsRuntime.clock - seenAt <= 14);
+    if (inRoomOrClose && amongUsRuntime.clock >= a.invisibleUntil) {
+      const app = getDisplayAppearance(a);
+      if (!nearbyRoomVisitors.includes(app.colorName)) nearbyRoomVisitors.push(app.colorName);
+    }
+  }
+
   const body: AmongUsBody = {
     id: amongUsRuntime.nextId++,
     victimId: target.id,
@@ -1112,7 +1125,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     dissolved: false,
     noisemakerLeft: target.role === "noisemaker" ? 11 : 0,
     reported: false,
-    visitors: Array.from(target.roomHistory.keys()),
+    visitors: nearbyRoomVisitors,
   };
   amongUsRuntime.bodies.push(body);
 
@@ -1166,6 +1179,22 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   if (amongUsRuntime.winner || amongUsRuntime.meeting) return;
   if (reason === "emergency" && (amongUsRuntime.sabotage || amongUsRuntime.meetingCd > 0)) return;
   if (body) body.reported = true;
+  // Snapshot players caught near the fresh body OR still inside the crime room BEFORE resetting positions!
+  const caughtNearBody: { id: number; colorName: string; dist: number }[] = [];
+  if (reason === "body" && body) {
+    const bodyAge = amongUsRuntime.clock - body.diedAt;
+    for (const a of amongUsRuntime.actors) {
+      if (!a.alive || a.id === caller.id || a.ventId !== null || amongUsRuntime.clock < a.invisibleUntil) continue;
+      const dToBody = Math.hypot(a.pos.x - body.x, a.pos.z - body.z);
+      const curRoomName = getAmongUsRoomAt(a.pos.x, a.pos.z).name;
+      const recentlyInRoom = (a.roomHistory.get(body.room) ?? -999) >= body.diedAt - 4;
+      if (dToBody <= 22 || curRoomName === body.room || (bodyAge <= 10 && recentlyInRoom)) {
+        const app = getDisplayAppearance(a);
+        caughtNearBody.push({ id: a.id, colorName: app.colorName, dist: dToBody });
+      }
+    }
+    caughtNearBody.sort((u, v) => u.dist - v.dist);
+  }
   amongUsRuntime.popup = null;
   amongUsRuntime.sabotage = null;
   for (const d of amongUsRuntime.doors) {
@@ -1199,6 +1228,25 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   }
 
   const suspectWeights = new Map<number, number>();
+  // Caught-near-body / fleeing-crime-scene deductions carry real weight when a reporter finds a body!
+  if (reason === "body" && body && caughtNearBody.length > 0) {
+    const topSus = caughtNearBody[0]!;
+    const secondSus = caughtNearBody[1];
+    const suspectEntity = amongUsRuntime.actors[topSus.id];
+    const nearLine = secondSus
+      ? `WHOA! ${topSus.colorName} and ${secondSus.colorName} were right near ${body.room} when I found ${body.colorName}!`
+      : `CAUGHT RED-HANDED! ${topSus.colorName} was right next to ${body.colorName}'s body in ${body.room}!!`;
+    chat.push({ id: chat.length + 1, sender: callerName, colorHex: caller.colorHex, text: nearLine });
+    if (suspectEntity) {
+      const targetRealId = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === topSus.colorName)?.id ?? topSus.id;
+      suspectWeights.set(targetRealId, (suspectWeights.get(targetRealId) ?? 0) + (topSus.dist <= 16 ? 5 : 4));
+    }
+    if (secondSus) {
+      const secId = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === secondSus.colorName)?.id ?? secondSus.id;
+      suspectWeights.set(secId, (suspectWeights.get(secId) ?? 0) + 2);
+    }
+  }
+
   const speakingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
   let msgDelay = 1.6;
 
@@ -1207,30 +1255,45 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     if (bot.team === "crewmate") {
       if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
         line = `I SAW ${bot.seenKill.killerColor} kill in ${bot.seenKill.room} right in front of me!! Vote ${bot.seenKill.killerColor}!`;
-        const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenKill!.killerColor);
-        if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
+        const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === bot.seenKill!.killerColor);
+        if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
       } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 28) {
         line = `Saw ${bot.seenVent.whoColor} hop into a vent around ${bot.seenVent.room}!`;
-        const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
-        if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
+        const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
+        if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
       } else if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 28) {
         line = `Warning! Someone Shapeshifted inside ${bot.seenShapeshift.room} — check alibis carefully!`;
       } else if (bot.role === "scientist" && body) {
         const ago = Math.max(1, Math.round(amongUsRuntime.clock - body.diedAt));
-        line = `Scientist Vitals: ${body.colorName} dropped ${ago}s ago near ${body.room}.`;
+        line = ago <= 5
+          ? `Scientist Vitals: ${body.colorName} JUST died ${ago}s ago! Whoever is near ${body.room} did it!`
+          : `Scientist Vitals: ${body.colorName} dropped ${ago}s ago near ${body.room}.`;
       } else if (bot.role === "detective" && body) {
-        const recent = body.visitors.filter((v) => v !== body.colorName).slice(-2);
-        line = recent.length > 0 ? `Detective Forensics: ${recent.join(" & ")} passed through ${body.room}.` : `Checked ${body.room} — no clear culprit yet, might be a Skip.`;
+        const recent = body.visitors.filter((v) => v !== body.colorName && v !== caller.colorName.replace(" (YOU)", "")).slice(-2);
+        for (const visName of recent) {
+          const visActor = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === visName);
+          if (visActor && visActor.id !== bot.id) suspectWeights.set(visActor.id, (suspectWeights.get(visActor.id) ?? 0) + 2);
+        }
+        line = recent.length > 0 ? `Detective Forensics: Prints in ${body.room} match ${recent.join(" / ")}!` : `Checked ${body.room} — no prints left.`;
       } else if (bot.recentSightings.length > 0 && Math.random() < 0.72) {
         const s = bot.recentSightings[bot.recentSightings.length - 1]!;
-        line = `I was in ${bot.lastRoom} looking around — passed ${s.color} heading past ${s.room}.`;
+        if (body && s.room === body.room) {
+          const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === s.color);
+          if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
+          line = `Wait — I passed ${s.color} right near ${body.room} just before the body!`;
+        } else {
+          line = `I was in ${bot.lastRoom} looking around — passed ${s.color} by ${s.room}.`;
+        }
       } else if (pendingChat.length < 5) {
-        line = `Doing tasks in ${bot.lastRoom}. Not enough proof yet, should we Skip?`;
+        line = `Doing tasks in ${bot.lastRoom}. Any solid leads before voting?`;
       }
     } else if (bot.role === "jester") {
       line = `Totally was NOT near ${body?.room ?? "Vents"}... stop looking at me 👀`;
     } else {
-      if (Math.random() < 0.4 && bot.recentSightings.length > 0) {
+      if (caughtNearBody.length > 0 && caughtNearBody[0]!.id !== bot.id && Math.random() < 0.75) {
+        const framed = caughtNearBody[0]!;
+        line = `I agree with ${callerName}, ${framed.colorName} was acting weird around ${body?.room ?? "there"}!`;
+      } else if (Math.random() < 0.45 && bot.recentSightings.length > 0) {
         const frame = bot.recentSightings[0]!;
         line = `Hold on, I saw ${frame.color} acting super sketchy near ${body?.room ?? frame.room}.`;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === frame.color);
@@ -1300,6 +1363,69 @@ export function sendPlayerMeetingChat(text: string) {
   const clean = text.trim();
   if (!m || !p || !p.alive || !clean) return;
   m.chat.push({ id: m.chat.length + 1, sender: p.colorName, colorHex: p.colorHex, text: clean.slice(0, 90) });
+
+  // Rule-based chat comprehension: bots listen to your accusations, alibis & skip calls and respond!
+  const lower = clean.toLowerCase();
+  const isSkipCall = /\b(skip|no proof|wait|save)\b/.test(lower);
+  const isAccuse = /\b(sus|kill|vent|vote|imp|impostor|saw|murder|chase|blame|eject|is it|did it)\b/.test(lower);
+  const isClear = /\b(clear|safe|with me|visual|medbay scan|innocent|trust)\b/.test(lower);
+
+  const mentionedActors = amongUsRuntime.actors.filter(
+    (a) => a.alive && !a.isPlayer && lower.includes(a.colorName.replace(" (YOU)", "").toLowerCase()),
+  );
+  const mentionedRoom = amongUsRuntime.rooms.find(
+    (r) => lower.includes(r.name.toLowerCase()) || (r.name.length > 4 && lower.includes(r.name.toLowerCase().slice(0, 4))),
+  );
+
+  if (isSkipCall && mentionedActors.length === 0) {
+    const crewResponder = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.team === "crewmate");
+    if (crewResponder) {
+      m.pendingChat.push({ wait: 0.95, sender: crewResponder.colorName, colorHex: crewResponder.colorHex, text: "Fair, let's skip for now and keep eyes on Admin/Cams." });
+    }
+    for (const [k, v] of m.suspectWeights.entries()) {
+      m.suspectWeights.set(k, Math.max(0, v - 1));
+    }
+  } else if (mentionedActors.length > 0) {
+    const target = mentionedActors[0]!;
+    if (isClear && !isAccuse) {
+      m.suspectWeights.set(target.id, Math.max(0, (m.suspectWeights.get(target.id) ?? 0) - 2));
+      m.pendingChat.push({ wait: 1.0, sender: target.colorName, colorHex: target.colorHex, text: "Thanks! I'll vouch for you too." });
+    } else {
+      // Player accused or called out target color!
+      m.suspectWeights.set(target.id, (m.suspectWeights.get(target.id) ?? 0) + (isAccuse ? 3 : 2));
+      const reply =
+        target.team === "impostor"
+          ? `Whoa what?! Stop lying, I was nowhere near ${mentionedRoom?.name ?? m.bodyRoom ?? "there"} — I was in ${target.lastRoom}!`
+          : target.role === "jester"
+            ? "Uh oh... maybe I AM the Jester... go ahead and vote me 👀"
+            : `Not me! Check tasks/Vitals — I was in ${target.lastRoom}!`;
+      m.pendingChat.push({ wait: 0.9, sender: target.colorName, colorHex: target.colorHex, text: reply });
+
+      // Another crewmate reacts based on their own memory
+      const backup = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.id !== target.id && a.team === "crewmate");
+      if (backup) {
+        const sawTarget = backup.recentSightings.some((s) => s.color === target.colorName);
+        const backupMsg = sawTarget
+          ? `Wait, I actually passed ${target.colorName} too — locking my vote on ${target.colorName}.`
+          : `If ${p.colorName.replace(" (YOU)", "")} is sure, I can vote ${target.colorName} — don't throw!`;
+        m.pendingChat.push({ wait: 2.2, sender: backup.colorName, colorHex: backup.colorHex, text: backupMsg });
+      }
+    }
+  } else if (mentionedRoom && (lower.includes("i was") || lower.includes("in "))) {
+    const witness = amongUsRuntime.actors.find(
+      (a) => a.alive && !a.isPlayer && a.recentSightings.some((s) => s.color === p.colorName.replace(" (YOU)", "") && s.room === mentionedRoom.name),
+    );
+    if (witness) {
+      m.pendingChat.push({ wait: 1.1, sender: witness.colorName, colorHex: witness.colorHex, text: `Yep, can confirm I saw you in ${mentionedRoom.name}!` });
+    } else {
+      const checker = amongUsRuntime.actors.find((a) => a.alive && !a.isPlayer && a.lastRoom === mentionedRoom.name);
+      if (checker) {
+        m.pendingChat.push({ wait: 1.1, sender: checker.colorName, colorHex: checker.colorHex, text: `Wait... I was in ${mentionedRoom.name} and didn't see you there 🤔` });
+        m.suspectWeights.set(0, (m.suspectWeights.get(0) ?? 0) + 2);
+      }
+    }
+  }
+
   syncAmongUsHud();
 }
 
@@ -1339,7 +1465,7 @@ function resolveAmongUsVotes() {
     }
   }
   m.phase = "results";
-  m.resultsTimer = 4.2;
+  m.resultsTimer = 5.6;
   m.ejectText = ejectText;
   m.ejectedId = ejectedId;
   sound.supplyDropSignal();
@@ -1652,7 +1778,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           const left = (m.botVoteCds.get(a.id) ?? 5) - dt;
           m.botVoteCds.set(a.id, left);
           if (left <= 0) {
-            let voteTarget = -1; // Default smart crewmate behavior: SKIP if unsure!
+            let voteTarget = -1; // Default smart crewmate behavior: SKIP if no suspicion
             if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 35) {
               const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
               if (k) voteTarget = k.id;
@@ -1660,7 +1786,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
               const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
               if (v) voteTarget = v.id;
             } else if (a.team === "crewmate") {
-              let bestSus = 2; // Require actual evidence weight >= 3 before voting someone off!
+              let bestSus = 1; // Require suspicion weight >= 2 to vote someone off!
               let bestId = -1;
               for (const [sid, w] of m.suspectWeights.entries()) {
                 const cand = amongUsRuntime.actors[sid];
@@ -1672,9 +1798,20 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
                 if (jester) voteTarget = jester.id;
               }
             } else if (a.team === "impostor") {
-              const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
-              if (nonImps.length > 0 && Math.random() < 0.5) {
-                voteTarget = nonImps[Math.floor(Math.random() * nonImps.length)]!.id;
+              // Smart Impostors pile onto the top suspected non-impostor to blend in!
+              let topCrewSus = 1;
+              let frameId = -1;
+              for (const [sid, w] of m.suspectWeights.entries()) {
+                const cand = amongUsRuntime.actors[sid];
+                if (cand && cand.alive && cand.team !== "impostor" && w > topCrewSus) { topCrewSus = w; frameId = sid; }
+              }
+              if (frameId >= 0) {
+                voteTarget = frameId;
+              } else {
+                const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
+                if (nonImps.length > 0 && Math.random() < 0.35) {
+                  voteTarget = nonImps[0]!.id;
+                }
               }
             }
             castAmongUsVote(a.id, voteTarget);

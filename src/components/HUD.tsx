@@ -1555,6 +1555,10 @@ export function HUD() {
     setMenuKeyHandler(toggleTpMenu);
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      const targetEl = (e.target ?? document.activeElement) as HTMLElement | null;
+      if (targetEl && (targetEl.tagName === "INPUT" || targetEl.tagName === "TEXTAREA" || targetEl.tagName === "SELECT" || targetEl.isContentEditable)) {
+        return;
+      }
       if (e.code === "KeyN") {
         useGameStore.getState().toggleMute();
         return;

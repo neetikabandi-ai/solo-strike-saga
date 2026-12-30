@@ -836,7 +836,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                         type="button"
                         disabled={!pt.alive || !au.alive || au.meeting?.phase !== "voting" || (au.meeting?.discussionLeft ?? 0) > 0 || au.meeting?.playerVoted !== null}
                         onClick={() => castAmongUsVote(0, pt.id)}
-                        className={`flex items-center justify-between rounded-xl border px-2.5 py-2 text-xs font-bold transition-all ${
+                        className={`flex flex-col gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition-all ${
                           !pt.alive
                             ? "border-white/10 bg-slate-950/40 opacity-45 line-through"
                             : isVoted
@@ -844,26 +844,67 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                               : "border-white/20 bg-slate-900 hover:border-sky-400"
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
-                          <CrewmateIcon colorHex={pt.colorHex} dead={!pt.alive} size={20} />
-                          <span className="truncate">{pt.name}</span>
-                        </span>
-                        <span className="flex items-center gap-1 text-[10px]">
-                          {pt.hasVoted && au.meeting?.phase === "voting" && <span className="rounded bg-emerald-500/30 px-1.5 py-0.5 text-emerald-300">VOTED</span>}
-                          {votersList.length > 0 && <span className="font-black text-amber-300">+{votersList.length}</span>}
-                        </span>
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="flex items-center gap-2 truncate">
+                            <CrewmateIcon colorHex={pt.colorHex} dead={!pt.alive} size={20} />
+                            <span className="truncate">{pt.name}</span>
+                          </span>
+                          <span className="flex items-center gap-1 text-[10px]">
+                            {pt.hasVoted && au.meeting?.phase === "voting" && <span className="rounded bg-emerald-500/30 px-1.5 py-0.5 text-emerald-300">VOTED</span>}
+                            {votersList.length > 0 && <span className="font-black text-amber-300">{votersList.length} vote{votersList.length > 1 ? "s" : ""}</span>}
+                          </span>
+                        </div>
+                        {votersList.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 border-t border-white/10 pt-1">
+                            {votersList.map((v) => (
+                              <span
+                                key={v.id}
+                                title={`${v.colorName} voted ${pt.colorName}`}
+                                className="inline-flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-black"
+                                style={{ color: v.colorHex }}
+                              >
+                                <CrewmateIcon colorHex={v.colorHex} size={13} />
+                                {v.colorName}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  disabled={!au.alive || au.meeting.phase !== "voting" || au.meeting.discussionLeft > 0 || au.meeting.playerVoted !== null}
-                  onClick={() => castAmongUsVote(0, -1)}
-                  className="mt-1 w-full rounded-xl border border-slate-500 bg-slate-800 py-2.5 text-xs font-black text-slate-200 disabled:opacity-40 hover:bg-slate-700"
-                >
-                  ⏭ SKIP VOTE {au.meeting.playerVoted === -1 ? "(LOCKED)" : ""}
-                </button>
+                {(() => {
+                  const skipVoters = au.meeting.phase === "results"
+                    ? au.meeting.participants.filter((v) => v.votedFor === -1)
+                    : [];
+                  return (
+                    <div className="mt-1 space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={!au.alive || au.meeting.phase !== "voting" || au.meeting.discussionLeft > 0 || au.meeting.playerVoted !== null}
+                        onClick={() => castAmongUsVote(0, -1)}
+                        className="w-full rounded-xl border border-slate-500 bg-slate-800 py-2.5 text-xs font-black text-slate-200 disabled:opacity-40 hover:bg-slate-700"
+                      >
+                        ⏭ SKIP VOTE {au.meeting.playerVoted === -1 ? "(LOCKED)" : ""}{skipVoters.length > 0 ? ` · ${skipVoters.length} Skipped` : ""}
+                      </button>
+                      {skipVoters.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1.5">
+                          <span className="text-[10px] font-bold text-slate-400 mr-1">Skipped:</span>
+                          {skipVoters.map((v) => (
+                            <span
+                              key={v.id}
+                              className="inline-flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-black"
+                              style={{ color: v.colorHex }}
+                            >
+                              <CrewmateIcon colorHex={v.colorHex} size={12} />
+                              {v.colorName}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex flex-col rounded-xl border border-white/15 bg-slate-900/90 p-3">

@@ -79,14 +79,25 @@ export function setVirtualAim(down: boolean) {
 
 const PREVENT = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"]);
 
+function isTypingTarget(e: KeyboardEvent): boolean {
+  const t = (e.target ?? document.activeElement) as HTMLElement | null;
+  if (!t) return false;
+  const tag = t.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable;
+}
+
 export function installInput(el: HTMLElement) {
   const onDown = (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
     if (PREVENT.has(e.code)) e.preventDefault();
     if (!e.repeat) pressed.add(e.code);
     if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) onPauseKey?.();
     keys.add(e.code);
   };
-  const onUp = (e: KeyboardEvent) => keys.delete(e.code);
+  const onUp = (e: KeyboardEvent) => {
+    if (isTypingTarget(e)) return;
+    keys.delete(e.code);
+  };
   const onBlur = () => {
     keys.clear();
     joyActive.clear();
