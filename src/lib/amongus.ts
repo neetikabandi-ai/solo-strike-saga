@@ -123,6 +123,26 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${col.getHexString()}`;
 }
 
+const EXTRA_HUES: readonly [string, number, number][] = [
+  ["Red", 0, 88], ["Crimson", 350, 86], ["Scarlet", 8, 90], ["Coral", 15, 88], ["Orange", 26, 92],
+  ["Amber", 38, 90], ["Gold", 48, 88], ["Yellow", 56, 90], ["Lime", 84, 88], ["Chartreuse", 96, 86],
+  ["Green", 128, 78], ["Emerald", 152, 82], ["Mint", 164, 72], ["Teal", 176, 76], ["Cyan", 190, 88],
+  ["Sky", 202, 86], ["Azure", 212, 88], ["Blue", 224, 86], ["Cobalt", 232, 82], ["Indigo", 246, 78],
+  ["Violet", 266, 84], ["Purple", 282, 80], ["Plum", 296, 72], ["Magenta", 314, 88], ["Pink", 332, 88],
+];
+
+const SHADE_MODIFIERS: readonly [string, number, number, number][] = [
+  ["Bright", 8, 60, 0], ["Deep", 6, 30, -2], ["Neon", 14, 56, 2], ["Dark", -6, 22, -3],
+  ["Pale", -24, 78, 3], ["Electric", 12, 52, 4], ["Royal", 4, 38, -1], ["Velvet", -8, 34, 2],
+  ["Frost", -18, 74, -4], ["Hot", 10, 58, 1], ["Cosmic", 2, 42, 5], ["Shadow", -22, 26, -5],
+  ["Warm", 6, 54, 6], ["Pastel", -28, 80, -2], ["Vivid", 12, 50, -6], ["Midnight", -10, 18, 3],
+  ["Dusky", -26, 44, -3], ["Solar", 10, 64, 4], ["Mystic", -4, 48, 6], ["Smoky", -32, 40, -1],
+  ["Arctic", -14, 70, -6], ["Soft", -20, 68, 2], ["Ultra", 14, 46, -4], ["Cyber", 10, 62, 5],
+  ["Tropical", 8, 56, -5], ["Muted", -30, 52, 1], ["Pure", 0, 50, 0], ["Hyper", 14, 54, 7],
+  ["Lunar", -16, 66, -7], ["Glazed", -6, 72, 3], ["Dusty", -28, 58, -4], ["Candy", 4, 70, 5],
+  ["Icy", -12, 82, -3], ["Burnished", -10, 36, 7], ["Laser", 12, 60, -7], ["Twilight", -14, 32, 4],
+];
+
 function buildAmongUsColorPalette(count: number): { name: string; hex: string }[] {
   const base = [...AMONGUS_COLORS];
   for (let i = base.length - 1; i > 0; i--) {
@@ -132,14 +152,33 @@ function buildAmongUsColorPalette(count: number): { name: string; hex: string }[
   if (count <= base.length) return base.slice(0, count);
 
   const out: { name: string; hex: string }[] = [...base];
-  for (let idx = base.length; idx < count; idx++) {
-    const ref = AMONGUS_COLORS[idx % AMONGUS_COLORS.length]!;
-    const tier = Math.floor(idx / AMONGUS_COLORS.length) + 1;
-    const hue = (idx * 137.508) % 360;
-    const sat = 66 + (idx % 5) * 6;
-    const light = 46 + (idx % 4) * 6;
-    out.push({ name: `${ref.name}${tier}`, hex: hslToHex(hue, sat, light) });
+  const usedHex = new Set<string>(base.map((b) => b.hex.toLowerCase()));
+  const compounds: { name: string; hex: string }[] = [];
+
+  for (let mi = 0; mi < SHADE_MODIFIERS.length; mi++) {
+    const [mod, satDelta, lightBase, hueDelta] = SHADE_MODIFIERS[mi]!;
+    for (let hi = 0; hi < EXTRA_HUES.length; hi++) {
+      const [hueName, hueDeg, hueSat] = EXTRA_HUES[hi]!;
+      let l = Math.max(16, Math.min(86, lightBase + ((hi % 3) - 1) * 2));
+      const s = Math.max(32, Math.min(98, hueSat + satDelta));
+      let h = hueDeg + hueDelta;
+      let hex = hslToHex(h, s, l);
+      while (usedHex.has(hex.toLowerCase())) {
+        h += 2.5;
+        l = l > 50 ? l - 2 : l + 2;
+        hex = hslToHex(h, s, l);
+      }
+      usedHex.add(hex.toLowerCase());
+      compounds.push({ name: `${mod} ${hueName}`, hex });
+    }
   }
+
+  for (let i = compounds.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [compounds[i], compounds[j]] = [compounds[j]!, compounds[i]!];
+  }
+  out.push(...compounds.slice(0, count - base.length));
+
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [out[i], out[j]] = [out[j]!, out[i]!];
@@ -1618,13 +1657,22 @@ export function sendPlayerMeetingChat(text: string) {
   const isAccuse = /\b(sus|kill|killed|vent|vented|vote|imp|impostor|saw|murder|chase|chased|followed|blame|eject|faked|faking|lying|liar|cap|if not|did it)\b/.test(lower);
   const isClear = /\b(clear|safe|with me|together|visual|medbay scan|scan|asteroids|innocent|trust|vouch|not me|why me)\b/.test(lower);
 
-  const actorMatches: { actor: AmongUsActor; idx: number }[] = [];
+  const rawMatches: { actor: AmongUsActor; idx: number; len: number }[] = [];
   for (const a of amongUsRuntime.actors) {
     if (a.isPlayer) continue;
     const short = a.colorName.replace(" (YOU)", "").toLowerCase();
     if (!lower.includes(short)) continue;
     const match = new RegExp(`\\b${short}\\b`, "i").exec(lower);
-    if (match) actorMatches.push({ actor: a, idx: match.index });
+    if (match) rawMatches.push({ actor: a, idx: match.index, len: short.length });
+  }
+  rawMatches.sort((u, v) => v.len - u.len || u.idx - v.idx);
+  const claimedSpans: [number, number][] = [];
+  const actorMatches: { actor: AmongUsActor; idx: number }[] = [];
+  for (const rm of rawMatches) {
+    const end = rm.idx + rm.len;
+    if (claimedSpans.some(([s, e]) => rm.idx < e && end > s)) continue;
+    claimedSpans.push([rm.idx, end]);
+    actorMatches.push({ actor: rm.actor, idx: rm.idx });
   }
   actorMatches.sort((u, v) => u.idx - v.idx);
   const mentionedAlive = actorMatches.map((x) => x.actor).filter((a) => a.alive);
