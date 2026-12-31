@@ -12,7 +12,7 @@ import {
   type AmongUsPopup,
   useGameStore,
 } from "../store/useGameStore";
-import { addDynamicBox, moveWithCollision, rayBlocked, removeDynamicBox, setCustomWorldBoxes, type Box } from "./world";
+import { addDynamicBox, collides, moveWithCollision, rayBlocked, removeDynamicBox, setCustomWorldBoxes, type Box } from "./world";
 
 export const AMONGUS_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Red", hex: "#ef4444" },
@@ -897,9 +897,22 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
   const steps: { x: number; z: number; room: string }[] = [];
   const es = amongUsRuntime.emergencySpot;
 
+  const pushAvoidTable = (list: { x: number; z: number; room: string }[], ax: number, az: number, bx: number, bz: number, roomName: string) => {
+    const dxA = ax - es.x;
+    const dzA = az - es.z;
+    const dxB = bx - es.x;
+    const dzB = bz - es.z;
+    // Route safely around the central Emergency Table pedestal if crossing through Cafeteria/Lobby center
+    if ((dxA * dxB < 0 || dzA * dzB < 0) && Math.hypot(dxA, dzA) < 22) {
+      const sideX = Math.abs(ax - es.x) >= Math.abs(bx - es.x) ? (bx >= es.x ? 7.5 : -7.5) : (ax >= es.x ? 7.5 : -7.5);
+      const sideZ = Math.abs(az - es.z) >= Math.abs(bz - es.z) ? (bz >= es.z ? 7.5 : -7.5) : (az >= es.z ? 7.5 : -7.5);
+      list.push({ x: es.x + sideX, z: es.z + sideZ, room: roomName });
+    }
+  };
+
   if (from.id === to.id) {
-    if ((from.id === "cafeteria" || from.id === "lobby") && Math.hypot(fromX - es.x, fromZ - es.z) < 20 && ((fromX - es.x) * (tx - es.x) < 0 || (fromZ - es.z) * (tz - es.z) < 0)) {
-      steps.push({ x: es.x + (fromX >= es.x ? 10 : -10), z: es.z + (fromZ >= es.z ? 10 : -10), room: from.name });
+    if (from.id === "cafeteria" || from.id === "lobby") {
+      pushAvoidTable(steps, fromX, fromZ, tx, tz, from.name);
     }
     steps.push({ x: tx, z: tz, room: to.name });
     return steps;
@@ -919,30 +932,66 @@ function buildWaypointRoute(fromX: number, fromZ: number, fromRoomId: string, to
       }
     }
   }
-  const chain: { x: number; z: number; room: string }[] = [];
+
+  // Reconstruct room-by-room path with straight perpendicular door entry -> door exit corridors so bots never clip walls!
+  const edges: { fromRoom: AmongUsRoom; toRoom: AmongUsRoom; doorX: number; doorZ: number }[] = [];
   let cur: string | undefined = to.id;
   while (cur && cur !== from.id) {
     const link = parent.get(cur);
     if (!link) break;
-    const rObj = amongUsRuntime.roomMap.get(cur);
     const prevObj = amongUsRuntime.roomMap.get(link.prev);
-    if (rObj && rObj.id !== to.id) {
-      const offCx = rObj.id === "cafeteria" || rObj.id === "lobby" ? es.x + (link.doorX >= es.x ? 10 : -10) : rObj.cx;
-      const offCz = rObj.id === "cafeteria" || rObj.id === "lobby" ? es.z + (link.doorZ >= es.z ? 10 : -10) : rObj.cz;
-      chain.push({ x: offCx, z: offCz, room: rObj.name });
-    }
-    chain.push({ x: link.doorX, z: link.doorZ, room: prevObj?.name ?? cur });
+    const toObj = amongUsRuntime.roomMap.get(cur);
+    if (prevObj && toObj) edges.push({ fromRoom: prevObj, toRoom: toObj, doorX: link.doorX, doorZ: link.doorZ });
     cur = link.prev;
   }
-  chain.reverse();
-  if ((from.id === "cafeteria" || from.id === "lobby") && chain[0]) {
-    const d0 = chain[0];
-    if (Math.hypot(fromX - es.x, fromZ - es.z) < 20 && ((fromX - es.x) * (d0.x - es.x) < 0 || (fromZ - es.z) * (d0.z - es.z) < 0)) {
-      chain.unshift({ x: es.x + (d0.x >= es.x ? 10 : -10), z: es.z + (d0.z >= es.z ? 10 : -10), room: from.name });
+  edges.reverse();
+
+  let prevX = fromX;
+  let prevZ = fromZ;
+  for (let ei = 0; ei < edges.length; ei++) {
+    const ed = edges[ei]!;
+    const horizontalWall = Math.abs(ed.doorZ - ed.fromRoom.z0) < 1.5 || Math.abs(ed.doorZ - ed.fromRoom.z1) < 1.5;
+    let entryX = ed.doorX;
+    let entryZ = ed.doorZ;
+    let exitX = ed.doorX;
+    let exitZ = ed.doorZ;
+
+    if (horizontalWall) {
+      const dzSign = ed.toRoom.cz >= ed.fromRoom.cz ? 1 : -1;
+      entryZ = ed.doorZ - dzSign * 3.4;
+      exitZ = ed.doorZ + dzSign * 3.4;
+    } else {
+      const dxSign = ed.toRoom.cx >= ed.fromRoom.cx ? 1 : -1;
+      entryX = ed.doorX - dxSign * 3.4;
+      exitX = ed.doorX + dxSign * 3.4;
+    }
+
+    if (ed.fromRoom.id === "cafeteria" || ed.fromRoom.id === "lobby") {
+      pushAvoidTable(steps, prevX, prevZ, entryX, entryZ, ed.fromRoom.name);
+    }
+    steps.push({ x: entryX, z: entryZ, room: ed.fromRoom.name });
+    steps.push({ x: exitX, z: exitZ, room: ed.toRoom.name });
+
+    if (ei < edges.length - 1) {
+      const nextEdge = edges[ei + 1]!;
+      if (ed.toRoom.id === "cafeteria" || ed.toRoom.id === "lobby") {
+        pushAvoidTable(steps, exitX, exitZ, nextEdge.doorX, nextEdge.doorZ, ed.toRoom.name);
+      } else {
+        steps.push({ x: ed.toRoom.cx, z: ed.toRoom.cz, room: ed.toRoom.name });
+      }
+      prevX = ed.toRoom.cx;
+      prevZ = ed.toRoom.cz;
+    } else {
+      prevX = exitX;
+      prevZ = exitZ;
     }
   }
-  chain.push({ x: tx, z: tz, room: to.name });
-  return chain;
+
+  if (to.id === "cafeteria" || to.id === "lobby") {
+    pushAvoidTable(steps, prevX, prevZ, tx, tz, to.name);
+  }
+  steps.push({ x: tx, z: tz, room: to.name });
+  return steps;
 }
 
 const CREW_SPECIALS: AmongUsRole[] = ["engineer", "scientist", "noisemaker", "tracker", "detective"];
@@ -2596,8 +2645,22 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.doingTaskAtSpot = bot.team === "crewmate";
         } else {
           const nextRoom = amongUsRuntime.rooms[Math.floor(Math.random() * amongUsRuntime.rooms.length)]!;
-          const tx = THREE.MathUtils.lerp(nextRoom.x0 + 5, nextRoom.x1 - 5, Math.random());
-          const tz = THREE.MathUtils.lerp(nextRoom.z0 + 5, nextRoom.z1 - 5, Math.random());
+          const pad = Math.min(5.0, Math.max(2.2, (nextRoom.x1 - nextRoom.x0) * 0.2));
+          let tx = nextRoom.cx;
+          let tz = nextRoom.cz;
+          for (let tri = 0; tri < 5; tri++) {
+            const cxTry = THREE.MathUtils.lerp(nextRoom.x0 + pad, nextRoom.x1 - pad, Math.random());
+            const czTry = THREE.MathUtils.lerp(nextRoom.z0 + pad, nextRoom.z1 - pad, Math.random());
+            if (!collides(cxTry, czTry, 1.1, 0)) {
+              tx = cxTry;
+              tz = czTry;
+              break;
+            }
+          }
+          if (collides(tx, tz, 1.0, 0)) {
+            tx = nextRoom.cx + 5.5;
+            tz = nextRoom.cz + 5.5;
+          }
           bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, nextRoom.id, tx, tz);
           bot.doingTaskAtSpot = false;
         }
@@ -2638,16 +2701,20 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         bot.pos.z = THREE.MathUtils.clamp(bot.pos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
 
         bot.stuckTimer += dt;
-        if (bot.stuckTimer >= 0.45) {
+        if (bot.stuckTimer >= 0.38) {
           const moved = Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z);
           bot.lastProgressPos.copy(bot.pos);
           bot.stuckTimer = 0;
-          if (moved < 0.35) {
-            const slideDir = bot.id % 2 === 0 ? 1 : -1;
-            moveWithCollision(bot.pos, -dirZ * slideDir * 2.5, dirX * slideDir * 2.5, 0.42, 0);
-            if (Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z) < 0.15) {
-              bot.route = [];
+          if (moved < 0.45) {
+            // Nudge toward current room's open center and immediately reset route so bots never keep running into walls!
+            const safeX = curRoom.id === "cafeteria" || curRoom.id === "lobby" ? curRoom.cx + (bot.pos.x >= curRoom.cx ? 7.5 : -7.5) : curRoom.cx;
+            const safeZ = curRoom.id === "cafeteria" || curRoom.id === "lobby" ? curRoom.cz + (bot.pos.z >= curRoom.cz ? 7.5 : -7.5) : curRoom.cz;
+            const toCenterD = Math.hypot(safeX - bot.pos.x, safeZ - bot.pos.z);
+            if (toCenterD > 1.2) {
+              moveWithCollision(bot.pos, ((safeX - bot.pos.x) / toCenterD) * 1.8, ((safeZ - bot.pos.z) / toCenterD) * 1.8, 0.42, 0);
             }
+            bot.route = [];
+            bot.pauseUntil = amongUsRuntime.clock + 0.15;
           }
         }
         // Subtle natural look-around sway while walking down corridors

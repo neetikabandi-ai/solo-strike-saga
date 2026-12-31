@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { amongUsRuntime, getDisplayAppearance, type AmongUsActor } from "../lib/amongus";
+import { rayBlocked } from "../lib/world";
 import { useGameStore } from "../store/useGameStore";
 
 function makeNameBadgeTexture(label: string, colorHex: string, isImpAlly: boolean): THREE.CanvasTexture {
@@ -67,11 +68,16 @@ function RoomSignBadge({ name, x, z, accent }: { name: string; x: number; z: num
   );
 }
 
+const NP_EYE = new THREE.Vector3();
+const NP_T = new THREE.Vector3();
+const NP_DIR = new THREE.Vector3();
+
 function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: number }) {
   const group = useRef<THREE.Group>(null);
   const bodyWrap = useRef<THREE.Group>(null);
   const legL = useRef<THREE.Mesh>(null);
   const legR = useRef<THREE.Mesh>(null);
+  const nameSprite = useRef<THREE.Sprite>(null);
   const scanRing = useRef<THREE.Mesh>(null);
   const shieldSphere = useRef<THREE.Mesh>(null);
   const badge = useRef<THREE.Mesh>(null);
@@ -110,6 +116,24 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
     const swing = actor.alive && actor.moving ? Math.sin(walkPhase) * 0.62 : 0;
     if (legL.current) legL.current.rotation.x = swing;
     if (legR.current) legR.current.rotation.x = -swing;
+
+    if (nameSprite.current && vNow) {
+      const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow.alive && vNow.team !== "impostor";
+      const maxD = dark ? 11 : 28;
+      const dx = actor.pos.x - vNow.pos.x;
+      const dz = actor.pos.z - vNow.pos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxD) {
+        nameSprite.current.visible = false;
+      } else if (dist < 2.6) {
+        nameSprite.current.visible = true;
+      } else {
+        NP_EYE.set(vNow.pos.x, 1.65, vNow.pos.z);
+        NP_T.set(actor.pos.x, 1.65, actor.pos.z);
+        NP_DIR.copy(NP_T).sub(NP_EYE).normalize();
+        nameSprite.current.visible = !rayBlocked(NP_EYE, NP_DIR, dist - 0.6);
+      }
+    }
 
     if (scanRing.current) {
       const showScan = clockT < actor.visualPulseUntil;
@@ -171,7 +195,7 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
         )}
       </group>
 
-      <sprite position={[0, 2.25, 0]} scale={[2.2, 0.54, 1]}>
+      <sprite ref={nameSprite} position={[0, 2.28, 0]} scale={[2.35, 0.58, 1]}>
         <spriteMaterial map={nameTex} transparent depthWrite={false} />
       </sprite>
       <mesh ref={badge} position={[0, 2.68, 0]} visible={false}>
@@ -658,6 +682,104 @@ function AmongUsCrowdInstanced() {
   );
 }
 
+const MAX_CROWD_PLATES = 20;
+
+/** Renders crisp occluded nameplates for the closest 20 visible crewmates even in 1,000-player lobbies! */
+function NearbyCrowdNameplates() {
+  const spriteRefs = useRef<(THREE.Sprite | null)[]>([]);
+  const texCacheRef = useRef<Map<string, THREE.CanvasTexture>>(new Map());
+  useEffect(() => {
+    const cache = texCacheRef.current;
+    return () => {
+      for (const tex of cache.values()) tex.dispose();
+      cache.clear();
+    };
+  }, []);
+
+  useFrame(({ clock }) => {
+    const vNow = amongUsRuntime.actors[0];
+    if (!vNow) return;
+    const clockT = amongUsRuntime.clock;
+    const playerIsImp = vNow.team === "impostor";
+    const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow.alive && !playerIsImp;
+    const maxD = dark ? 11 : 24;
+
+    const candidates: { actor: AmongUsActor; dist: number; y: number; app: { name: string; colorHex: string }; isImpAlly: boolean }[] = [];
+    for (const actor of amongUsRuntime.actors) {
+      if (actor.isPlayer || actor.ventId !== null) continue;
+      const isPhantomInvis = clockT < actor.invisibleUntil;
+      const viewerCanSeeGhost = !actor.alive && !vNow.alive;
+      const visible = (actor.alive && (!isPhantomInvis || playerIsImp)) || viewerCanSeeGhost;
+      if (!visible) continue;
+      const dx = actor.pos.x - vNow.pos.x;
+      const dz = actor.pos.z - vNow.pos.z;
+      if (Math.abs(dx) > maxD || Math.abs(dz) > maxD) continue;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxD) continue;
+
+      if (dist >= 2.6) {
+        NP_EYE.set(vNow.pos.x, 1.65, vNow.pos.z);
+        NP_T.set(actor.pos.x, 1.65, actor.pos.z);
+        NP_DIR.copy(NP_T).sub(NP_EYE).normalize();
+        if (rayBlocked(NP_EYE, NP_DIR, dist - 0.6)) continue;
+      }
+
+      const app = getDisplayAppearance(actor);
+      const bob = actor.alive && actor.moving ? Math.abs(Math.sin(clock.elapsedTime * 11 + actor.id * 1.1)) * 0.08 : 0;
+      const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14;
+      candidates.push({ actor, dist, y: baseY + 2.28, app, isImpAlly: !!(playerIsImp && actor.team === "impostor") });
+    }
+
+    candidates.sort((u, v) => u.dist - v.dist);
+    const cache = texCacheRef.current;
+
+    for (let i = 0; i < MAX_CROWD_PLATES; i++) {
+      const sp = spriteRefs.current[i];
+      if (!sp) continue;
+      const c = candidates[i];
+      if (!c) {
+        sp.visible = false;
+        continue;
+      }
+      const key = `${c.app.name}|${c.app.colorHex}|${c.isImpAlly ? 1 : 0}`;
+      let tex = cache.get(key);
+      if (!tex) {
+        if (cache.size > 160) {
+          const oldest = cache.keys().next().value;
+          if (oldest) {
+            cache.get(oldest)?.dispose();
+            cache.delete(oldest);
+          }
+        }
+        tex = makeNameBadgeTexture(c.app.name, c.app.colorHex, c.isImpAlly);
+        cache.set(key, tex);
+      }
+      const mat = sp.material as THREE.SpriteMaterial;
+      if (mat.map !== tex) {
+        mat.map = tex;
+        mat.needsUpdate = true;
+      }
+      sp.position.set(c.actor.pos.x, c.y, c.actor.pos.z);
+      sp.visible = true;
+    }
+  });
+
+  return (
+    <group>
+      {Array.from({ length: MAX_CROWD_PLATES }, (_, i) => (
+        <sprite
+          key={i}
+          ref={(el) => { spriteRefs.current[i] = el; }}
+          visible={false}
+          scale={[2.35, 0.58, 1]}
+        >
+          <spriteMaterial transparent depthWrite={false} />
+        </sprite>
+      ))}
+    </group>
+  );
+}
+
 export function AmongUsScene() {
   const battleMode = useGameStore((s) => s.battleMode);
   const auState = useGameStore((s) => s.amongUsState);
@@ -903,7 +1025,10 @@ export function AmongUsScene() {
 
       {/* Colored Crewmate & Impostor Actors (Full Soldier below 49, Instanced Crowd up to 1,000!) */}
       {amongUsRuntime.actors.length > 48 ? (
-        <AmongUsCrowdInstanced />
+        <>
+          <AmongUsCrowdInstanced />
+          <NearbyCrowdNameplates />
+        </>
       ) : (
         amongUsRuntime.actors.map((a) => <CrewActorMesh key={a.id} actor={a} viewerId={0} />)
       )}
