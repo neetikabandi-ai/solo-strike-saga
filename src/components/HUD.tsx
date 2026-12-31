@@ -11,7 +11,7 @@ import { AmongUsOverlay } from "./AmongUsUI";
 import { allyIdFromTag, BUILD_COSTS, buyShopReward, initRun, placePlayerBuild, runtime, SHOP_CATALOG, syncAlliesToPlayer, type ShopPerkId } from "../lib/runtime";
 import { LOOP, MAP_HALF, PADS, POIS, setWorldMap } from "../lib/world";
 import { KINDS, OMEGA_WEAPON_KINDS, RARITY, WEAPONS, type SpecialWeaponKind, type WeaponKind } from "../lib/weapons";
-import { AMONGUS_ROLE_INFO, BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, HEIST_TUTORIAL_STEPS, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type AmongUsRolePref, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
+import { AMONGUS_ROLE_INFO, BOSS_RELIC_INFO, getBossCount, getEffectiveBotCount, getTotalBots, GUN_GAME_LADDER, HEIST_TUTORIAL_STEPS, JETPACK_MAX_FUEL, SUIT_STYLES, TEAM_COLORS, TEAMS, TUTORIAL_STEPS, useGameStore, type AmongUsCustomizableRole, type AmongUsRolePref, type BattleMode, type SquadSize, type SuitStyle, type TeamColor, type TribeOrder, type VehicleMode } from "../store/useGameStore";
 
 export function selectMap(id: MapId) {
   sound.unlock();
@@ -1897,89 +1897,170 @@ export function HUD() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <div className="rounded bg-slate-900/90 p-2">
-                  <div className="mb-1 text-[10px] font-bold text-slate-400">Lobby Players</div>
-                  <div className="flex gap-1">
-                    {[8, 10, 12, 14].map((cnt) => (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded bg-slate-900/90 p-2.5">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
+                    <span>Lobby Players (8–100)</span>
+                    <span className="text-xs font-black text-sky-300">{s.amongUsPlayers} Players</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={8}
+                    max={100}
+                    step={1}
+                    value={s.amongUsPlayers}
+                    onChange={(e) => s.setAmongUsPlayers(Number(e.target.value))}
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                  <div className="mt-1 flex gap-1">
+                    {[10, 25, 50, 75, 100].map((cnt) => (
                       <button
                         key={cnt}
                         type="button"
                         onClick={() => { sound.uiClick(); s.setAmongUsPlayers(cnt); }}
-                        className={`flex-1 rounded py-1 font-black ${s.amongUsPlayers === cnt ? "bg-sky-400 text-black" : "bg-slate-800 text-slate-300"}`}
+                        className={`flex-1 rounded py-0.5 text-[10px] font-black ${s.amongUsPlayers === cnt ? "bg-sky-400 text-black" : "bg-slate-800 text-slate-300"}`}
                       >
                         {cnt}
                       </button>
                     ))}
                   </div>
                 </div>
-                <div className="rounded bg-slate-900/90 p-2">
-                  <div className="mb-1 text-[10px] font-bold text-slate-400">Impostors &amp; Kill CD</div>
-                  <div className="flex gap-1">
-                    {([1, 2, 3] as const).map((ic) => (
+                <div className="rounded bg-slate-900/90 p-2.5">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
+                    <span>Impostors (1–20) &amp; Kill CD</span>
+                    <span className="text-xs font-black text-rose-400">
+                      {s.amongUsImpostors} Imp
+                      {s.amongUsImpostors > Math.floor((s.amongUsPlayers - 1) / 2)
+                        ? ` (active ${Math.max(1, Math.floor((s.amongUsPlayers - 1) / 2))})`
+                        : ""}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={20}
+                    step={1}
+                    value={s.amongUsImpostors}
+                    onChange={(e) => s.setAmongUsImpostors(Number(e.target.value))}
+                    className="w-full accent-rose-500 cursor-pointer"
+                  />
+                  <div className="mt-1 flex items-center gap-1">
+                    {[1, 3, 5, 10, 20].map((ic) => (
                       <button
                         key={ic}
                         type="button"
                         onClick={() => { sound.uiClick(); s.setAmongUsImpostors(ic); }}
-                        className={`flex-1 rounded py-1 font-black ${s.amongUsImpostors === ic ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-300"}`}
+                        className={`flex-1 rounded py-0.5 text-[10px] font-black ${s.amongUsImpostors === ic ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-300"}`}
                       >
-                        {ic} Imp
+                        {ic}
                       </button>
                     ))}
                     <button
                       type="button"
                       onClick={() => { sound.uiClick(); s.setAmongUsKillCd(s.amongUsKillCd === 12 ? 18 : s.amongUsKillCd === 18 ? 24 : 12); }}
-                      className="rounded bg-slate-800 px-2 py-1 font-black text-amber-300"
+                      className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-black text-amber-300"
+                      title="Toggle Kill Cooldown"
                     >
-                      {s.amongUsKillCd}s
+                      CD {s.amongUsKillCd}s
                     </button>
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded bg-slate-900/90 p-2.5">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase text-amber-300">
+                    👥 Custom Role Counts (Extras stay Classic Crew / Imp)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => { sound.uiClick(); s.resetAmongUsRoleCounts(); }}
+                    className="rounded border border-white/15 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-700"
+                  >
+                    Reset All (1 each)
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                  {(
+                    [
+                      ["engineer", "🔧 Engineer", "#22d3ee"],
+                      ["scientist", "💓 Scientist", "#34d399"],
+                      ["noisemaker", "📢 Noisemaker", "#fde047"],
+                      ["tracker", "📍 Tracker", "#a3e635"],
+                      ["detective", "🔍 Detective", "#60a5fa"],
+                      ["guardian_angel", "🪽 Angel", "#bae6fd"],
+                      ["shapeshifter", "🎭 Shapeshifter", "#f43f5e"],
+                      ["phantom", "👻 Phantom", "#c084fc"],
+                      ["viper", "🧪 Viper", "#84cc16"],
+                      ["jester", "🃏 Jester", "#ec4899"],
+                    ] as [AmongUsCustomizableRole, string, string][]
+                  ).map(([rk, label, col]) => {
+                    const cnt = s.amongUsRoleCounts[rk];
+                    return (
+                      <div key={rk} className="flex items-center justify-between rounded border border-white/10 bg-black/40 px-1.5 py-1">
+                        <span className="truncate text-[10px] font-bold" style={{ color: col }}>{label}</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => { sound.uiClick(); s.setAmongUsRoleCount(rk, cnt - 1); }}
+                            className="h-4 w-4 rounded bg-slate-800 text-[10px] font-black text-slate-200 hover:bg-slate-700"
+                          >
+                            -
+                          </button>
+                          <span className="w-4 text-center text-[10px] font-black text-white">{cnt}</span>
+                          <button
+                            type="button"
+                            onClick={() => { sound.uiClick(); s.setAmongUsRoleCount(rk, cnt + 1); }}
+                            className="h-4 w-4 rounded bg-slate-800 text-[10px] font-black text-slate-200 hover:bg-slate-700"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="rounded bg-slate-900/90 p-2">
                   <div className="mb-1 text-[10px] font-bold text-slate-400">Optional Rules</div>
                   <div className="flex flex-wrap gap-1 text-[10px]">
                     <button
                       type="button"
-                      onClick={() => { sound.uiClick(); s.setAmongUsJesterEnabled(!s.amongUsJesterEnabled); }}
-                      className={`rounded px-1.5 py-1 font-black ${s.amongUsJesterEnabled ? "bg-fuchsia-500 text-white" : "bg-slate-800 text-slate-400"}`}
-                    >
-                      Jester: {s.amongUsJesterEnabled ? "ON" : "OFF"}
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => { sound.uiClick(); s.setAmongUsVisualTasks(!s.amongUsVisualTasks); }}
                       className={`rounded px-1.5 py-1 font-black ${s.amongUsVisualTasks ? "bg-emerald-500 text-black" : "bg-slate-800 text-slate-400"}`}
                     >
-                      Visual: {s.amongUsVisualTasks ? "ON" : "OFF"}
+                      Visual Tasks: {s.amongUsVisualTasks ? "ON" : "OFF"}
                     </button>
                     <button
                       type="button"
                       onClick={() => { sound.uiClick(); s.setAmongUsConfirmEjects(!s.amongUsConfirmEjects); }}
                       className={`rounded px-1.5 py-1 font-black ${s.amongUsConfirmEjects ? "bg-cyan-400 text-black" : "bg-slate-800 text-slate-400"}`}
                     >
-                      Ejects: {s.amongUsConfirmEjects ? "ON" : "OFF"}
+                      Confirm Ejects: {s.amongUsConfirmEjects ? "ON" : "OFF"}
                     </button>
                   </div>
                 </div>
-              </div>
-              <div className="rounded bg-slate-900/90 p-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
-                  <span>Player &amp; Bot Speed</span>
-                  <span className="text-amber-300 font-black">{s.amongUsSpeed}x</span>
-                </div>
-                <div className="flex gap-1">
-                  {([0.75, 1, 1.25, 1.5, 2] as const).map((sp) => (
-                    <button
-                      key={sp}
-                      type="button"
-                      onClick={() => { sound.uiClick(); s.setAmongUsSpeed(sp); }}
-                      className={`flex-1 rounded py-1 text-[11px] font-black ${
-                        s.amongUsSpeed === sp ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-                      }`}
-                    >
-                      {sp}x
-                    </button>
-                  ))}
+                <div className="rounded bg-slate-900/90 p-2">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                    <span>Player &amp; Bot Speed</span>
+                    <span className="text-amber-300 font-black">{s.amongUsSpeed}x</span>
+                  </div>
+                  <div className="flex gap-1">
+                    {([0.75, 1, 1.25, 1.5, 2] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsSpeed(sp); }}
+                        className={`flex-1 rounded py-1 text-[11px] font-black ${
+                          s.amongUsSpeed === sp ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {sp}x
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

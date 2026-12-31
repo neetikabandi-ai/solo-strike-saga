@@ -656,7 +656,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
               <div className="text-lg font-black text-fuchsia-300">🎭 SHAPESHIFTER DISGUISE WHEEL</div>
               <button type="button" onClick={closeAmongUsPopup} className="rounded bg-white/10 px-2.5 py-1 text-xs font-bold">✕ Close</button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
               {au.vitals
                 .filter((v) => v.alive && v.id !== 0)
                 .map((v) => (
@@ -682,7 +682,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
               <div className="text-lg font-black text-emerald-300">💓 SCIENTIST PORTABLE VITALS</div>
               <button type="button" onClick={closeAmongUsPopup} className="rounded bg-white/10 px-2.5 py-1 text-xs font-bold">✕ Close</button>
             </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-y-auto pr-1 text-xs sm:grid-cols-3">
               {au.vitals.map((v) => (
                 <div
                   key={v.id}
@@ -828,7 +828,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                 <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
                   {au.meeting.discussionLeft > 0 ? "Voting Unlocks After Discussion" : "Select Suspect or Skip Vote"}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid max-h-[38vh] grid-cols-2 gap-2 overflow-y-auto pr-1">
                   {au.meeting.participants.map((pt) => {
                     const isVoted = au.meeting?.playerVoted === pt.id;
                     const votersList = au.meeting?.phase === "results"
@@ -859,7 +859,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                           </span>
                         </div>
                         {votersList.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1 border-t border-white/10 pt-1">
+                          <div className="flex max-h-14 flex-wrap items-center gap-1 overflow-y-auto border-t border-white/10 pt-1">
                             {votersList.map((v) => (
                               <span
                                 key={v.id}
@@ -892,7 +892,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                         ⏭ SKIP VOTE {au.meeting.playerVoted === -1 ? "(LOCKED)" : ""}{skipVoters.length > 0 ? ` · ${skipVoters.length} Skipped` : ""}
                       </button>
                       {skipVoters.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1.5">
+                        <div className="flex max-h-14 flex-wrap items-center gap-1 overflow-y-auto rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1.5">
                           <span className="text-[10px] font-bold text-slate-400 mr-1">Skipped:</span>
                           {skipVoters.map((v) => (
                             <span
@@ -1036,7 +1036,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                           </div>
 
                           {showColors && aliveBots.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1 border-t border-white/10 pt-1.5">
+                            <div className="flex max-h-20 flex-wrap items-center gap-1 overflow-y-auto border-t border-white/10 pt-1.5">
                               <span className="text-[9px] font-black uppercase text-slate-400 mr-0.5">Player:</span>
                               {aliveBots.map((b) => (
                                 <button

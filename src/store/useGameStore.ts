@@ -25,6 +25,31 @@ export type AmongUsRole =
   | "jester";
 export type AmongUsRolePref = "random" | "crewmate" | "impostor" | AmongUsRole;
 export type AmongUsSabotageKind = "lights" | "reactor" | "o2" | "comms";
+export type AmongUsCustomizableRole =
+  | "engineer"
+  | "scientist"
+  | "noisemaker"
+  | "tracker"
+  | "detective"
+  | "guardian_angel"
+  | "shapeshifter"
+  | "phantom"
+  | "viper"
+  | "jester";
+export type AmongUsRoleCounts = Record<AmongUsCustomizableRole, number>;
+
+export const DEFAULT_AMONGUS_ROLE_COUNTS: AmongUsRoleCounts = {
+  engineer: 1,
+  scientist: 1,
+  noisemaker: 1,
+  tracker: 1,
+  detective: 1,
+  guardian_angel: 1,
+  shapeshifter: 1,
+  phantom: 1,
+  viper: 1,
+  jester: 1,
+};
 
 export type AmongUsRoleInfo = {
   id: AmongUsRole;
@@ -464,22 +489,25 @@ type GameState = Data & {
   mapId: MapId;
   amongUsMap: AmongUsMapId;
   amongUsRolePref: AmongUsRolePref;
-  amongUsImpostors: 1 | 2 | 3;
+  amongUsImpostors: number;
   amongUsPlayers: number;
   amongUsJesterEnabled: boolean;
   amongUsVisualTasks: boolean;
   amongUsConfirmEjects: boolean;
   amongUsKillCd: number;
   amongUsSpeed: number;
+  amongUsRoleCounts: AmongUsRoleCounts;
   setAmongUsMap: (m: AmongUsMapId) => void;
   setAmongUsRolePref: (r: AmongUsRolePref) => void;
-  setAmongUsImpostors: (n: 1 | 2 | 3) => void;
+  setAmongUsImpostors: (n: number) => void;
   setAmongUsPlayers: (n: number) => void;
   setAmongUsJesterEnabled: (v: boolean) => void;
   setAmongUsVisualTasks: (v: boolean) => void;
   setAmongUsConfirmEjects: (v: boolean) => void;
   setAmongUsKillCd: (sec: number) => void;
   setAmongUsSpeed: (mul: number) => void;
+  setAmongUsRoleCount: (role: AmongUsCustomizableRole, count: number) => void;
+  resetAmongUsRoleCounts: () => void;
   vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
   opVehiclesEnabled: boolean;
@@ -798,23 +826,46 @@ export const useGameStore = create<GameState>((set, get) => ({
   amongUsConfirmEjects: true,
   amongUsKillCd: 18,
   amongUsSpeed: 1,
+  amongUsRoleCounts: { ...DEFAULT_AMONGUS_ROLE_COUNTS },
   setAmongUsMap: (amongUsMap) =>
     set((st) => ({
       amongUsMap,
       ...(st.battleMode === "amongus" ? { mapId: amongUsMap === "mini_backrooms" ? "backrooms" : "sky" } : {}),
     })),
   setAmongUsRolePref: (amongUsRolePref) => set({ amongUsRolePref }),
-  setAmongUsImpostors: (amongUsImpostors) => set({ amongUsImpostors }),
-  setAmongUsPlayers: (amongUsPlayers) =>
+  setAmongUsImpostors: (n) => set({ amongUsImpostors: Math.max(1, Math.min(20, Math.round(n))) }),
+  setAmongUsPlayers: (n) => {
+    const clamped = Math.max(8, Math.min(100, Math.round(n)));
     set((st) => ({
-      amongUsPlayers,
-      ...(st.phase === "menu" && st.battleMode === "amongus" ? { alive: amongUsPlayers } : {}),
+      amongUsPlayers: clamped,
+      ...(st.phase === "menu" && st.battleMode === "amongus" ? { alive: clamped } : {}),
+    }));
+  },
+  setAmongUsJesterEnabled: (amongUsJesterEnabled) =>
+    set((st) => ({
+      amongUsJesterEnabled,
+      amongUsRoleCounts: {
+        ...st.amongUsRoleCounts,
+        jester: amongUsJesterEnabled ? Math.max(1, st.amongUsRoleCounts.jester) : 0,
+      },
     })),
-  setAmongUsJesterEnabled: (amongUsJesterEnabled) => set({ amongUsJesterEnabled }),
   setAmongUsVisualTasks: (amongUsVisualTasks) => set({ amongUsVisualTasks }),
   setAmongUsConfirmEjects: (amongUsConfirmEjects) => set({ amongUsConfirmEjects }),
   setAmongUsKillCd: (amongUsKillCd) => set({ amongUsKillCd }),
   setAmongUsSpeed: (amongUsSpeed) => set({ amongUsSpeed }),
+  setAmongUsRoleCount: (role, count) =>
+    set((st) => {
+      const nextCount = Math.max(0, Math.min(100, Math.round(count)));
+      return {
+        amongUsRoleCounts: { ...st.amongUsRoleCounts, [role]: nextCount },
+        ...(role === "jester" ? { amongUsJesterEnabled: nextCount > 0 } : {}),
+      };
+    }),
+  resetAmongUsRoleCounts: () =>
+    set({
+      amongUsRoleCounts: { ...DEFAULT_AMONGUS_ROLE_COUNTS },
+      amongUsJesterEnabled: true,
+    }),
   vehicleMode: "all",
   vehiclesEnabled: true,
   opVehiclesEnabled: true,

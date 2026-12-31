@@ -29,6 +29,92 @@ export const AMONGUS_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Lime", hex: "#84cc16" },
   { name: "Maroon", hex: "#9f1239" },
   { name: "Coral", hex: "#fb7185" },
+  { name: "Rose", hex: "#f472b6" },
+  { name: "Banana", hex: "#fef08a" },
+  { name: "Tan", hex: "#d6b88d" },
+  { name: "Gray", hex: "#94a3b8" },
+  { name: "Gold", hex: "#fbbf24" },
+  { name: "Crimson", hex: "#dc2626" },
+  { name: "Navy", hex: "#1e3a8a" },
+  { name: "Teal", hex: "#0d9488" },
+  { name: "Olive", hex: "#65a30d" },
+  { name: "Mint", hex: "#6ee7b7" },
+  { name: "Lavender", hex: "#c4b5fd" },
+  { name: "Peach", hex: "#fdba74" },
+  { name: "Indigo", hex: "#4f46e5" },
+  { name: "Magenta", hex: "#d946ef" },
+  { name: "Turquoise", hex: "#2dd4bf" },
+  { name: "Violet", hex: "#7c3aed" },
+  { name: "Salmon", hex: "#fca5a5" },
+  { name: "Amber", hex: "#f59e0b" },
+  { name: "Jade", hex: "#10b981" },
+  { name: "Ruby", hex: "#e11d48" },
+  { name: "Emerald", hex: "#059669" },
+  { name: "Sapphire", hex: "#2563eb" },
+  { name: "Plum", hex: "#7e22ce" },
+  { name: "Silver", hex: "#cbd5e1" },
+  { name: "Cobalt", hex: "#1d4ed8" },
+  { name: "Scarlet", hex: "#b91c1c" },
+  { name: "Chartreuse", hex: "#bef264" },
+  { name: "Fuchsia", hex: "#c026d3" },
+  { name: "Khaki", hex: "#c2b280" },
+  { name: "Ochre", hex: "#b45309" },
+  { name: "Periwinkle", hex: "#818cf8" },
+  { name: "Orchid", hex: "#e879f9" },
+  { name: "Azure", hex: "#0284c7" },
+  { name: "Tangerine", hex: "#ea580c" },
+  { name: "Honey", hex: "#fcd34d" },
+  { name: "Berry", hex: "#be185d" },
+  { name: "Forest", hex: "#166534" },
+  { name: "Sky", hex: "#38bdf8" },
+  { name: "Sand", hex: "#e7d3a7" },
+  { name: "Chocolate", hex: "#78350f" },
+  { name: "Lemon", hex: "#fde047" },
+  { name: "Grape", hex: "#6b21a8" },
+  { name: "Aqua", hex: "#22d3ee" },
+  { name: "Brick", hex: "#991b1b" },
+  { name: "Flame", hex: "#f95f2e" },
+  { name: "Ice", hex: "#bae6fd" },
+  { name: "Moss", hex: "#4d7c0f" },
+  { name: "Steel", hex: "#64748b" },
+  { name: "Lilac", hex: "#d8b4fe" },
+  { name: "Bronze", hex: "#a16207" },
+  { name: "Neon", hex: "#a3e635" },
+  { name: "Denim", hex: "#1e40af" },
+  { name: "Rust", hex: "#9a3412" },
+  { name: "Pear", hex: "#d9f99d" },
+  { name: "Ink", hex: "#1e293b" },
+  { name: "Cream", hex: "#fef3c7" },
+  { name: "Dusk", hex: "#4338ca" },
+  { name: "Rosewood", hex: "#881337" },
+  { name: "Sage", hex: "#86efac" },
+  { name: "Topaz", hex: "#fb923c" },
+  { name: "Cerulean", hex: "#0ea5e9" },
+  { name: "Wine", hex: "#7f1d1d" },
+  { name: "Mustard", hex: "#ca8a04" },
+  { name: "Bubblegum", hex: "#f9a8d4" },
+  { name: "Glacier", hex: "#67e8f9" },
+  { name: "Ash", hex: "#6b7280" },
+  { name: "Espresso", hex: "#451a03" },
+  { name: "Papaya", hex: "#ff8a65" },
+  { name: "Spruce", hex: "#115e59" },
+  { name: "Wisteria", hex: "#a78bfa" },
+  { name: "Apricot", hex: "#fed7aa" },
+  { name: "Malachite", hex: "#16a34a" },
+  { name: "Bordeaux", hex: "#701a75" },
+  { name: "Canary", hex: "#facc15" },
+  { name: "Marine", hex: "#155e75" },
+  { name: "Saffron", hex: "#eab308" },
+  { name: "Cactus", hex: "#15803d" },
+  { name: "Charcoal", hex: "#374151" },
+  { name: "Pearl", hex: "#e2e8f0" },
+  { name: "Iris", hex: "#6366f1" },
+  { name: "Cinnamon", hex: "#c2410c" },
+  { name: "Garnet", hex: "#9d174d" },
+  { name: "Cornflower", hex: "#60a5fa" },
+  { name: "Pistachio", hex: "#bbf7d0" },
+  { name: "Mauve", hex: "#c084fc" },
+  { name: "Copper", hex: "#b45309" },
 ];
 
 export type AmongUsRoom = {
@@ -846,16 +932,19 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.hudAccum = 0;
   amongUsRuntime.footprintAccum = 0;
 
-  const totalPlayers = Math.max(6, Math.min(14, st.amongUsPlayers));
-  const impCount = Math.min(Math.max(1, Math.floor(totalPlayers / 3)), st.amongUsImpostors);
-  const colors = [...AMONGUS_COLORS].slice(0, totalPlayers);
+  const totalPlayers = Math.max(8, Math.min(100, st.amongUsPlayers));
+  const maxHealthyImps = Math.max(1, Math.floor((totalPlayers - 1) / 2));
+  const impCount = Math.min(Math.max(1, st.amongUsImpostors), maxHealthyImps);
+  const colors = [...AMONGUS_COLORS];
   for (let i = colors.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [colors[i], colors[j]] = [colors[j]!, colors[i]!];
   }
+  const pickedColors = colors.slice(0, totalPlayers);
 
   const roles = new Array<AmongUsRole>(totalPlayers).fill("crewmate");
   const pref = st.amongUsRolePref;
+  const counts = st.amongUsRoleCounts;
   const isPrefImp = pref === "impostor" || pref === "shapeshifter" || pref === "phantom" || pref === "viper";
   const isPrefCrew = pref === "crewmate" || pref === "engineer" || pref === "scientist" || pref === "noisemaker" || pref === "tracker" || pref === "detective" || pref === "guardian_angel";
   const isPrefJester = pref === "jester";
@@ -868,50 +957,71 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
     if (!isPrefCrew && !isPrefJester && r === 0) impIndices.add(0);
     else if (r > 0) impIndices.add(r);
   }
+
+  // Assign Impostor specials strictly according to custom role counts (leftover Impostors = classic impostor)
   const impList = Array.from(impIndices);
-  impList.forEach((idx, k) => {
-    if (idx === 0 && isPrefImp && pref !== "impostor") roles[idx] = pref;
-    else if (k === 0) roles[idx] = IMP_SPECIALS[Math.floor(Math.random() * IMP_SPECIALS.length)]!;
-    else if (k === 1) roles[idx] = Math.random() < 0.75 ? IMP_SPECIALS[Math.floor(Math.random() * IMP_SPECIALS.length)]! : "impostor";
-    else roles[idx] = "viper";
+  for (const idx of impList) roles[idx] = "impostor";
+  const impSpecialPool: AmongUsRole[] = [];
+  for (const sr of IMP_SPECIALS) {
+    const need = Math.max(0, counts[sr] - (isPrefImp && pref === sr ? 1 : 0));
+    for (let k = 0; k < need; k++) impSpecialPool.push(sr);
+  }
+  for (let i = impSpecialPool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [impSpecialPool[i], impSpecialPool[j]] = [impSpecialPool[j]!, impSpecialPool[i]!];
+  }
+  if (playerStartsImp && isPrefImp && pref !== "impostor") {
+    roles[0] = pref;
+  }
+  const botImpSlots = impList.filter((idx) => !(idx === 0 && isPrefImp && pref !== "impostor")).sort(() => Math.random() - 0.5);
+  botImpSlots.forEach((idx, k) => {
+    if (k < impSpecialPool.length) roles[idx] = impSpecialPool[k]!;
   });
 
-  const jesterEligible = st.amongUsJesterEnabled || isPrefJester;
-  let jesterIdx = -1;
-  if (jesterEligible && totalPlayers >= 7) {
-    if (isPrefJester) {
-      jesterIdx = 0;
-      roles[0] = "jester";
-    } else if (!playerStartsImp && pref === "random" && Math.random() < 0.2) {
-      jesterIdx = 0;
-      roles[0] = "jester";
-    } else if (!isPrefCrew) {
-      const candidates = Array.from({ length: totalPlayers - 1 }, (_, i) => i + 1).filter((idx) => !impIndices.has(idx));
-      if (candidates.length > 0 && Math.random() < 0.65) {
-        jesterIdx = candidates[Math.floor(Math.random() * candidates.length)]!;
-        roles[jesterIdx] = "jester";
-      }
+  // Assign Jesters according to custom count (leaving at least impCount + 1 Crewmates so match doesn't insta-end)
+  const nonImpPool = Array.from({ length: totalPlayers }, (_, i) => i).filter((i) => !impIndices.has(i));
+  const maxSafeJesters = Math.max(0, nonImpPool.length - (impCount + 1));
+  const wantedJesters = Math.min(maxSafeJesters, Math.max(isPrefJester ? 1 : 0, counts.jester));
+  const jesterAssigned = new Set<number>();
+  if (isPrefJester && maxSafeJesters > 0) {
+    roles[0] = "jester";
+    jesterAssigned.add(0);
+  }
+  const jesterCands = nonImpPool.filter((idx) => idx !== 0 || (!isPrefCrew && pref === "random")).sort(() => Math.random() - 0.5);
+  for (const idx of jesterCands) {
+    if (jesterAssigned.size >= wantedJesters) break;
+    if (!jesterAssigned.has(idx)) {
+      roles[idx] = "jester";
+      jesterAssigned.add(idx);
     }
   }
 
-  const crewIndices = Array.from({ length: totalPlayers }, (_, i) => i).filter((i) => !impIndices.has(i) && i !== jesterIdx);
-  if (isPrefCrew && roles[0] !== "jester") {
+  // Assign Crewmate special roles strictly according to custom role counts (leftovers stay classic crewmate)
+  const crewIndices = nonImpPool.filter((i) => !jesterAssigned.has(i));
+  if (isPrefCrew && !jesterAssigned.has(0) && !impIndices.has(0)) {
     roles[0] = pref === "guardian_angel" ? "crewmate" : pref;
   }
-  const usedCrewSpecial = new Set<AmongUsRole>(isPrefCrew && roles[0] !== "crewmate" ? [roles[0]!] : []);
-  for (const idx of crewIndices) {
-    if (idx === 0 && isPrefCrew) continue;
-    const avail = CREW_SPECIALS.filter((r) => !usedCrewSpecial.has(r));
-    if (avail.length > 0) {
-      const picked = avail[Math.floor(Math.random() * avail.length)]!;
-      roles[idx] = picked;
-      usedCrewSpecial.add(picked);
-    }
+  const crewSpecialPool: AmongUsRole[] = [];
+  for (const cr of CREW_SPECIALS) {
+    const need = Math.max(0, counts[cr] - (isPrefCrew && pref === cr ? 1 : 0));
+    for (let k = 0; k < need; k++) crewSpecialPool.push(cr);
   }
+  for (let i = crewSpecialPool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [crewSpecialPool[i], crewSpecialPool[j]] = [crewSpecialPool[j]!, crewSpecialPool[i]!];
+  }
+  const botCrewSlots = crewIndices.filter((idx) => !(idx === 0 && isPrefCrew)).sort(() => Math.random() - 0.5);
+  botCrewSlots.forEach((idx, k) => {
+    if (k < crewSpecialPool.length) roles[idx] = crewSpecialPool[k]!;
+  });
 
-  amongUsRuntime.actors = colors.map((col, idx) => {
-    const ang = (idx / colors.length) * Math.PI * 2;
-    const rSpawn = 8.2;
+  const ringCount = Math.max(1, Math.min(4, Math.ceil(totalPlayers / 18)));
+  amongUsRuntime.actors = pickedColors.map((col, idx) => {
+    const ringIdx = idx % ringCount;
+    const perRing = Math.ceil(pickedColors.length / ringCount);
+    const posInRing = Math.floor(idx / ringCount);
+    const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
+    const rSpawn = ringCount === 1 ? 8.2 : 5.6 + ringIdx * 2.1;
     const sx = bp.emergencySpot.x + Math.cos(ang) * rSpawn;
     const sz = bp.emergencySpot.z + Math.sin(ang) * rSpawn;
     const role = roles[idx]!;
@@ -1202,7 +1312,8 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     useGameStore.getState().pushFeed(`📢 NOISEMAKER ALERT! ${body.colorName}'s distress siren is ringing in ${room.name}!`);
   }
 
-  if (target.team === "crewmate" && !amongUsRuntime.actors.some((a) => a.role === "guardian_angel")) {
+  const gaMax = Math.max(0, useGameStore.getState().amongUsRoleCounts.guardian_angel);
+  if (target.team === "crewmate" && amongUsRuntime.actors.filter((a) => a.role === "guardian_angel").length < gaMax) {
     target.role = "guardian_angel";
     target.abilityCd = 8;
     if (target.isPlayer) {
@@ -1267,6 +1378,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     if (d.box) { removeDynamicBox(d.box); d.box = null; }
   }
   const n = amongUsRuntime.actors.length;
+  const ringCount = Math.max(1, Math.min(4, Math.ceil(n / 18)));
   amongUsRuntime.actors.forEach((a, idx) => {
     a.ventId = null;
     a.invisibleUntil = -1;
@@ -1275,8 +1387,12 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     a.route = [];
     a.pendingReportBody = null;
     if (a.alive) {
-      const ang = (idx / Math.max(1, n)) * Math.PI * 2;
-      a.pos.set(amongUsRuntime.emergencySpot.x + Math.cos(ang) * 8.2, 0, amongUsRuntime.emergencySpot.z + Math.sin(ang) * 8.2);
+      const ringIdx = idx % ringCount;
+      const perRing = Math.ceil(n / ringCount);
+      const posInRing = Math.floor(idx / ringCount);
+      const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
+      const rSpawn = ringCount === 1 ? 8.2 : 5.6 + ringIdx * 2.1;
+      a.pos.set(amongUsRuntime.emergencySpot.x + Math.cos(ang) * rSpawn, 0, amongUsRuntime.emergencySpot.z + Math.sin(ang) * rSpawn);
       a.yaw = ang + Math.PI;
     }
   });
@@ -1400,9 +1516,9 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
         line = `I was clear on the opposite side in ${bot.lastRoom}.`;
       }
     }
-    if (line && pendingChat.length < 8) {
+    if (line && pendingChat.length < 12) {
       pendingChat.push({ wait: msgDelay, sender: bot.colorName, colorHex: bot.colorHex, text: line });
-      msgDelay += 2.1 + Math.random() * 1.6;
+      msgDelay += Math.max(0.85, 1.9 - Math.min(1.0, speakingBots.length * 0.015)) + Math.random() * 1.1;
     }
   }
 
