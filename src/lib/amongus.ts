@@ -114,7 +114,7 @@ export type AmongUsActor = {
   seenKill: { killerColor: string; room: string; at: number } | null;
   seenVent: { whoColor: string; room: string; at: number } | null;
   seenShapeshift: { whoColor: string; targetColor: string; room: string; at: number } | null;
-  foundShiftEvidence: { realColor: string; disguisedAs: string; room: string; at: number } | null;
+  foundShiftEvidence: { room: string; at: number } | null;
   pendingReportBody: { id: number; wait: number } | null;
   recentSightings: { color: string; room: string; at: number }[];
   roomHistory: Map<string, number>;
@@ -142,9 +142,6 @@ export type AmongUsBody = {
 
 export type AmongUsShiftEvidence = {
   id: number;
-  realColor: string;
-  realHex: string;
-  disguisedAs: string;
   room: string;
   x: number;
   z: number;
@@ -1000,9 +997,6 @@ function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string
   amongUsRuntime.vfx.push({ kind: "shift", x: shifter.pos.x, y: 1.2, z: shifter.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.1 });
   amongUsRuntime.shiftEvidence.push({
     id: amongUsRuntime.nextId++,
-    realColor,
-    realHex: shifter.colorHex,
-    disguisedAs: disguisedColorName,
     room: room.name,
     x: shifter.pos.x,
     z: shifter.pos.z,
@@ -1024,7 +1018,7 @@ function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string
     }
   }
   if (shifter.isPlayer && !reverting) {
-    useGameStore.getState().pushFeed(`🧬 Morph skin evidence dropped in ${room.name} (lasts 32s)!`);
+    useGameStore.getState().pushFeed(`🧬 Shapeshift residue dropped in ${room.name} (lasts 32s)!`);
   }
 }
 
@@ -1331,14 +1325,13 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
         if (framedInnocent) suspectWeights.set(framedInnocent.id, Math.max(0, (suspectWeights.get(framedInnocent.id) ?? 0) - 3));
       } else if (bot.foundShiftEvidence && amongUsRuntime.clock - bot.foundShiftEvidence.at < 40) {
         const ev = bot.foundShiftEvidence;
-        line = `Found ${ev.realColor}'s Shapeshift skin peel in ${ev.room} (disguised as ${ev.disguisedAs})!!`;
-        const realShifter = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ev.realColor);
-        if (realShifter) suspectWeights.set(realShifter.id, (suspectWeights.get(realShifter.id) ?? 0) + 4);
-        const framedInnocent = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ev.disguisedAs);
-        if (framedInnocent) suspectWeights.set(framedInnocent.id, Math.max(0, (suspectWeights.get(framedInnocent.id) ?? 0) - 3));
+        line = `Found Shapeshift residue in ${ev.room}! Someone morphed recently — check alibis before voting!`;
       } else if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
         const kCol = bot.seenKill.killerColor;
         const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === kCol);
+        const shiftAlertNear = speakingBots.some(
+          (o) => o.foundShiftEvidence && amongUsRuntime.clock - o.foundShiftEvidence.at < 40,
+        );
         const otherWitnessAlibi = amongUsRuntime.actors.some(
           (o) =>
             o.alive &&
@@ -1349,6 +1342,9 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
         if ((blamed && !blamed.alive) || otherWitnessAlibi) {
           line = `I saw "${kCol}" kill in ${bot.seenKill.room}, wait—${kCol} was seen elsewhere! It's a SHAPESHIFTER!`;
           if (blamed && blamed.alive) suspectWeights.set(blamed.id, Math.max(0, (suspectWeights.get(blamed.id) ?? 0) - 2));
+        } else if (shiftAlertNear) {
+          line = `Saw ${kCol} kill in ${bot.seenKill.room} — though someone found Shapeshift residue nearby, check ${kCol}'s alibi!`;
+          if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 3);
         } else {
           line = `I SAW ${kCol} kill in ${bot.seenKill.room} right in front of me!! Vote ${kCol}!`;
           if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
@@ -2251,7 +2247,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           const T = new THREE.Vector3(ev.x, 0.5, ev.z);
           const dir = T.clone().sub(EYE);
           if (dEv < 2.8 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dEv - 0.5))) {
-            bot.foundShiftEvidence = { realColor: ev.realColor, disguisedAs: ev.disguisedAs, room: ev.room, at: amongUsRuntime.clock };
+            bot.foundShiftEvidence = { room: ev.room, at: amongUsRuntime.clock };
           }
         }
       }

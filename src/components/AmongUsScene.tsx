@@ -657,16 +657,20 @@ export function AmongUsScene() {
         </group>
       ))}
 
-      {/* Shapeshifter Shed Skin Evidence (Colored Bubble Peel visible to all!) */}
+      {/* Neutral Shapeshift Morph Sign (shows somebody shapeshifted here recently, without revealing colors) */}
       {amongUsRuntime.shiftEvidence.map((ev) => (
         <group key={ev.id} position={[ev.x, 0.08, ev.z]}>
           <mesh rotation-x={-Math.PI / 2}>
-            <ringGeometry args={[0.72, 1.02, 18]} />
-            <meshBasicMaterial color="#c084fc" transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
+            <ringGeometry args={[0.72, 1.05, 18]} />
+            <meshBasicMaterial color="#e879f9" transparent opacity={0.88} side={THREE.DoubleSide} toneMapped={false} />
           </mesh>
-          <mesh position={[0, 0.12, 0]} scale={[1.1, 0.35, 1.1]}>
-            <sphereGeometry args={[0.58, 12, 8]} />
-            <meshStandardMaterial color={ev.realHex} roughness={0.4} metalness={0.2} />
+          <mesh position={[0, 0.1, 0]} scale={[1.05, 0.3, 1.05]}>
+            <sphereGeometry args={[0.54, 12, 8]} />
+            <meshBasicMaterial color="#7e22ce" transparent opacity={0.78} toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 0.58, 0]}>
+            <octahedronGeometry args={[0.2, 0]} />
+            <meshBasicMaterial color="#f0abfc" toneMapped={false} />
           </mesh>
         </group>
       ))}
