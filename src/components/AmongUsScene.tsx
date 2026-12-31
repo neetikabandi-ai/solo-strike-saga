@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { amongUsRuntime, getDisplayAppearance, type AmongUsActor } from "../lib/amongus";
 import { useGameStore } from "../store/useGameStore";
-import { Soldier, type SoldierClip } from "./Soldier";
 
 function makeNameBadgeTexture(label: string, colorHex: string, isImpAlly: boolean): THREE.CanvasTexture {
   const c = document.createElement("canvas");
@@ -70,10 +69,12 @@ function RoomSignBadge({ name, x, z, accent }: { name: string; x: number; z: num
 
 function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: number }) {
   const group = useRef<THREE.Group>(null);
+  const bodyWrap = useRef<THREE.Group>(null);
+  const legL = useRef<THREE.Mesh>(null);
+  const legR = useRef<THREE.Mesh>(null);
   const scanRing = useRef<THREE.Mesh>(null);
   const shieldSphere = useRef<THREE.Mesh>(null);
   const badge = useRef<THREE.Mesh>(null);
-  const [clip, setClip] = useState<SoldierClip>("idle");
   const [appState, setAppState] = useState(() => ({ name: actor.colorName, hex: actor.colorHex }));
 
   const viewer = amongUsRuntime.actors[viewerId];
@@ -98,8 +99,17 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
       setAppState({ name: app.colorName, hex: app.colorHex });
     }
 
-    group.current.position.set(actor.pos.x, actor.alive ? 0 : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.12, actor.pos.z);
+    const walkPhase = clock.elapsedTime * 11 + actor.id * 1.1;
+    const bob = actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
+    group.current.position.set(actor.pos.x, actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14, actor.pos.z);
     group.current.rotation.y = actor.yaw;
+
+    if (bodyWrap.current) {
+      bodyWrap.current.rotation.z = actor.alive && actor.moving ? Math.sin(walkPhase) * 0.06 : 0;
+    }
+    const swing = actor.alive && actor.moving ? Math.sin(walkPhase) * 0.62 : 0;
+    if (legL.current) legL.current.rotation.x = swing;
+    if (legR.current) legR.current.rotation.x = -swing;
 
     if (scanRing.current) {
       const showScan = clockT < actor.visualPulseUntil;
@@ -112,16 +122,55 @@ function CrewActorMesh({ actor, viewerId }: { actor: AmongUsActor; viewerId: num
     if (badge.current) {
       badge.current.visible = actor.alive && vNow?.team === "impostor" && actor.team === "impostor";
     }
-
-    const nextClip: SoldierClip = !actor.alive ? "idle" : actor.moving ? "walk" : "idle";
-    if (nextClip !== clip) setClip(nextClip);
   });
 
   if (actor.isPlayer) return null;
 
+  const ghostOpacity = actor.alive ? 1 : 0.48;
+
   return (
     <group ref={group} visible={false}>
-      <Soldier url="/models/soldier.glb" tint={appState.hex} clip={clip} withRifle={false} phaseOffset={actor.id * 0.37} />
+      {/* Sculpted 3D Among Us Astronaut */}
+      <group ref={bodyWrap}>
+        {/* Rounded Bean Torso & Dome Head */}
+        <mesh position={[0, 1.04, 0]} scale={[1.02, 1.0, 0.88]} castShadow>
+          <capsuleGeometry args={[0.42, 0.62, 6, 14]} />
+          <meshStandardMaterial color={appState.hex} roughness={0.38} metalness={0.12} transparent={!actor.alive} opacity={ghostOpacity} />
+        </mesh>
+        {/* Backpack (-Z) */}
+        <mesh position={[0, 0.92, -0.38]} scale={[1.12, 1.0, 0.72]} castShadow>
+          <capsuleGeometry args={[0.21, 0.42, 5, 10]} />
+          <meshStandardMaterial color={appState.hex} roughness={0.44} metalness={0.12} transparent={!actor.alive} opacity={ghostOpacity} />
+        </mesh>
+        {/* Glossy Cyan Visor (+Z) + Specular Highlight */}
+        <mesh position={[0, 1.24, 0.34]} rotation={[0, 0, Math.PI / 2]} scale={[1.0, 1.0, 0.65]}>
+          <capsuleGeometry args={[0.16, 0.34, 6, 12]} />
+          <meshStandardMaterial color="#7dd3fc" emissive="#0ea5e9" emissiveIntensity={0.28} roughness={0.15} metalness={0.3} transparent={!actor.alive} opacity={ghostOpacity} />
+        </mesh>
+        <mesh position={[0.08, 1.31, 0.44]}>
+          <boxGeometry args={[0.26, 0.055, 0.04]} />
+          <meshBasicMaterial color="#f0f9ff" transparent={!actor.alive} opacity={ghostOpacity} />
+        </mesh>
+        {/* Animated Chunky Legs (or Tapered Ghost Tail when Dead) */}
+        {actor.alive ? (
+          <>
+            <mesh ref={legL} position={[-0.19, 0.32, 0]} castShadow>
+              <capsuleGeometry args={[0.145, 0.28, 4, 10]} />
+              <meshStandardMaterial color={appState.hex} roughness={0.42} metalness={0.1} />
+            </mesh>
+            <mesh ref={legR} position={[0.19, 0.32, 0]} castShadow>
+              <capsuleGeometry args={[0.145, 0.28, 4, 10]} />
+              <meshStandardMaterial color={appState.hex} roughness={0.42} metalness={0.1} />
+            </mesh>
+          </>
+        ) : (
+          <mesh position={[0, 0.22, -0.05]} rotation={[Math.PI, 0, 0]}>
+            <coneGeometry args={[0.38, 0.55, 10]} />
+            <meshStandardMaterial color={appState.hex} transparent opacity={0.42} roughness={0.5} />
+          </mesh>
+        )}
+      </group>
+
       <sprite position={[0, 2.25, 0]} scale={[2.2, 0.54, 1]}>
         <spriteMaterial map={nameTex} transparent depthWrite={false} />
       </sprite>
@@ -472,30 +521,35 @@ function MiniBackroomsArchitecture({ lightsOut }: { lightsOut: boolean }) {
 
 const CROWD_M = new THREE.Matrix4();
 const CROWD_Q = new THREE.Quaternion();
+const CROWD_VQ = new THREE.Quaternion();
+const CROWD_EULER = new THREE.Euler();
 const CROWD_P = new THREE.Vector3();
 const CROWD_S = new THREE.Vector3();
 const CROWD_C = new THREE.Color();
 const CROWD_UP = new THREE.Vector3(0, 1, 0);
 
-/** Ultra-fast InstancedMesh renderer so lobbies up to 1,000 Among Us actors stay 60 FPS! */
+/** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts up to 1,000 players at 60 FPS! */
 function AmongUsCrowdInstanced() {
   const MAX = 1000;
   const bodyRef = useRef<THREE.InstancedMesh>(null);
   const packRef = useRef<THREE.InstancedMesh>(null);
   const visorRef = useRef<THREE.InstancedMesh>(null);
+  const legLRef = useRef<THREE.InstancedMesh>(null);
+  const legRRef = useRef<THREE.InstancedMesh>(null);
   const impTagRef = useRef<THREE.InstancedMesh>(null);
 
-  const matSuit = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45, metalness: 0.15 }), []);
-  const matVisor = useMemo(() => new THREE.MeshBasicMaterial({ color: "#93c5fd" }), []);
+  const matSuit = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.38, metalness: 0.12 }), []);
+  const matVisor = useMemo(() => new THREE.MeshStandardMaterial({ color: "#7dd3fc", emissive: "#0ea5e9", emissiveIntensity: 0.28, roughness: 0.15, metalness: 0.3 }), []);
   const matImpTag = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ef4444", toneMapped: false }), []);
   useEffect(() => () => { matSuit.dispose(); matVisor.dispose(); matImpTag.dispose(); }, [matSuit, matVisor, matImpTag]);
 
   useFrame(({ clock }) => {
-    if (!bodyRef.current || !packRef.current || !visorRef.current || !impTagRef.current) return;
+    if (!bodyRef.current || !packRef.current || !visorRef.current || !legLRef.current || !legRRef.current || !impTagRef.current) return;
     const vNow = amongUsRuntime.actors[0];
     const clockT = amongUsRuntime.clock;
     const playerIsImp = vNow?.team === "impostor";
     let count = 0;
+    let legCount = 0;
     let tagCount = 0;
 
     for (const actor of amongUsRuntime.actors) {
@@ -506,32 +560,59 @@ function AmongUsCrowdInstanced() {
       if (!visible || count >= MAX) continue;
 
       const app = getDisplayAppearance(actor);
-      const bob = actor.alive && actor.moving ? Math.abs(Math.sin(clock.elapsedTime * 9 + actor.id)) * 0.12 : 0;
-      const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.12;
+      const walkPhase = clock.elapsedTime * 11 + actor.id * 1.1;
+      const bob = actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
+      const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14;
       CROWD_Q.setFromAxisAngle(CROWD_UP, actor.yaw);
 
-      CROWD_P.set(actor.pos.x, baseY + 0.85, actor.pos.z);
-      CROWD_S.set(0.75, 1.35, 0.56);
+      // Rounded bean body
+      CROWD_P.set(actor.pos.x, baseY + 1.04, actor.pos.z);
+      CROWD_S.set(1.02, 1.0, 0.88);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       bodyRef.current.setMatrixAt(count, CROWD_M);
       bodyRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
 
       const sinY = Math.sin(actor.yaw);
       const cosY = Math.cos(actor.yaw);
-      CROWD_P.set(actor.pos.x - sinY * 0.34, baseY + 0.9, actor.pos.z - cosY * 0.34);
-      CROWD_S.set(0.48, 0.82, 0.28);
+
+      // Rounded backpack (-Z)
+      CROWD_P.set(actor.pos.x - sinY * 0.38, baseY + 0.92, actor.pos.z - cosY * 0.38);
+      CROWD_S.set(1.12, 1.0, 0.72);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       packRef.current.setMatrixAt(count, CROWD_M);
       packRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
 
-      CROWD_P.set(actor.pos.x + sinY * 0.26, baseY + 1.24, actor.pos.z + cosY * 0.26);
-      CROWD_S.set(0.54, 0.34, 0.24);
-      CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+      // Horizontal curved visor (+Z)
+      CROWD_P.set(actor.pos.x + sinY * 0.34, baseY + 1.24, actor.pos.z + cosY * 0.34);
+      CROWD_EULER.set(0, actor.yaw, Math.PI / 2, "YXZ");
+      CROWD_VQ.setFromEuler(CROWD_EULER);
+      CROWD_S.set(1.0, 1.0, 0.65);
+      CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
       visorRef.current.setMatrixAt(count, CROWD_M);
 
+      // Two animated walking legs
+      if (actor.alive) {
+        const swing = actor.moving ? Math.sin(walkPhase) * 0.62 : 0;
+        CROWD_P.set(actor.pos.x - cosY * 0.19, baseY + 0.32, actor.pos.z + sinY * 0.19);
+        CROWD_EULER.set(swing, actor.yaw, 0, "YXZ");
+        CROWD_VQ.setFromEuler(CROWD_EULER);
+        CROWD_S.set(1, 1, 1);
+        CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
+        legLRef.current.setMatrixAt(legCount, CROWD_M);
+        legLRef.current.setColorAt(legCount, CROWD_C.set(app.colorHex));
+
+        CROWD_P.set(actor.pos.x + cosY * 0.19, baseY + 0.32, actor.pos.z - sinY * 0.19);
+        CROWD_EULER.set(-swing, actor.yaw, 0, "YXZ");
+        CROWD_VQ.setFromEuler(CROWD_EULER);
+        CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
+        legRRef.current.setMatrixAt(legCount, CROWD_M);
+        legRRef.current.setColorAt(legCount, CROWD_C.set(app.colorHex));
+        legCount++;
+      }
+
       if (playerIsImp && actor.team === "impostor" && actor.alive) {
-        CROWD_P.set(actor.pos.x, baseY + 2.05, actor.pos.z);
-        CROWD_S.set(0.28, 0.28, 0.28);
+        CROWD_P.set(actor.pos.x, baseY + 2.18, actor.pos.z);
+        CROWD_S.set(0.24, 0.24, 0.24);
         CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
         impTagRef.current.setMatrixAt(tagCount++, CROWD_M);
       }
@@ -539,25 +620,36 @@ function AmongUsCrowdInstanced() {
     }
 
     bodyRef.current.count = packRef.current.count = visorRef.current.count = count;
+    legLRef.current.count = legRRef.current.count = legCount;
     impTagRef.current.count = tagCount;
     bodyRef.current.instanceMatrix.needsUpdate = true;
     packRef.current.instanceMatrix.needsUpdate = true;
     visorRef.current.instanceMatrix.needsUpdate = true;
+    legLRef.current.instanceMatrix.needsUpdate = true;
+    legRRef.current.instanceMatrix.needsUpdate = true;
     impTagRef.current.instanceMatrix.needsUpdate = true;
     if (bodyRef.current.instanceColor) bodyRef.current.instanceColor.needsUpdate = true;
     if (packRef.current.instanceColor) packRef.current.instanceColor.needsUpdate = true;
+    if (legLRef.current.instanceColor) legLRef.current.instanceColor.needsUpdate = true;
+    if (legRRef.current.instanceColor) legRRef.current.instanceColor.needsUpdate = true;
   });
 
   return (
     <group>
       <instancedMesh ref={bodyRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <boxGeometry />
+        <capsuleGeometry args={[0.42, 0.62, 4, 10]} />
       </instancedMesh>
       <instancedMesh ref={packRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <boxGeometry />
+        <capsuleGeometry args={[0.21, 0.42, 3, 8]} />
       </instancedMesh>
       <instancedMesh ref={visorRef} args={[undefined, undefined, MAX]} material={matVisor} frustumCulled={false}>
-        <boxGeometry />
+        <capsuleGeometry args={[0.16, 0.34, 4, 8]} />
+      </instancedMesh>
+      <instancedMesh ref={legLRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
+        <capsuleGeometry args={[0.145, 0.28, 3, 6]} />
+      </instancedMesh>
+      <instancedMesh ref={legRRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
+        <capsuleGeometry args={[0.145, 0.28, 3, 6]} />
       </instancedMesh>
       <instancedMesh ref={impTagRef} args={[undefined, undefined, MAX]} material={matImpTag} frustumCulled={false}>
         <octahedronGeometry />
@@ -717,13 +809,34 @@ export function AmongUsScene() {
         <group key={b.id} position={[b.x, 0.25, b.z]}>
           {b.stage === "fresh" ? (
             <>
-              <mesh rotation-z={Math.PI / 2}>
-                <capsuleGeometry args={[0.42, 0.78, 6, 12]} />
-                <meshStandardMaterial color={b.colorHex} roughness={0.55} />
+              {/* Classic half-cut lower torso + stubby legs + white protruding bone! */}
+              <mesh position={[0, 0.22, 0]}>
+                <cylinderGeometry args={[0.42, 0.44, 0.48, 12]} />
+                <meshStandardMaterial color={b.colorHex} roughness={0.45} />
               </mesh>
-              <mesh position={[0.56, 0.16, 0]}>
-                <sphereGeometry args={[0.15, 8, 8]} />
-                <meshBasicMaterial color="#f8fafc" />
+              <mesh position={[-0.18, -0.04, 0]}>
+                <capsuleGeometry args={[0.14, 0.16, 4, 8]} />
+                <meshStandardMaterial color={b.colorHex} roughness={0.45} />
+              </mesh>
+              <mesh position={[0.18, -0.04, 0]}>
+                <capsuleGeometry args={[0.14, 0.16, 4, 8]} />
+                <meshStandardMaterial color={b.colorHex} roughness={0.45} />
+              </mesh>
+              <mesh position={[0, 0.46, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[0.38, 12]} />
+                <meshBasicMaterial color="#991b1b" side={THREE.DoubleSide} />
+              </mesh>
+              <mesh position={[0, 0.64, 0]}>
+                <cylinderGeometry args={[0.09, 0.09, 0.44, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+              <mesh position={[-0.08, 0.85, 0]}>
+                <sphereGeometry args={[0.11, 8, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+              </mesh>
+              <mesh position={[0.08, 0.85, 0]}>
+                <sphereGeometry args={[0.11, 8, 8]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.4} />
               </mesh>
             </>
           ) : (
