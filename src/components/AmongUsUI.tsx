@@ -364,13 +364,34 @@ function TaskMiniPopup({
   );
 }
 
+function LiteCrewBadge({ colorHex, dead = false, size = 18 }: { colorHex: string; dead?: boolean; size?: number }) {
+  return (
+    <span
+      className={`relative inline-block shrink-0 rounded-t-full rounded-b-sm border border-black ${dead ? "opacity-45 grayscale" : ""}`}
+      style={{ width: size, height: Math.round(size * 1.15), backgroundColor: colorHex }}
+    >
+      <span
+        className="absolute right-0.5 top-1 rounded-full border border-black bg-sky-300"
+        style={{ width: Math.max(6, Math.round(size * 0.55)), height: Math.max(4, Math.round(size * 0.34)) }}
+      />
+    </span>
+  );
+}
+
 export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
   const [chatDraft, setChatDraft] = useState("");
   const [quickOpen, setQuickOpen] = useState(true);
   const [quickTab, setQuickTab] = useState<"remarks" | "accuse" | "location" | "ask" | "defense">("remarks");
   const [qcColor, setQcColor] = useState("Red");
   const [qcRoom, setQcRoom] = useState("Cafeteria");
+  const [participantFilter, setParticipantFilter] = useState("");
+  const [aliveOnlyFilter, setAliveOnlyFilter] = useState(false);
   const roleInfo = AMONGUS_ROLE_INFO[au.role];
+
+  const impPartnerIds = useMemo(
+    () => (au.team === "impostor" ? new Set(au.impostorPartners.map((ip) => ip.id)) : new Set<number>()),
+    [au.team, au.impostorPartners],
+  );
 
   useEffect(() => {
     if (au.roleBannerLeft <= 0) return;
@@ -403,20 +424,29 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
           <div className="mt-2 max-w-md text-sm font-semibold text-slate-200">{roleInfo.desc}</div>
 
           {au.team === "impostor" ? (
-            <div className="mt-6 rounded-2xl border border-rose-400/50 bg-black/50 px-6 py-4">
+            <div className="mt-6 max-w-2xl rounded-2xl border border-rose-400/50 bg-black/50 px-6 py-4">
               <div className="mb-3 text-xs font-black uppercase tracking-wider text-rose-300">
                 🔪 IMPOSTOR SYNDICATE ({au.impostorPartners.length})
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-6">
-                {au.impostorPartners.map((imp) => (
+              <div className="flex max-h-44 flex-wrap items-center justify-center gap-4 overflow-y-auto">
+                {au.impostorPartners.slice(0, 48).map((imp) => (
                   <div key={imp.id} className="flex flex-col items-center gap-1">
-                    <CrewmateIcon colorHex={imp.colorHex} size={44} />
-                    <div className="text-sm font-black" style={{ color: imp.colorHex }}>{imp.name}</div>
+                    {au.impostorPartners.length > 24 ? (
+                      <LiteCrewBadge colorHex={imp.colorHex} size={26} />
+                    ) : (
+                      <CrewmateIcon colorHex={imp.colorHex} size={44} />
+                    )}
+                    <div className="text-xs font-black text-red-400">{imp.name}</div>
                     <div className="rounded bg-rose-500/30 px-2 py-0.5 text-[10px] font-black text-rose-200">
                       {imp.roleName}{imp.isSelf ? " · YOU" : ""}
                     </div>
                   </div>
                 ))}
+                {au.impostorPartners.length > 48 && (
+                  <div className="w-full text-center text-xs font-black text-rose-300">
+                    + {au.impostorPartners.length - 48} more fellow Impostors!
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -659,6 +689,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
             <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
               {au.vitals
                 .filter((v) => v.alive && v.id !== 0)
+                .slice(0, 120)
                 .map((v) => (
                   <button
                     key={v.id}
@@ -666,7 +697,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                     onClick={() => morphPlayerAs(v.id)}
                     className="flex items-center gap-2 rounded-xl border border-white/20 bg-slate-900 p-2.5 text-xs font-black hover:border-fuchsia-400"
                   >
-                    <CrewmateIcon colorHex={v.colorHex} size={22} />
+                    <LiteCrewBadge colorHex={v.colorHex} size={18} />
                     <span>{v.colorName}</span>
                   </button>
                 ))}
@@ -683,7 +714,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
               <button type="button" onClick={closeAmongUsPopup} className="rounded bg-white/10 px-2.5 py-1 text-xs font-bold">✕ Close</button>
             </div>
             <div className="grid max-h-[55vh] grid-cols-2 gap-2 overflow-y-auto pr-1 text-xs sm:grid-cols-3">
-              {au.vitals.map((v) => (
+              {au.vitals.slice(0, 150).map((v) => (
                 <div
                   key={v.id}
                   className={`flex items-center justify-between rounded-lg border px-3 py-2 font-bold ${
@@ -691,8 +722,8 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                   }`}
                 >
                   <span className="flex items-center gap-2">
-                    <CrewmateIcon colorHex={v.colorHex} dead={!v.alive} size={18} />
-                    {v.colorName}
+                    <LiteCrewBadge colorHex={v.colorHex} dead={!v.alive} size={16} />
+                    <span className={impPartnerIds.has(v.id) ? "font-black text-red-400" : ""}>{v.colorName}</span>
                   </span>
                   <span className={v.alive ? "text-emerald-300" : "text-rose-400"}>
                     {v.alive ? "OK" : v.recentlyDead ? "RECENT DEAD!" : "DEAD"}
@@ -825,58 +856,116 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
-                <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
-                  {au.meeting.discussionLeft > 0 ? "Voting Unlocks After Discussion" : "Select Suspect or Skip Vote"}
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">
+                    {au.meeting.discussionLeft > 0 ? "Voting Unlocks After Discussion" : "Select Suspect or Skip Vote"}
+                  </div>
+                  {au.team === "impostor" && (
+                    <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-black text-red-400">
+                      🔴 Red = Impostor
+                    </span>
+                  )}
                 </div>
-                <div className="grid max-h-[38vh] grid-cols-2 gap-2 overflow-y-auto pr-1">
-                  {au.meeting.participants.map((pt) => {
-                    const isVoted = au.meeting?.playerVoted === pt.id;
-                    const votersList = au.meeting?.phase === "results"
-                      ? au.meeting.participants.filter((v) => v.votedFor === pt.id)
-                      : [];
-                    return (
-                      <button
-                        key={pt.id}
-                        type="button"
-                        disabled={!pt.alive || !au.alive || au.meeting?.phase !== "voting" || (au.meeting?.discussionLeft ?? 0) > 0 || au.meeting?.playerVoted !== null}
-                        onClick={() => castAmongUsVote(0, pt.id)}
-                        className={`flex flex-col gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition-all ${
-                          !pt.alive
-                            ? "border-white/10 bg-slate-950/40 opacity-45 line-through"
-                            : isVoted
-                              ? "border-emerald-400 bg-emerald-500/25 shadow"
-                              : "border-white/20 bg-slate-900 hover:border-sky-400"
-                        }`}
-                      >
-                        <div className="flex w-full items-center justify-between gap-1">
-                          <span className="flex items-center gap-2 truncate">
-                            <CrewmateIcon colorHex={pt.colorHex} dead={!pt.alive} size={20} />
-                            <span className="truncate">{pt.name}</span>
-                          </span>
-                          <span className="flex items-center gap-1 text-[10px]">
-                            {pt.hasVoted && au.meeting?.phase === "voting" && <span className="rounded bg-emerald-500/30 px-1.5 py-0.5 text-emerald-300">VOTED</span>}
-                            {votersList.length > 0 && <span className="font-black text-amber-300">{votersList.length} vote{votersList.length > 1 ? "s" : ""}</span>}
-                          </span>
-                        </div>
-                        {votersList.length > 0 && (
-                          <div className="flex max-h-14 flex-wrap items-center gap-1 overflow-y-auto border-t border-white/10 pt-1">
-                            {votersList.map((v) => (
-                              <span
-                                key={v.id}
-                                title={`${v.colorName} voted ${pt.colorName}`}
-                                className="inline-flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-black"
-                                style={{ color: v.colorHex }}
-                              >
-                                <CrewmateIcon colorHex={v.colorHex} size={13} />
-                                {v.colorName}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                {au.meeting.participants.length > 20 && (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={participantFilter}
+                      onChange={(e) => setParticipantFilter(e.target.value)}
+                      placeholder={`Search ${au.meeting.participants.length} colors...`}
+                      className="flex-1 rounded-lg border border-white/15 bg-black/55 px-2.5 py-1 text-[11px] text-white outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAliveOnlyFilter((v) => !v)}
+                      className={`rounded-lg border px-2 py-1 text-[10px] font-black ${
+                        aliveOnlyFilter ? "border-emerald-400 bg-emerald-500/25 text-emerald-200" : "border-white/15 bg-slate-800 text-slate-300"
+                      }`}
+                    >
+                      Alive Only
+                    </button>
+                  </div>
+                )}
+                {(() => {
+                  const mtg = au.meeting!;
+                  const q = participantFilter.trim().toLowerCase();
+                  const filteredPts = mtg.participants
+                    .filter((pt) => (!aliveOnlyFilter || pt.alive) && (!q || pt.name.toLowerCase().includes(q)))
+                    .slice(0, 120);
+                  const useLite = mtg.participants.length > 50;
+                  return (
+                    <>
+                      <div className="grid max-h-[38vh] grid-cols-2 gap-2 overflow-y-auto pr-1">
+                        {filteredPts.map((pt) => {
+                          const isVoted = mtg.playerVoted === pt.id;
+                          const isImpRed = impPartnerIds.has(pt.id);
+                          const votersList = mtg.phase === "results"
+                            ? mtg.participants.filter((v) => v.votedFor === pt.id)
+                            : [];
+                          return (
+                            <button
+                              key={pt.id}
+                              type="button"
+                              disabled={!pt.alive || !au.alive || mtg.phase !== "voting" || mtg.discussionLeft > 0 || mtg.playerVoted !== null}
+                              onClick={() => castAmongUsVote(0, pt.id)}
+                              className={`flex flex-col gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition-all ${
+                                !pt.alive
+                                  ? "border-white/10 bg-slate-950/40 opacity-45 line-through"
+                                  : isVoted
+                                    ? "border-emerald-400 bg-emerald-500/25 shadow"
+                                    : isImpRed
+                                      ? "border-rose-500/70 bg-rose-950/35 hover:border-red-400"
+                                      : "border-white/20 bg-slate-900 hover:border-sky-400"
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-1">
+                                <span className="flex items-center gap-2 truncate">
+                                  {useLite ? (
+                                    <LiteCrewBadge colorHex={pt.colorHex} dead={!pt.alive} size={17} />
+                                  ) : (
+                                    <CrewmateIcon colorHex={pt.colorHex} dead={!pt.alive} size={20} />
+                                  )}
+                                  <span className={`truncate ${isImpRed ? "font-black text-red-400" : ""}`}>
+                                    {pt.name}
+                                  </span>
+                                </span>
+                                <span className="flex items-center gap-1 text-[10px]">
+                                  {pt.hasVoted && mtg.phase === "voting" && <span className="rounded bg-emerald-500/30 px-1.5 py-0.5 text-emerald-300">VOTED</span>}
+                                  {votersList.length > 0 && <span className="font-black text-amber-300">{votersList.length} vote{votersList.length > 1 ? "s" : ""}</span>}
+                                </span>
+                              </div>
+                              {votersList.length > 0 && (
+                                <div className="flex max-h-14 flex-wrap items-center gap-1 overflow-y-auto border-t border-white/10 pt-1">
+                                  {votersList.slice(0, 32).map((v) => (
+                                    <span
+                                      key={v.id}
+                                      title={`${v.colorName} voted ${pt.colorName}`}
+                                      className="inline-flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-black"
+                                      style={{ color: impPartnerIds.has(v.id) ? "#f87171" : v.colorHex }}
+                                    >
+                                      {useLite ? (
+                                        <LiteCrewBadge colorHex={v.colorHex} size={11} />
+                                      ) : (
+                                        <CrewmateIcon colorHex={v.colorHex} size={13} />
+                                      )}
+                                      {v.colorName}
+                                    </span>
+                                  ))}
+                                  {votersList.length > 32 && (
+                                    <span className="text-[9px] font-bold text-slate-400">+{votersList.length - 32} more</span>
+                                  )}
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {mtg.participants.length > 120 && !q && (
+                        <div className="text-[10px] text-slate-400">Showing 120 of {mtg.participants.length} — use Search above to find any color.</div>
+                      )}
+                    </>
+                  );
+                })()}
                 {(() => {
                   const skipVoters = au.meeting.phase === "results"
                     ? au.meeting.participants.filter((v) => v.votedFor === -1)
@@ -894,16 +983,19 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                       {skipVoters.length > 0 && (
                         <div className="flex max-h-14 flex-wrap items-center gap-1 overflow-y-auto rounded-lg border border-white/10 bg-slate-900/70 px-2.5 py-1.5">
                           <span className="text-[10px] font-bold text-slate-400 mr-1">Skipped:</span>
-                          {skipVoters.map((v) => (
+                          {skipVoters.slice(0, 40).map((v) => (
                             <span
                               key={v.id}
                               className="inline-flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[9px] font-black"
-                              style={{ color: v.colorHex }}
+                              style={{ color: impPartnerIds.has(v.id) ? "#f87171" : v.colorHex }}
                             >
-                              <CrewmateIcon colorHex={v.colorHex} size={12} />
+                              <LiteCrewBadge colorHex={v.colorHex} size={11} />
                               {v.colorName}
                             </span>
                           ))}
+                          {skipVoters.length > 40 && (
+                            <span className="text-[9px] font-bold text-slate-400">+{skipVoters.length - 40} more</span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1038,7 +1130,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                           {showColors && aliveBots.length > 0 && (
                             <div className="flex max-h-20 flex-wrap items-center gap-1 overflow-y-auto border-t border-white/10 pt-1.5">
                               <span className="text-[9px] font-black uppercase text-slate-400 mr-0.5">Player:</span>
-                              {aliveBots.map((b) => (
+                              {aliveBots.slice(0, 80).map((b) => (
                                 <button
                                   key={b.id}
                                   type="button"
@@ -1046,7 +1138,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-black border ${
                                     validColor === b.colorName ? "border-white bg-white/15" : "border-white/10 bg-black/40 opacity-75 hover:opacity-100"
                                   }`}
-                                  style={{ color: b.colorHex }}
+                                  style={{ color: impPartnerIds.has(b.id) ? "#f87171" : b.colorHex }}
                                 >
                                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: b.colorHex }} />
                                   {b.colorName}

@@ -470,6 +470,102 @@ function MiniBackroomsArchitecture({ lightsOut }: { lightsOut: boolean }) {
   );
 }
 
+const CROWD_M = new THREE.Matrix4();
+const CROWD_Q = new THREE.Quaternion();
+const CROWD_P = new THREE.Vector3();
+const CROWD_S = new THREE.Vector3();
+const CROWD_C = new THREE.Color();
+const CROWD_UP = new THREE.Vector3(0, 1, 0);
+
+/** Ultra-fast InstancedMesh renderer so lobbies up to 1,000 Among Us actors stay 60 FPS! */
+function AmongUsCrowdInstanced() {
+  const MAX = 1000;
+  const bodyRef = useRef<THREE.InstancedMesh>(null);
+  const packRef = useRef<THREE.InstancedMesh>(null);
+  const visorRef = useRef<THREE.InstancedMesh>(null);
+  const impTagRef = useRef<THREE.InstancedMesh>(null);
+
+  const matSuit = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45, metalness: 0.15 }), []);
+  const matVisor = useMemo(() => new THREE.MeshBasicMaterial({ color: "#93c5fd" }), []);
+  const matImpTag = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ef4444", toneMapped: false }), []);
+  useEffect(() => () => { matSuit.dispose(); matVisor.dispose(); matImpTag.dispose(); }, [matSuit, matVisor, matImpTag]);
+
+  useFrame(({ clock }) => {
+    if (!bodyRef.current || !packRef.current || !visorRef.current || !impTagRef.current) return;
+    const vNow = amongUsRuntime.actors[0];
+    const clockT = amongUsRuntime.clock;
+    const playerIsImp = vNow?.team === "impostor";
+    let count = 0;
+    let tagCount = 0;
+
+    for (const actor of amongUsRuntime.actors) {
+      if (actor.isPlayer || actor.ventId !== null) continue;
+      const isPhantomInvis = clockT < actor.invisibleUntil;
+      const viewerCanSeeGhost = !actor.alive && (!vNow || !vNow.alive);
+      const visible = (actor.alive && (!isPhantomInvis || playerIsImp)) || viewerCanSeeGhost;
+      if (!visible || count >= MAX) continue;
+
+      const app = getDisplayAppearance(actor);
+      const bob = actor.alive && actor.moving ? Math.abs(Math.sin(clock.elapsedTime * 9 + actor.id)) * 0.12 : 0;
+      const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.12;
+      CROWD_Q.setFromAxisAngle(CROWD_UP, actor.yaw);
+
+      CROWD_P.set(actor.pos.x, baseY + 0.85, actor.pos.z);
+      CROWD_S.set(0.75, 1.35, 0.56);
+      CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+      bodyRef.current.setMatrixAt(count, CROWD_M);
+      bodyRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
+
+      const sinY = Math.sin(actor.yaw);
+      const cosY = Math.cos(actor.yaw);
+      CROWD_P.set(actor.pos.x - sinY * 0.34, baseY + 0.9, actor.pos.z - cosY * 0.34);
+      CROWD_S.set(0.48, 0.82, 0.28);
+      CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+      packRef.current.setMatrixAt(count, CROWD_M);
+      packRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
+
+      CROWD_P.set(actor.pos.x + sinY * 0.26, baseY + 1.24, actor.pos.z + cosY * 0.26);
+      CROWD_S.set(0.54, 0.34, 0.24);
+      CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+      visorRef.current.setMatrixAt(count, CROWD_M);
+
+      if (playerIsImp && actor.team === "impostor" && actor.alive) {
+        CROWD_P.set(actor.pos.x, baseY + 2.05, actor.pos.z);
+        CROWD_S.set(0.28, 0.28, 0.28);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        impTagRef.current.setMatrixAt(tagCount++, CROWD_M);
+      }
+      count++;
+    }
+
+    bodyRef.current.count = packRef.current.count = visorRef.current.count = count;
+    impTagRef.current.count = tagCount;
+    bodyRef.current.instanceMatrix.needsUpdate = true;
+    packRef.current.instanceMatrix.needsUpdate = true;
+    visorRef.current.instanceMatrix.needsUpdate = true;
+    impTagRef.current.instanceMatrix.needsUpdate = true;
+    if (bodyRef.current.instanceColor) bodyRef.current.instanceColor.needsUpdate = true;
+    if (packRef.current.instanceColor) packRef.current.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      <instancedMesh ref={bodyRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
+        <boxGeometry />
+      </instancedMesh>
+      <instancedMesh ref={packRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
+        <boxGeometry />
+      </instancedMesh>
+      <instancedMesh ref={visorRef} args={[undefined, undefined, MAX]} material={matVisor} frustumCulled={false}>
+        <boxGeometry />
+      </instancedMesh>
+      <instancedMesh ref={impTagRef} args={[undefined, undefined, MAX]} material={matImpTag} frustumCulled={false}>
+        <octahedronGeometry />
+      </instancedMesh>
+    </group>
+  );
+}
+
 export function AmongUsScene() {
   const battleMode = useGameStore((s) => s.battleMode);
   const auState = useGameStore((s) => s.amongUsState);
@@ -692,10 +788,12 @@ export function AmongUsScene() {
         </mesh>
       ))}
 
-      {/* Colored Crewmate & Impostor Actors */}
-      {amongUsRuntime.actors.map((a) => (
-        <CrewActorMesh key={a.id} actor={a} viewerId={0} />
-      ))}
+      {/* Colored Crewmate & Impostor Actors (Full Soldier below 49, Instanced Crowd up to 1,000!) */}
+      {amongUsRuntime.actors.length > 48 ? (
+        <AmongUsCrowdInstanced />
+      ) : (
+        amongUsRuntime.actors.map((a) => <CrewActorMesh key={a.id} actor={a} viewerId={0} />)
+      )}
     </group>
   );
 }

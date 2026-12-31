@@ -117,6 +117,36 @@ export const AMONGUS_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Copper", hex: "#b45309" },
 ];
 
+function hslToHex(h: number, s: number, l: number): string {
+  const col = new THREE.Color();
+  col.setHSL((((h % 360) + 360) % 360) / 360, s / 100, l / 100);
+  return `#${col.getHexString()}`;
+}
+
+function buildAmongUsColorPalette(count: number): { name: string; hex: string }[] {
+  const base = [...AMONGUS_COLORS];
+  for (let i = base.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [base[i], base[j]] = [base[j]!, base[i]!];
+  }
+  if (count <= base.length) return base.slice(0, count);
+
+  const out: { name: string; hex: string }[] = [...base];
+  for (let idx = base.length; idx < count; idx++) {
+    const ref = AMONGUS_COLORS[idx % AMONGUS_COLORS.length]!;
+    const tier = Math.floor(idx / AMONGUS_COLORS.length) + 1;
+    const hue = (idx * 137.508) % 360;
+    const sat = 66 + (idx % 5) * 6;
+    const light = 46 + (idx % 4) * 6;
+    out.push({ name: `${ref.name}${tier}`, hex: hslToHex(hue, sat, light) });
+  }
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
 export type AmongUsRoom = {
   id: string;
   name: string;
@@ -932,15 +962,10 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.hudAccum = 0;
   amongUsRuntime.footprintAccum = 0;
 
-  const totalPlayers = Math.max(8, Math.min(100, st.amongUsPlayers));
+  const totalPlayers = Math.max(8, Math.min(1000, st.amongUsPlayers));
   const maxHealthyImps = Math.max(1, Math.floor((totalPlayers - 1) / 2));
   const impCount = Math.min(Math.max(1, st.amongUsImpostors), maxHealthyImps);
-  const colors = [...AMONGUS_COLORS];
-  for (let i = colors.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [colors[i], colors[j]] = [colors[j]!, colors[i]!];
-  }
-  const pickedColors = colors.slice(0, totalPlayers);
+  const pickedColors = buildAmongUsColorPalette(totalPlayers);
 
   const roles = new Array<AmongUsRole>(totalPlayers).fill("crewmate");
   const pref = st.amongUsRolePref;
@@ -952,10 +977,14 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const playerStartsImp = isPrefImp || (pref === "random" && Math.random() < impCount / totalPlayers);
   const impIndices = new Set<number>();
   if (playerStartsImp) impIndices.add(0);
-  while (impIndices.size < impCount) {
-    const r = playerStartsImp ? Math.floor(Math.random() * totalPlayers) : 1 + Math.floor(Math.random() * (totalPlayers - 1));
-    if (!isPrefCrew && !isPrefJester && r === 0) impIndices.add(0);
-    else if (r > 0) impIndices.add(r);
+  const botIdxPool = Array.from({ length: totalPlayers - 1 }, (_, i) => i + 1);
+  for (let i = botIdxPool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [botIdxPool[i], botIdxPool[j]] = [botIdxPool[j]!, botIdxPool[i]!];
+  }
+  for (const r of botIdxPool) {
+    if (impIndices.size >= impCount) break;
+    impIndices.add(r);
   }
 
   // Assign Impostor specials strictly according to custom role counts (leftover Impostors = classic impostor)
@@ -964,7 +993,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const impSpecialPool: AmongUsRole[] = [];
   for (const sr of IMP_SPECIALS) {
     const need = Math.max(0, counts[sr] - (isPrefImp && pref === sr ? 1 : 0));
-    for (let k = 0; k < need; k++) impSpecialPool.push(sr);
+    for (let k = 0; k < need && impSpecialPool.length < impCount; k++) impSpecialPool.push(sr);
   }
   for (let i = impSpecialPool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1004,7 +1033,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   const crewSpecialPool: AmongUsRole[] = [];
   for (const cr of CREW_SPECIALS) {
     const need = Math.max(0, counts[cr] - (isPrefCrew && pref === cr ? 1 : 0));
-    for (let k = 0; k < need; k++) crewSpecialPool.push(cr);
+    for (let k = 0; k < need && crewSpecialPool.length < crewIndices.length; k++) crewSpecialPool.push(cr);
   }
   for (let i = crewSpecialPool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1015,13 +1044,13 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
     if (k < crewSpecialPool.length) roles[idx] = crewSpecialPool[k]!;
   });
 
-  const ringCount = Math.max(1, Math.min(4, Math.ceil(totalPlayers / 18)));
+  const ringCount = Math.max(1, Math.min(8, Math.ceil(totalPlayers / 24)));
   amongUsRuntime.actors = pickedColors.map((col, idx) => {
     const ringIdx = idx % ringCount;
     const perRing = Math.ceil(pickedColors.length / ringCount);
     const posInRing = Math.floor(idx / ringCount);
     const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
-    const rSpawn = ringCount === 1 ? 8.2 : 5.6 + ringIdx * 2.1;
+    const rSpawn = ringCount === 1 ? 8.2 : 4.6 + ringIdx * 1.55;
     const sx = bp.emergencySpot.x + Math.cos(ang) * rSpawn;
     const sz = bp.emergencySpot.z + Math.sin(ang) * rSpawn;
     const role = roles[idx]!;
@@ -1378,7 +1407,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     if (d.box) { removeDynamicBox(d.box); d.box = null; }
   }
   const n = amongUsRuntime.actors.length;
-  const ringCount = Math.max(1, Math.min(4, Math.ceil(n / 18)));
+  const ringCount = Math.max(1, Math.min(8, Math.ceil(n / 24)));
   amongUsRuntime.actors.forEach((a, idx) => {
     a.ventId = null;
     a.invisibleUntil = -1;
@@ -1391,7 +1420,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       const perRing = Math.ceil(n / ringCount);
       const posInRing = Math.floor(idx / ringCount);
       const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
-      const rSpawn = ringCount === 1 ? 8.2 : 5.6 + ringIdx * 2.1;
+      const rSpawn = ringCount === 1 ? 8.2 : 4.6 + ringIdx * 1.55;
       a.pos.set(amongUsRuntime.emergencySpot.x + Math.cos(ang) * rSpawn, 0, amongUsRuntime.emergencySpot.z + Math.sin(ang) * rSpawn);
       a.yaw = ang + Math.PI;
     }
@@ -1593,6 +1622,7 @@ export function sendPlayerMeetingChat(text: string) {
   for (const a of amongUsRuntime.actors) {
     if (a.isPlayer) continue;
     const short = a.colorName.replace(" (YOU)", "").toLowerCase();
+    if (!lower.includes(short)) continue;
     const match = new RegExp(`\\b${short}\\b`, "i").exec(lower);
     if (match) actorMatches.push({ actor: a, idx: match.index });
   }
@@ -2311,6 +2341,22 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
+  // Pre-bin living visible actors by room once per frame so up to 1,000 bots simulate at O(N)!
+  const actorsByRoom = new Map<string, AmongUsActor[]>();
+  const roomObjByActor = new Map<number, AmongUsRoom>();
+  for (const a of amongUsRuntime.actors) {
+    if (!a.alive) continue;
+    const r = getAmongUsRoomAt(a.pos.x, a.pos.z);
+    roomObjByActor.set(a.id, r);
+    if (a.ventId === null && amongUsRuntime.clock >= a.invisibleUntil) {
+      let arr = actorsByRoom.get(r.id);
+      if (!arr) { arr = []; actorsByRoom.set(r.id, arr); }
+      arr.push(a);
+    }
+  }
+  const tickFrame = Math.floor(amongUsRuntime.clock * 60);
+  const crowdThrottle = amongUsRuntime.actors.length > 60 ? 3 : 1;
+
   // Update Smart AI Bots
   for (const bot of amongUsRuntime.actors) {
     if (bot.isPlayer) continue;
@@ -2334,20 +2380,23 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       continue;
     }
 
-    const curRoom = getAmongUsRoomAt(bot.pos.x, bot.pos.z);
+    const curRoom = roomObjByActor.get(bot.id) ?? getAmongUsRoomAt(bot.pos.x, bot.pos.z);
     bot.lastRoom = curRoom.name;
     bot.lastRoomAt = amongUsRuntime.clock;
     bot.roomHistory.set(curRoom.name, amongUsRuntime.clock);
 
     const sight = getEffectiveSightDist(bot);
-    for (const other of amongUsRuntime.actors) {
-      if (other.id === bot.id || !other.alive || other.ventId !== null || amongUsRuntime.clock < other.invisibleUntil) continue;
-      if (Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z) <= sight * 0.72) {
-        const app = getDisplayAppearance(other);
-        const last = bot.recentSightings[bot.recentSightings.length - 1];
-        if (!last || last.color !== app.colorName || curRoom.name !== last.room) {
-          bot.recentSightings.push({ color: app.colorName, room: curRoom.name, at: amongUsRuntime.clock });
-          if (bot.recentSightings.length > 5) bot.recentSightings.shift();
+    const sameRoomList = actorsByRoom.get(curRoom.id) ?? [];
+    if ((bot.id + tickFrame) % crowdThrottle === 0) {
+      for (const other of sameRoomList) {
+        if (other.id === bot.id) continue;
+        if (Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z) <= sight * 0.72) {
+          const app = getDisplayAppearance(other);
+          const last = bot.recentSightings[bot.recentSightings.length - 1];
+          if (!last || last.color !== app.colorName || curRoom.name !== last.room) {
+            bot.recentSightings.push({ color: app.colorName, room: curRoom.name, at: amongUsRuntime.clock });
+            if (bot.recentSightings.length > 5) bot.recentSightings.shift();
+          }
         }
       }
     }
@@ -2364,9 +2413,10 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
-    if (bot.team === "crewmate") {
+    if (bot.team === "crewmate" && (bot.id + tickFrame) % crowdThrottle === 0) {
       // Crewmate bots also notice leftover Shapeshift skin peel evidence on the floor!
       for (const ev of amongUsRuntime.shiftEvidence) {
+        if (Math.abs(ev.x - bot.pos.x) > 14 || Math.abs(ev.z - bot.pos.z) > 14) continue;
         const dEv = Math.hypot(ev.x - bot.pos.x, ev.z - bot.pos.z);
         if (dEv <= 14) {
           const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
@@ -2380,6 +2430,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
       for (const b of amongUsRuntime.bodies) {
         if (b.dissolved || b.reported) continue;
+        if (Math.abs(b.x - bot.pos.x) > 28 || Math.abs(b.z - bot.pos.z) > 28) continue;
         const d = Math.hypot(b.x - bot.pos.x, b.z - bot.pos.z);
         if (d <= Math.min(28, sight)) {
           const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
@@ -2406,7 +2457,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
     // Impostor AI Stealth, Stalking, Sabotage & Kill
     if (bot.team === "impostor") {
-      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.1) {
+      if (!amongUsRuntime.sabotage && amongUsRuntime.sabotageCd <= 0 && Math.random() < dt * 0.08) {
         const sabKinds: AmongUsSabotageKind[] = ["lights", "reactor", "o2", "comms"];
         triggerSabotage(sabKinds[Math.floor(Math.random() * sabKinds.length)]!);
       }
@@ -2421,10 +2472,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       }
       if (bot.killCd <= 0 && bot.ventId === null) {
-        const prey = amongUsRuntime.actors.find((a) => a.alive && a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 4.6);
+        const prey = sameRoomList.find((a) => a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 4.6);
         if (prey) {
-          const witnesses = amongUsRuntime.actors.filter(
-            (w) => w.alive && w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < (amongUsRuntime.sabotage?.kind === "lights" ? 10 : 22),
+          const wRadius = amongUsRuntime.sabotage?.kind === "lights" ? 10 : 22;
+          const witnesses = sameRoomList.filter(
+            (w) => w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < wRadius,
           ).length;
           if (witnesses === 0 || (bot.disguisedAsId !== null && amongUsRuntime.clock < bot.disguiseUntil)) {
             if (attemptKillActor(bot, prey)) {
@@ -2474,14 +2526,15 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
       if (bot.route.length === 0 && bot.team === "impostor" && bot.killCd <= 2.5) {
         let lonePrey: AmongUsActor | null = null;
-        for (const cand of amongUsRuntime.actors) {
-          if (!cand.alive || cand.team === "impostor") continue;
-          const cr = getAmongUsRoomAt(cand.pos.x, cand.pos.z);
-          const othersInRoom = amongUsRuntime.actors.filter((o) => o.alive && o.id !== cand.id && o.id !== bot.id && getAmongUsRoomAt(o.pos.x, o.pos.z).id === cr.id).length;
-          if (othersInRoom === 0) { lonePrey = cand; break; }
+        for (const [, rList] of actorsByRoom) {
+          const nonImps = rList.filter((c) => c.team !== "impostor");
+          if (nonImps.length === 1 && rList.length <= 2) {
+            lonePrey = nonImps[0]!;
+            break;
+          }
         }
         if (lonePrey) {
-          const destR = getAmongUsRoomAt(lonePrey.pos.x, lonePrey.pos.z);
+          const destR = roomObjByActor.get(lonePrey.id) ?? getAmongUsRoomAt(lonePrey.pos.x, lonePrey.pos.z);
           bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destR.id, lonePrey.pos.x, lonePrey.pos.z);
         }
       }
@@ -2668,24 +2721,35 @@ export function syncAmongUsHud() {
     : null;
 
   const commsJammed = amongUsRuntime.sabotage?.kind === "comms";
+  const roomCountMap = new Map<string, number>();
+  const camOccupants: { name: string; colorHex: string }[][] = amongUsRuntime.cams.map(() => []);
+  if (!commsJammed) {
+    for (const a of amongUsRuntime.actors) {
+      if (!a.alive || a.ventId !== null) continue;
+      const rId = getAmongUsRoomAt(a.pos.x, a.pos.z).id;
+      roomCountMap.set(rId, (roomCountMap.get(rId) ?? 0) + 1);
+      if (amongUsRuntime.clock >= a.invisibleUntil) {
+        for (let ci = 0; ci < amongUsRuntime.cams.length; ci++) {
+          const c = amongUsRuntime.cams[ci]!;
+          if (Math.hypot(a.pos.x - c.x, a.pos.z - c.z) <= c.radius) {
+            const app = getDisplayAppearance(a);
+            camOccupants[ci]!.push({ name: app.name, colorHex: app.colorHex });
+          }
+        }
+      }
+    }
+  }
   const adminRooms = amongUsRuntime.rooms.map((r) => ({
     name: r.name,
-    count: commsJammed ? 0 : amongUsRuntime.actors.filter((a) => a.alive && a.ventId === null && getAmongUsRoomAt(a.pos.x, a.pos.z).id === r.id).length,
+    count: commsJammed ? 0 : (roomCountMap.get(r.id) ?? 0),
     hasDead: !commsJammed && amongUsRuntime.bodies.some((b) => !b.dissolved && b.room === r.name),
   }));
 
-  const cameras = amongUsRuntime.cams.map((c) => ({
+  const cameras = amongUsRuntime.cams.map((c, ci) => ({
     name: c.name,
     x: c.x,
     z: c.z,
-    occupants: commsJammed
-      ? []
-      : amongUsRuntime.actors
-          .filter((a) => a.alive && a.ventId === null && amongUsRuntime.clock >= a.invisibleUntil && Math.hypot(a.pos.x - c.x, a.pos.z - c.z) <= c.radius)
-          .map((a) => {
-            const app = getDisplayAppearance(a);
-            return { name: app.name, colorHex: app.colorHex };
-          }),
+    occupants: camOccupants[ci] ?? [],
   }));
 
   const impostorsAll = amongUsRuntime.actors.filter((a) => a.team === "impostor");

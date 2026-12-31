@@ -1900,20 +1900,20 @@ export function HUD() {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="rounded bg-slate-900/90 p-2.5">
                   <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
-                    <span>Lobby Players (8–100)</span>
+                    <span>Lobby Players (8–1000)</span>
                     <span className="text-xs font-black text-sky-300">{s.amongUsPlayers} Players</span>
                   </div>
                   <input
                     type="range"
                     min={8}
-                    max={100}
+                    max={1000}
                     step={1}
                     value={s.amongUsPlayers}
                     onChange={(e) => s.setAmongUsPlayers(Number(e.target.value))}
                     className="w-full accent-sky-400 cursor-pointer"
                   />
                   <div className="mt-1 flex gap-1">
-                    {[10, 25, 50, 75, 100].map((cnt) => (
+                    {[10, 50, 100, 250, 500, 1000].map((cnt) => (
                       <button
                         key={cnt}
                         type="button"
@@ -1927,7 +1927,7 @@ export function HUD() {
                 </div>
                 <div className="rounded bg-slate-900/90 p-2.5">
                   <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
-                    <span>Impostors (1–20) &amp; Kill CD</span>
+                    <span>Impostors (1–499) &amp; Kill CD</span>
                     <span className="text-xs font-black text-rose-400">
                       {s.amongUsImpostors} Imp
                       {s.amongUsImpostors > Math.floor((s.amongUsPlayers - 1) / 2)
@@ -1938,14 +1938,14 @@ export function HUD() {
                   <input
                     type="range"
                     min={1}
-                    max={20}
+                    max={499}
                     step={1}
                     value={s.amongUsImpostors}
                     onChange={(e) => s.setAmongUsImpostors(Number(e.target.value))}
                     className="w-full accent-rose-500 cursor-pointer"
                   />
                   <div className="mt-1 flex items-center gap-1">
-                    {[1, 3, 5, 10, 20].map((ic) => (
+                    {[1, 5, 25, 100, 250, 499].map((ic) => (
                       <button
                         key={ic}
                         type="button"
@@ -1997,9 +1997,9 @@ export function HUD() {
                   ).map(([rk, label, col]) => {
                     const cnt = s.amongUsRoleCounts[rk];
                     return (
-                      <div key={rk} className="flex items-center justify-between rounded border border-white/10 bg-black/40 px-1.5 py-1">
+                      <div key={rk} className="flex items-center justify-between gap-1 rounded border border-white/10 bg-black/40 px-1.5 py-1">
                         <span className="truncate text-[10px] font-bold" style={{ color: col }}>{label}</span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => { sound.uiClick(); s.setAmongUsRoleCount(rk, cnt - 1); }}
@@ -2007,7 +2007,14 @@ export function HUD() {
                           >
                             -
                           </button>
-                          <span className="w-4 text-center text-[10px] font-black text-white">{cnt}</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            value={cnt}
+                            onChange={(e) => s.setAmongUsRoleCount(rk, Number(e.target.value) || 0)}
+                            className="w-8 rounded bg-slate-900 text-center text-[10px] font-black text-white outline-none"
+                          />
                           <button
                             type="button"
                             onClick={() => { sound.uiClick(); s.setAmongUsRoleCount(rk, cnt + 1); }}

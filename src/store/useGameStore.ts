@@ -833,9 +833,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...(st.battleMode === "amongus" ? { mapId: amongUsMap === "mini_backrooms" ? "backrooms" : "sky" } : {}),
     })),
   setAmongUsRolePref: (amongUsRolePref) => set({ amongUsRolePref }),
-  setAmongUsImpostors: (n) => set({ amongUsImpostors: Math.max(1, Math.min(20, Math.round(n))) }),
+  setAmongUsImpostors: (n) => set({ amongUsImpostors: Math.max(1, Math.min(499, Math.round(n))) }),
   setAmongUsPlayers: (n) => {
-    const clamped = Math.max(8, Math.min(100, Math.round(n)));
+    const clamped = Math.max(8, Math.min(1000, Math.round(n)));
     set((st) => ({
       amongUsPlayers: clamped,
       ...(st.phase === "menu" && st.battleMode === "amongus" ? { alive: clamped } : {}),
@@ -855,7 +855,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setAmongUsSpeed: (amongUsSpeed) => set({ amongUsSpeed }),
   setAmongUsRoleCount: (role, count) =>
     set((st) => {
-      const nextCount = Math.max(0, Math.min(100, Math.round(count)));
+      const nextCount = Math.max(0, Math.min(1000, Math.round(count)));
       return {
         amongUsRoleCounts: { ...st.amongUsRoleCounts, [role]: nextCount },
         ...(role === "jester" ? { amongUsJesterEnabled: nextCount > 0 } : {}),
