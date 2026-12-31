@@ -113,7 +113,8 @@ export type AmongUsActor = {
   lastRoomAt: number;
   seenKill: { killerColor: string; room: string; at: number } | null;
   seenVent: { whoColor: string; room: string; at: number } | null;
-  seenShapeshift: { whoColor: string; room: string; at: number } | null;
+  seenShapeshift: { whoColor: string; targetColor: string; room: string; at: number } | null;
+  foundShiftEvidence: { realColor: string; disguisedAs: string; room: string; at: number } | null;
   pendingReportBody: { id: number; wait: number } | null;
   recentSightings: { color: string; room: string; at: number }[];
   roomHistory: Map<string, number>;
@@ -126,6 +127,7 @@ export type AmongUsBody = {
   colorHex: string;
   killerId: number;
   killerColorName: string;
+  wasDisguised?: boolean;
   room: string;
   x: number;
   z: number;
@@ -136,6 +138,17 @@ export type AmongUsBody = {
   noisemakerLeft: number;
   reported: boolean;
   visitors: string[];
+};
+
+export type AmongUsShiftEvidence = {
+  id: number;
+  realColor: string;
+  realHex: string;
+  disguisedAs: string;
+  room: string;
+  x: number;
+  z: number;
+  expiresAt: number;
 };
 
 export type AmongUsFootprint = {
@@ -191,6 +204,7 @@ export const amongUsRuntime = {
   emergencySpot: { x: 0, z: 0, room: "Cafeteria" },
   bodies: [] as AmongUsBody[],
   footprints: [] as AmongUsFootprint[],
+  shiftEvidence: [] as AmongUsShiftEvidence[],
   vfx: [] as AmongUsVisualFx[],
   sabotage: null as null | { kind: AmongUsSabotageKind; timer: number; maxTimer: number; fixA: boolean; fixB: boolean; label: string },
   sabotageCd: 15,
@@ -817,6 +831,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.emergencySpot = bp.emergencySpot;
   amongUsRuntime.bodies = [];
   amongUsRuntime.footprints = [];
+  amongUsRuntime.shiftEvidence = [];
   amongUsRuntime.vfx = [];
   amongUsRuntime.sabotage = null;
   amongUsRuntime.sabotageCd = 18;
@@ -939,6 +954,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       seenKill: null,
       seenVent: null,
       seenShapeshift: null,
+      foundShiftEvidence: null,
       pendingReportBody: null,
       recentSightings: [],
       roomHistory: new Map([[bp.emergencySpot.room, 0]]),
@@ -976,6 +992,40 @@ export function getDisplayAppearance(actor: AmongUsActor): { name: string; color
 function getEffectiveSightDist(actor: AmongUsActor): number {
   if (amongUsRuntime.sabotage?.kind === "lights" && actor.team !== "impostor") return 12;
   return 34;
+}
+
+function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string, reverting: boolean) {
+  const realColor = shifter.colorName.replace(" (YOU)", "");
+  const room = getAmongUsRoomAt(shifter.pos.x, shifter.pos.z);
+  amongUsRuntime.vfx.push({ kind: "shift", x: shifter.pos.x, y: 1.2, z: shifter.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.1 });
+  amongUsRuntime.shiftEvidence.push({
+    id: amongUsRuntime.nextId++,
+    realColor,
+    realHex: shifter.colorHex,
+    disguisedAs: disguisedColorName,
+    room: room.name,
+    x: shifter.pos.x,
+    z: shifter.pos.z,
+    expiresAt: amongUsRuntime.clock + 32,
+  });
+
+  // Live witnesses catch Shapeshifter morphing OR reverting in line of sight!
+  for (const w of amongUsRuntime.actors) {
+    if (!w.alive || w.isPlayer || w.id === shifter.id || w.team === "impostor") continue;
+    const dist = Math.hypot(w.pos.x - shifter.pos.x, w.pos.z - shifter.pos.z);
+    if (dist <= getEffectiveSightDist(w)) {
+      const EYE = new THREE.Vector3(w.pos.x, 1.5, w.pos.z);
+      const T = new THREE.Vector3(shifter.pos.x, 1.4, shifter.pos.z);
+      const dir = T.clone().sub(EYE);
+      if (dist < 2.6 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
+        w.seenShapeshift = { whoColor: realColor, targetColor: disguisedColorName, room: room.name, at: amongUsRuntime.clock };
+        w.yaw = Math.atan2(shifter.pos.x - w.pos.x, shifter.pos.z - w.pos.z);
+      }
+    }
+  }
+  if (shifter.isPlayer && !reverting) {
+    useGameStore.getState().pushFeed(`🧬 Morph skin evidence dropped in ${room.name} (lasts 32s)!`);
+  }
 }
 
 function checkWinConditions() {
@@ -1133,6 +1183,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     colorHex: target.colorHex,
     killerId: killer.id,
     killerColorName: killApp.colorName,
+    wasDisguised: killer.disguisedAsId !== null && amongUsRuntime.clock < killer.disguiseUntil,
     room: room.name,
     x: target.pos.x,
     z: target.pos.z,
@@ -1170,7 +1221,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     useGameStore.getState().pushFeed(`🗡 Eliminated ${body.colorName}${killer.role === "viper" ? " (Viper Acid dissolving in 15s!)" : ""}`);
   }
 
-  // Witness checks — if a bot sees you kill in front of them, they whip toward the scene & report in ~0.7s!
+  // Witness checks — bot stares at the crime scene and reports after a ~5s reaction gap so kills don't auto-report instantaneously!
   for (const w of amongUsRuntime.actors) {
     if (!w.alive || w.isPlayer || w.id === killer.id || w.id === target.id) continue;
     const dist = Math.hypot(w.pos.x - body.x, w.pos.z - body.z);
@@ -1182,7 +1233,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
         w.seenKill = { killerColor: killApp.colorName, room: room.name, at: amongUsRuntime.clock };
         w.yaw = Math.atan2(body.x - w.pos.x, body.z - w.pos.z);
         if (w.team === "crewmate" && !w.pendingReportBody) {
-          w.pendingReportBody = { id: body.id, wait: 0.55 + Math.random() * 0.55 };
+          w.pendingReportBody = { id: body.id, wait: 4.8 + Math.random() * 0.9 };
         }
       }
     }
@@ -1234,6 +1285,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   });
   amongUsRuntime.bodies = [];
   amongUsRuntime.footprints = [];
+  amongUsRuntime.shiftEvidence = [];
 
   const chat: AmongUsChatMsg[] = [];
   const pendingChat: { wait: number; sender: string; colorHex: string; text: string }[] = [];
@@ -1270,16 +1322,41 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   for (const bot of speakingBots) {
     let line = "";
     if (bot.team === "crewmate") {
-      if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
-        line = `I SAW ${bot.seenKill.killerColor} kill in ${bot.seenKill.room} right in front of me!! Vote ${bot.seenKill.killerColor}!`;
-        const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === bot.seenKill!.killerColor);
-        if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
+      if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 35) {
+        const ss = bot.seenShapeshift;
+        line = `CAUGHT ${ss.whoColor} SHAPESHIFTING (${ss.targetColor}) in ${ss.room}!! Vote ${ss.whoColor}!`;
+        const realShifter = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ss.whoColor);
+        if (realShifter) suspectWeights.set(realShifter.id, (suspectWeights.get(realShifter.id) ?? 0) + 6);
+        const framedInnocent = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ss.targetColor);
+        if (framedInnocent) suspectWeights.set(framedInnocent.id, Math.max(0, (suspectWeights.get(framedInnocent.id) ?? 0) - 3));
+      } else if (bot.foundShiftEvidence && amongUsRuntime.clock - bot.foundShiftEvidence.at < 40) {
+        const ev = bot.foundShiftEvidence;
+        line = `Found ${ev.realColor}'s Shapeshift skin peel in ${ev.room} (disguised as ${ev.disguisedAs})!!`;
+        const realShifter = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ev.realColor);
+        if (realShifter) suspectWeights.set(realShifter.id, (suspectWeights.get(realShifter.id) ?? 0) + 4);
+        const framedInnocent = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ev.disguisedAs);
+        if (framedInnocent) suspectWeights.set(framedInnocent.id, Math.max(0, (suspectWeights.get(framedInnocent.id) ?? 0) - 3));
+      } else if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
+        const kCol = bot.seenKill.killerColor;
+        const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === kCol);
+        const otherWitnessAlibi = amongUsRuntime.actors.some(
+          (o) =>
+            o.alive &&
+            o.id !== bot.id &&
+            o.team === "crewmate" &&
+            o.recentSightings.some((s) => s.color === kCol && s.room !== bot.seenKill!.room && Math.abs(s.at - bot.seenKill!.at) <= 10),
+        );
+        if ((blamed && !blamed.alive) || otherWitnessAlibi) {
+          line = `I saw "${kCol}" kill in ${bot.seenKill.room}, wait—${kCol} was seen elsewhere! It's a SHAPESHIFTER!`;
+          if (blamed && blamed.alive) suspectWeights.set(blamed.id, Math.max(0, (suspectWeights.get(blamed.id) ?? 0) - 2));
+        } else {
+          line = `I SAW ${kCol} kill in ${bot.seenKill.room} right in front of me!! Vote ${kCol}!`;
+          if (blamed && blamed.alive) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 6);
+        }
       } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 28) {
         line = `Saw ${bot.seenVent.whoColor} hop into a vent around ${bot.seenVent.room}!`;
         const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
         if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
-      } else if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 28) {
-        line = `Warning! Someone Shapeshifted inside ${bot.seenShapeshift.room} — check alibis carefully!`;
       } else if (bot.role === "scientist" && body) {
         const ago = Math.max(1, Math.round(amongUsRuntime.clock - body.diedAt));
         line = ago <= 5
@@ -1291,7 +1368,11 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
           const visActor = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === visName);
           if (visActor && visActor.id !== bot.id) suspectWeights.set(visActor.id, (suspectWeights.get(visActor.id) ?? 0) + 2);
         }
-        line = recent.length > 0 ? `Detective Forensics: Prints in ${body.room} match ${recent.join(" / ")}!` : `Checked ${body.room} — no prints left.`;
+        line = body.wasDisguised
+          ? `Detective Forensics: Morph slime on ${body.colorName} in ${body.room} — a SHAPESHIFTER did this! Visitors: ${recent.join(" / ") || "None"}`
+          : recent.length > 0
+            ? `Detective Forensics: Prints in ${body.room} match ${recent.join(" / ")}!`
+            : `Checked ${body.room} — no prints left.`;
       } else if (bot.recentSightings.length > 0 && Math.random() < 0.72) {
         const s = bot.recentSightings[bot.recentSightings.length - 1]!;
         if (body && s.room === body.room) {
@@ -1805,9 +1886,10 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
       syncAmongUsHud();
     } else if (p.role === "shapeshifter" && p.alive) {
       if (p.disguisedAsId !== null && amongUsRuntime.clock < p.disguiseUntil) {
+        const prevName = amongUsRuntime.actors[p.disguisedAsId]?.colorName.replace(" (YOU)", "") ?? "Crewmate";
         p.disguiseUntil = -1;
         p.disguisedAsId = null;
-        amongUsRuntime.vfx.push({ kind: "shift", x: p.pos.x, y: 1.2, z: p.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.0 });
+        recordShapeshiftEvent(p, prevName, true);
         syncAmongUsHud();
       } else if (amongUsRuntime.popup?.type === "morph") {
         amongUsRuntime.popup = null;
@@ -1853,7 +1935,11 @@ export function triggerPlayerAmongUsAction(action: "kill" | "report" | "vent" | 
             colorHex: nearBody.colorHex,
             room: nearBody.room,
             ageSec: Math.max(1, Math.round(amongUsRuntime.clock - nearBody.diedAt)),
-            killerHint: nearBody.viperAcid ? "Corrosive Viper Venom detected — Footprints lit!" : "Sharp blade strike — Glowing killer footprints lit!",
+            killerHint: nearBody.wasDisguised
+              ? "Morph slime residue on wound! Killer may have SHAPESHIFTED!"
+              : nearBody.viperAcid
+                ? "Corrosive Viper Venom detected — Footprints lit!"
+                : "Sharp blade strike — Glowing killer footprints lit!",
             visitors: nearBody.visitors.slice(-5),
           },
         };
@@ -1894,9 +1980,10 @@ export function morphPlayerAs(targetId: number) {
   p.disguiseUntil = amongUsRuntime.clock + 25;
   p.abilityCd = 22;
   amongUsRuntime.popup = null;
-  amongUsRuntime.vfx.push({ kind: "shift", x: p.pos.x, y: 1.2, z: p.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.1 });
-  sound.supplyDropSignal();
   const targ = amongUsRuntime.actors[targetId];
+  const targShort = targ?.colorName.replace(" (YOU)", "") ?? "Crewmate";
+  recordShapeshiftEvent(p, targShort, false);
+  sound.supplyDropSignal();
   if (targ) useGameStore.getState().pushFeed(`🎭 Shapeshifted into ${targ.colorName} for 25s!`);
   syncAmongUsHud();
 }
@@ -1969,13 +2056,18 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           m.botVoteCds.set(a.id, left);
           if (left <= 0) {
             let voteTarget = -1; // Default smart crewmate behavior: SKIP if no suspicion
-            if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 35) {
+            if (a.seenShapeshift && amongUsRuntime.clock - a.seenShapeshift.at < 35) {
+              const ss = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenShapeshift!.whoColor);
+              if (ss) voteTarget = ss.id;
+            } else if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 35) {
               const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
-              if (k) voteTarget = k.id;
+              const sVal = k ? (m.suspectWeights.get(k.id) ?? 0) : 0;
+              if (k && sVal >= 2) voteTarget = k.id;
             } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 28) {
               const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
               if (v) voteTarget = v.id;
-            } else if (a.team === "crewmate") {
+            }
+            if (voteTarget < 0 && a.team === "crewmate") {
               let bestSus = 1; // Require suspicion weight >= 2 to vote someone off!
               let bestId = -1;
               for (const [sid, w] of m.suspectWeights.entries()) {
@@ -2016,6 +2108,10 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         amongUsRuntime.meeting = null;
         amongUsRuntime.meetingCd = 15;
         for (const a of amongUsRuntime.actors) {
+          a.seenKill = null;
+          a.seenVent = null;
+          a.seenShapeshift = null;
+          a.foundShiftEvidence = null;
           if (a.team === "impostor") a.killCd = Math.max(a.killCd, useGameStore.getState().amongUsKillCd * 0.7);
         }
         if (ej && ej.role === "jester") {
@@ -2069,7 +2165,18 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
   amongUsRuntime.footprints = amongUsRuntime.footprints.filter((f) => f.expiresAt > amongUsRuntime.clock);
+  amongUsRuntime.shiftEvidence = amongUsRuntime.shiftEvidence.filter((e) => e.expiresAt > amongUsRuntime.clock);
   amongUsRuntime.vfx = amongUsRuntime.vfx.filter((v) => v.expiresAt > amongUsRuntime.clock);
+
+  // Auto-revert expired Shapeshifter disguises cleanly & drop revert skin evidence!
+  for (const act of amongUsRuntime.actors) {
+    if (act.alive && act.disguisedAsId !== null && amongUsRuntime.clock >= act.disguiseUntil) {
+      const prevName = amongUsRuntime.actors[act.disguisedAsId]?.colorName.replace(" (YOU)", "") ?? "Crewmate";
+      act.disguisedAsId = null;
+      act.disguiseUntil = -1;
+      recordShapeshiftEvent(act, prevName, true);
+    }
+  }
 
   if (amongUsRuntime.sabotage) {
     const sab = amongUsRuntime.sabotage;
@@ -2136,6 +2243,19 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
 
     if (bot.team === "crewmate") {
+      // Crewmate bots also notice leftover Shapeshift skin peel evidence on the floor!
+      for (const ev of amongUsRuntime.shiftEvidence) {
+        const dEv = Math.hypot(ev.x - bot.pos.x, ev.z - bot.pos.z);
+        if (dEv <= 14) {
+          const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
+          const T = new THREE.Vector3(ev.x, 0.5, ev.z);
+          const dir = T.clone().sub(EYE);
+          if (dEv < 2.8 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dEv - 0.5))) {
+            bot.foundShiftEvidence = { realColor: ev.realColor, disguisedAs: ev.disguisedAs, room: ev.room, at: amongUsRuntime.clock };
+          }
+        }
+      }
+
       for (const b of amongUsRuntime.bodies) {
         if (b.dissolved || b.reported) continue;
         const d = Math.hypot(b.x - bot.pos.x, b.z - bot.pos.z);
@@ -2144,8 +2264,19 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           const T = new THREE.Vector3(b.x, 1.35, b.z);
           const dir = T.clone().sub(EYE);
           if (d < 3.2 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, d - 0.6))) {
-            startAmongUsMeeting(bot, "body", b);
-            return;
+            const bodyAge = amongUsRuntime.clock - b.diedAt;
+            // Respect the ~5s post-kill report window so kills near bots never instant-report at 0s!
+            if (bodyAge < 5.0) {
+              bot.yaw = Math.atan2(b.x - bot.pos.x, b.z - bot.pos.z);
+              if (!bot.pendingReportBody) {
+                bot.pendingReportBody = { id: b.id, wait: Math.max(0.45, 5.0 - bodyAge) + Math.random() * 0.6 };
+              }
+              break;
+            }
+            if (!bot.pendingReportBody) {
+              startAmongUsMeeting(bot, "body", b);
+              return;
+            }
           }
         }
       }
@@ -2164,7 +2295,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.disguisedAsId = pick.id;
           bot.disguiseUntil = amongUsRuntime.clock + 24;
           bot.abilityCd = 28;
-          amongUsRuntime.vfx.push({ kind: "shift", x: bot.pos.x, y: 1.2, z: bot.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 0.9 });
+          recordShapeshiftEvent(bot, pick.colorName.replace(" (YOU)", ""), false);
         }
       }
       if (bot.killCd <= 0 && bot.ventId === null) {

@@ -657,6 +657,20 @@ export function AmongUsScene() {
         </group>
       ))}
 
+      {/* Shapeshifter Shed Skin Evidence (Colored Bubble Peel visible to all!) */}
+      {amongUsRuntime.shiftEvidence.map((ev) => (
+        <group key={ev.id} position={[ev.x, 0.08, ev.z]}>
+          <mesh rotation-x={-Math.PI / 2}>
+            <ringGeometry args={[0.72, 1.02, 18]} />
+            <meshBasicMaterial color="#c084fc" transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 0.12, 0]} scale={[1.1, 0.35, 1.1]}>
+            <sphereGeometry args={[0.58, 12, 8]} />
+            <meshStandardMaterial color={ev.realHex} roughness={0.4} metalness={0.2} />
+          </mesh>
+        </group>
+      ))}
+
       {/* Detective Glowing Killer Footprints */}
       {isDetective &&
         amongUsRuntime.footprints.map((fp, i) => (
