@@ -470,6 +470,7 @@ type GameState = Data & {
   amongUsVisualTasks: boolean;
   amongUsConfirmEjects: boolean;
   amongUsKillCd: number;
+  amongUsSpeed: number;
   setAmongUsMap: (m: AmongUsMapId) => void;
   setAmongUsRolePref: (r: AmongUsRolePref) => void;
   setAmongUsImpostors: (n: 1 | 2 | 3) => void;
@@ -478,6 +479,7 @@ type GameState = Data & {
   setAmongUsVisualTasks: (v: boolean) => void;
   setAmongUsConfirmEjects: (v: boolean) => void;
   setAmongUsKillCd: (sec: number) => void;
+  setAmongUsSpeed: (mul: number) => void;
   vehicleMode: VehicleMode;
   vehiclesEnabled: boolean;
   opVehiclesEnabled: boolean;
@@ -795,6 +797,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   amongUsVisualTasks: true,
   amongUsConfirmEjects: true,
   amongUsKillCd: 18,
+  amongUsSpeed: 1,
   setAmongUsMap: (amongUsMap) =>
     set((st) => ({
       amongUsMap,
@@ -811,6 +814,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setAmongUsVisualTasks: (amongUsVisualTasks) => set({ amongUsVisualTasks }),
   setAmongUsConfirmEjects: (amongUsConfirmEjects) => set({ amongUsConfirmEjects }),
   setAmongUsKillCd: (amongUsKillCd) => set({ amongUsKillCd }),
+  setAmongUsSpeed: (amongUsSpeed) => set({ amongUsSpeed }),
   vehicleMode: "all",
   vehiclesEnabled: true,
   opVehiclesEnabled: true,

@@ -235,6 +235,7 @@ export const amongUsRuntime = {
   winner: null as null | { winner: "crewmate" | "impostor" | "jester"; title: string; subtitle: string },
   hudAccum: 0,
   footprintAccum: 0,
+  pendingPlayerSync: false,
   nextId: 1,
 };
 
@@ -829,6 +830,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.bodies = [];
   amongUsRuntime.footprints = [];
   amongUsRuntime.shiftEvidence = [];
+  amongUsRuntime.pendingPlayerSync = true;
   amongUsRuntime.vfx = [];
   amongUsRuntime.sabotage = null;
   amongUsRuntime.sabotageCd = 18;
@@ -971,6 +973,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   }));
 
   const pActor = amongUsRuntime.actors[0]!;
+  amongUsRuntime.pendingPlayerSync = true;
   playerOutPos.copy(pActor.pos);
   if (typeof document !== "undefined") document.exitPointerLock?.();
   syncAmongUsHud();
@@ -1280,6 +1283,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   amongUsRuntime.bodies = [];
   amongUsRuntime.footprints = [];
   amongUsRuntime.shiftEvidence = [];
+  amongUsRuntime.pendingPlayerSync = true;
 
   const chat: AmongUsChatMsg[] = [];
   const pendingChat: { wait: number; sender: string; colorHex: string; text: string }[] = [];
@@ -2005,10 +2009,15 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
   const p = amongUsRuntime.actors[0];
   if (p) {
-    p.pos.x = THREE.MathUtils.clamp(playerPos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
-    p.pos.z = THREE.MathUtils.clamp(playerPos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
-    playerPos.x = p.pos.x;
-    playerPos.z = p.pos.z;
+    if (amongUsRuntime.pendingPlayerSync) {
+      playerPos.x = p.pos.x;
+      playerPos.z = p.pos.z;
+    } else {
+      p.pos.x = THREE.MathUtils.clamp(playerPos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
+      p.pos.z = THREE.MathUtils.clamp(playerPos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
+      playerPos.x = p.pos.x;
+      playerPos.z = p.pos.z;
+    }
     p.killCd = Math.max(0, p.killCd - dt);
     p.abilityCd = Math.max(0, p.abilityCd - dt);
     p.ventCd = Math.max(0, p.ventCd - dt);
@@ -2102,6 +2111,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       if (m.resultsTimer <= 0) {
         const ej = m.ejectedId !== null ? amongUsRuntime.actors[m.ejectedId] : null;
         amongUsRuntime.meeting = null;
+        amongUsRuntime.pendingPlayerSync = true;
         amongUsRuntime.meetingCd = 15;
         for (const a of amongUsRuntime.actors) {
           a.seenKill = null;
@@ -2401,7 +2411,8 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       } else {
         bot.moving = true;
-        const spd = amongUsRuntime.clock < bot.invisibleUntil ? 7.8 : 5.8;
+        const speedMul = useGameStore.getState().amongUsSpeed || 1;
+        const spd = (amongUsRuntime.clock < bot.invisibleUntil ? 7.8 : 5.8) * speedMul;
         const step = Math.min(dist, spd * dt);
         const dirX = dx / dist;
         const dirZ = dz / dist;

@@ -1395,12 +1395,20 @@ export function Player() {
 
     if (store.battleMode === "amongus") {
       const pActor = amongUsRuntime.actors[0];
+      if (pActor && amongUsRuntime.pendingPlayerSync) {
+        pos.x = pActor.pos.x;
+        pos.z = pActor.pos.z;
+        runtime.player.x = pActor.pos.x;
+        runtime.player.z = pActor.pos.z;
+        amongUsRuntime.pendingPlayerSync = false;
+      }
       if (!amongUsRuntime.meeting && !amongUsRuntime.popup && pActor) {
         if (pActor.ventId === null) {
           MOVE.set(0, 0, 0).addScaledVector(FORWARD, fwd).addScaledVector(RIGHT, strafe);
           const sprinting = k.has("ShiftLeft") || k.has("ShiftRight");
           const phantomBoost = pActor.role === "phantom" && amongUsRuntime.clock < pActor.invisibleUntil ? 1.25 : 1;
-          const spd = (!pActor.alive ? 9.5 : sprinting ? 8.2 : 5.8) * phantomBoost;
+          const speedMul = store.amongUsSpeed || 1;
+          const spd = (!pActor.alive ? 9.5 : sprinting ? 8.2 : 5.8) * phantomBoost * speedMul;
           if (MOVE.lengthSq() > 0) {
             MOVE.normalize().multiplyScalar(spd * dt);
             if (!pActor.alive) {

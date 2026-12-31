@@ -1962,6 +1962,26 @@ export function HUD() {
                   </div>
                 </div>
               </div>
+              <div className="rounded bg-slate-900/90 p-2">
+                <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                  <span>Player &amp; Bot Speed</span>
+                  <span className="text-amber-300 font-black">{s.amongUsSpeed}x</span>
+                </div>
+                <div className="flex gap-1">
+                  {([0.75, 1, 1.25, 1.5, 2] as const).map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsSpeed(sp); }}
+                      className={`flex-1 rounded py-1 text-[11px] font-black ${
+                        s.amongUsSpeed === sp ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      {sp}x
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
           {(s.battleMode === "gungame" || s.battleMode === "heist" || s.battleMode === "heist_tutorial") && (
@@ -2729,6 +2749,26 @@ export function HUD() {
                   <span>Alive: {s.alive}</span>
                   <span>Tasks: {s.amongUsState.globalTasksDone}/{s.amongUsState.globalTasksTotal}</span>
                   <span>Crew {s.amongUsState.crewAliveCount} · Imp {s.amongUsState.impostorAliveCount}</span>
+                </div>
+                <div className="pt-1 border-t border-white/10">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                    <span>Player &amp; Bot Speed</span>
+                    <span className="font-black text-amber-300">{s.amongUsSpeed}x</span>
+                  </div>
+                  <div className="flex gap-1">
+                    {([0.75, 1, 1.25, 1.5, 2] as const).map((sp) => (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsSpeed(sp); }}
+                        className={`flex-1 rounded py-1 text-[11px] font-black ${
+                          s.amongUsSpeed === sp ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {sp}x
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             ) : (
