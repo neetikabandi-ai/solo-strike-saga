@@ -3124,7 +3124,9 @@ export function detonateRocket(
       break;
     }
   }
-  damageAlliesInRadius(x, y, z, ROCKET_RADIUS, 120, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : shooterAllyId === null ? "you" : undefined);
+  if (shooterBotId !== null && allyIdFromTag(shooterBotId) === null && shooterAllyId === null) {
+    damageAlliesInRadius(x, y, z, ROCKET_RADIUS, 120, runtime.bots[shooterBotId]?.name);
+  }
   if (playing && shooterAllyId === null && !(shooterBotId === null && runtime.mech >= 0)) {
     const dp = Math.hypot(playerPos.x - x, playerHeight + 1 - y, playerPos.z - z);
     if (dp <= ROCKET_RADIUS) {
@@ -3473,7 +3475,7 @@ export function damageVehicle(
 
   if (kind === "car") {
     const v = runtime.vehicles[id];
-    if (!v || v.destroyed) return false;
+    if (!v || v.destroyed || (byPlayer && allyIdFromTag(v.botDriver) !== null)) return false;
     v.hp = Math.max(0, v.hp - amount);
     hp = v.hp; maxHp = v.maxHp; label = `Car ${id + 1}`;
     vx = v.x; vy = v.y; vz = v.z;
@@ -3485,7 +3487,7 @@ export function damageVehicle(
     }
   } else if (kind === "aircraft") {
     const a = runtime.aircraft[id];
-    if (!a || a.destroyed) return false;
+    if (!a || a.destroyed || (byPlayer && allyIdFromTag(a.pilotBotId) !== null)) return false;
     a.hp = Math.max(0, a.hp - amount);
     hp = a.hp; maxHp = a.maxHp; label = a.kind === "jet" ? `Fighter Jet ${id + 1}` : `Helicopter ${id + 1}`;
     vx = a.x; vy = a.y; vz = a.z;
@@ -3497,7 +3499,7 @@ export function damageVehicle(
     }
   } else if (kind === "hydrofoil") {
     const hf = navalFleet.hydrofoils[id];
-    if (!hf || hf.destroyed) return false;
+    if (!hf || hf.destroyed || (byPlayer && allyIdFromTag(hf.pilotBotId) !== null)) return false;
     hf.hp = Math.max(0, hf.hp - amount);
     hp = hf.hp; maxHp = hf.maxHp; label = hf.name;
     vx = hf.x; vy = hf.y; vz = hf.z;
@@ -3509,7 +3511,7 @@ export function damageVehicle(
     }
   } else if (kind === "mech") {
     const bm = runtime.mechs[id];
-    if (!bm || bm.destroyed) return false;
+    if (!bm || bm.destroyed || (byPlayer && allyIdFromTag(bm.pilotBotId) !== null)) return false;
     bm.hp = Math.max(0, bm.hp - amount);
     hp = bm.hp; maxHp = bm.maxHp; label = bm.name;
     vx = bm.x; vy = bm.y; vz = bm.z;
@@ -3521,7 +3523,7 @@ export function damageVehicle(
     }
   } else {
     const tk = runtime.tanks[id];
-    if (!tk || tk.destroyed) return false;
+    if (!tk || tk.destroyed || (byPlayer && allyIdFromTag(tk.driverBotId) !== null)) return false;
     tk.hp = Math.max(0, tk.hp - amount);
     hp = tk.hp; maxHp = tk.maxHp; label = tk.name;
     vx = tk.x; vy = tk.y; vz = tk.z;
@@ -3569,7 +3571,7 @@ export function damageVehicle(
       if (ally && ally.alive) {
         ally.vehicle = null;
         ally.vehicleTime = 0;
-        hurtAlly(ally, 160, `${label} explosion`);
+        if (!byPlayer) hurtAlly(ally, 160, `${label} explosion`);
       }
     } else if (pilotBotId >= 0) {
       const bot = runtime.bots[pilotBotId];
@@ -3807,7 +3809,9 @@ export function detonateDynamite(
         hurtTitanMech(380, byPlayer);
       }
     }
-    damageAlliesInRadius(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, 165, shooterBotId !== null ? runtime.bots[shooterBotId]?.name : "dynamite");
+    if (shooterBotId !== null && allyIdFromTag(shooterBotId) === null) {
+      damageAlliesInRadius(d.x, d.y, d.z, DYNAMITE_BLAST_RADIUS, 165, runtime.bots[shooterBotId]?.name);
+    }
 
     if (playing) {
       const dp = Math.hypot(playerPos.x - d.x, playerHeight + 1 - d.y, playerPos.z - d.z);

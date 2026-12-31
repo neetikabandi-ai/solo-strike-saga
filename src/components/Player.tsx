@@ -637,12 +637,12 @@ export function Player() {
             }
           }
         }
-        if (!isAllyMissile && (!shooterTeam || shooterTeam !== store.playerTeam)) {
+        if (isBotMissile && !isAllyMissile && (!shooterTeam || shooterTeam !== store.playerTeam)) {
           for (const ally of runtime.allies) {
             if (!ally.alive) continue;
             if (Math.hypot(ally.pos.x - m.x, ally.pos.y + 1 - m.y, ally.pos.z - m.z) < 14) {
               boom = true;
-              hurtAlly(ally, isBotMissile ? 140 : 180, isBotMissile ? runtime.bots[m.shooterBotId!]?.name : "you");
+              hurtAlly(ally, 140, runtime.bots[m.shooterBotId!]?.name);
             }
           }
         }
@@ -825,8 +825,8 @@ export function Player() {
             hurtTitanMech(isPlayerShell ? 320 : 120, isPlayerShell || isAllyShell);
           }
         }
-        if (!isAllyShell && (!shellTeam || shellTeam !== store.playerTeam)) {
-          damageAlliesInRadius(s.x, s.y, s.z, 7, 135, isPlayerShell ? "you" : runtime.bots[s.shooterBotId!]?.name);
+        if (!isPlayerShell && !isAllyShell && (!shellTeam || shellTeam !== store.playerTeam)) {
+          damageAlliesInRadius(s.x, s.y, s.z, 7, 135, runtime.bots[s.shooterBotId!]?.name);
         }
         if (isPlayerShell && hitEnemy) {
           sound.hitmarker(false);
@@ -1907,8 +1907,8 @@ export function Player() {
             break;
           }
         }
-        if (!bombTeam || bombTeam !== store.playerTeam) {
-          damageAlliesInRadius(b.x, impactY, b.z, dmgR, isPlayerBomb ? 250 : 140, isPlayerBomb ? "you" : runtime.bots[b.shooterBotId!]?.name);
+        if (!isPlayerBomb && allyIdFromTag(b.shooterBotId) === null && (!bombTeam || bombTeam !== store.playerTeam)) {
+          damageAlliesInRadius(b.x, impactY, b.z, dmgR, 140, runtime.bots[b.shooterBotId!]?.name);
         }
         if (!b.mega && runtime.piloting < 0 && !runtime.ironManMounted && (!bombTeam || bombTeam !== store.playerTeam)) {
           const dp = Math.hypot(pos.x - b.x, height.current - b.y, pos.z - b.z);
@@ -2502,12 +2502,6 @@ export function Player() {
               if (hurtBot(b, tickDmg)) store.addKill(b.name, { isBoss: b.isBoss, isLeader: b.isLeader });
             }
           }
-          for (const ally of runtime.allies) {
-            if (!ally.alive) continue;
-            if (Math.hypot(ally.pos.x - im.x, ally.pos.y - im.y, ally.pos.z - im.z) <= 22) {
-              hurtAlly(ally, tickDmg, "your Poison Aura");
-            }
-          }
           for (const c of runtime.vehicles) {
             if (!c.destroyed && Math.hypot(c.x - im.x, c.y - im.y, c.z - im.z) <= 22) damageVehicle("car", c.id, tickDmg, true);
           }
@@ -2609,47 +2603,40 @@ export function Player() {
         const dh = hitDynamiteAlongRay(MUZ, DIR, 260, 1.8);
         let bestT = 260;
         let bestBot = -1;
-        let bestAlly = -1;
         let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
           BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
           const tb = raySphere(MUZ, DIR, BODY, 1.1);
-          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; bestAlly = -1; }
-        }
-        for (const ally of runtime.allies) {
-          if (!ally.alive) continue;
-          BODY.set(ally.pos.x, ally.pos.y + 1, ally.pos.z);
-          const ta = raySphere(MUZ, DIR, BODY, 1.1);
-          if (ta !== null && ta < bestT) { bestT = ta; bestAlly = ally.id; bestBot = -1; }
+          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; }
         }
         for (const c of runtime.vehicles) {
           if (c.destroyed) continue;
           BODY.set(c.x, c.y + 0.9, c.z);
           const tv = raySphere(MUZ, DIR, BODY, 2.4);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "car", id: c.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "car", id: c.id }; }
         }
         for (const tk of runtime.tanks) {
           if (tk.destroyed) continue;
           BODY.set(tk.x, tk.y + 1.4, tk.z);
           const tv = raySphere(MUZ, DIR, BODY, 3.4);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "tank", id: tk.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "tank", id: tk.id }; }
         }
         for (const hf of navalFleet.hydrofoils) {
           if (hf.destroyed) continue;
           BODY.set(hf.x, hf.y + 0.9, hf.z);
           const tv = raySphere(MUZ, DIR, BODY, 3.4);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "hydrofoil", id: hf.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "hydrofoil", id: hf.id }; }
         }
         for (const ac of runtime.aircraft) {
           if (ac.destroyed || ac.id === a.id) continue;
           BODY.set(ac.x, ac.y + 1.5, ac.z);
           const tv = raySphere(MUZ, DIR, BODY, 4.2);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "aircraft", id: ac.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "aircraft", id: ac.id }; }
         }
         let hitMechAir = false;
         const tmT = hitGalactusRay(MUZ, DIR);
-        if (tmT !== null && tmT < bestT) { bestT = tmT; bestBot = -1; bestAlly = -1; bestVeh = null; hitMechAir = true; }
+        if (tmT !== null && tmT < bestT) { bestT = tmT; bestBot = -1; bestVeh = null; hitMechAir = true; }
         const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
         HIT.copy(MUZ).addScaledVector(DIR, hitT);
         addTracer(MUZ, HIT, false);
@@ -2665,10 +2652,6 @@ export function Player() {
         } else if (bestVeh && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           damageVehicle(bestVeh.kind, bestVeh.id, 42, true);
           store.recordShot(true, 0);
-        } else if (bestAlly >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
-          sound.hitmarker(false);
-          store.markHit();
-          hurtAlly(runtime.allies[bestAlly]!, 42, "you");
         } else if (bestBot >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           const b = runtime.bots[bestBot]!;
           sound.hitmarker(false);
@@ -3024,35 +3007,28 @@ export function Player() {
         const dh = hitDynamiteAlongRay(MUZ, DIR, 120, 1.4);
         let bestT = 120;
         let bestBot = -1;
-        let bestAlly = -1;
         let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank"; id: number } = null;
         for (const bot of runtime.bots) {
           if (!bot.alive || !bot.landed || !isHostileToBot(bot, store.playerTeam)) continue;
           BODY.set(bot.pos.x, bot.pos.y + 1, bot.pos.z);
           const tb = raySphere(MUZ, DIR, BODY, 0.9);
-          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; bestAlly = -1; }
-        }
-        for (const ally of runtime.allies) {
-          if (!ally.alive) continue;
-          BODY.set(ally.pos.x, ally.pos.y + 1, ally.pos.z);
-          const ta = raySphere(MUZ, DIR, BODY, 0.9);
-          if (ta !== null && ta < bestT) { bestT = ta; bestAlly = ally.id; bestBot = -1; }
+          if (tb !== null && tb < bestT) { bestT = tb; bestBot = bot.id; }
         }
         for (const c of runtime.vehicles) {
           if (c.destroyed || c.id === v.id) continue;
           BODY.set(c.x, c.y + 0.9, c.z);
           const tv = raySphere(MUZ, DIR, BODY, 2.4);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "car", id: c.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "car", id: c.id }; }
         }
         for (const tk of runtime.tanks) {
           if (tk.destroyed) continue;
           BODY.set(tk.x, tk.y + 1.4, tk.z);
           const tv = raySphere(MUZ, DIR, BODY, 3.4);
-          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestAlly = -1; bestVeh = { kind: "tank", id: tk.id }; }
+          if (tv !== null && tv < bestT) { bestT = tv; bestBot = -1; bestVeh = { kind: "tank", id: tk.id }; }
         }
         let hitMechCar = false;
         const tmTC = hitGalactusRay(MUZ, DIR);
-        if (tmTC !== null && tmTC < bestT) { bestT = tmTC; bestBot = -1; bestAlly = -1; bestVeh = null; hitMechCar = true; }
+        if (tmTC !== null && tmTC < bestT) { bestT = tmTC; bestBot = -1; bestVeh = null; hitMechCar = true; }
         const hitT = dh && dh.dist <= bestT ? dh.dist : bestT;
         HIT.copy(MUZ).addScaledVector(DIR, hitT);
         addTracer(MUZ, HIT, false);
@@ -3068,10 +3044,6 @@ export function Player() {
         } else if (bestVeh && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           damageVehicle(bestVeh.kind, bestVeh.id, 24, true);
           store.recordShot(true, 0);
-        } else if (bestAlly >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
-          sound.hitmarker(false);
-          store.markHit();
-          hurtAlly(runtime.allies[bestAlly]!, 24, "you");
         } else if (bestBot >= 0 && !rayBlocked(MUZ, DIR, Math.max(0, bestT - 0.5))) {
           const b = runtime.bots[bestBot]!;
           sound.hitmarker(false);
@@ -4174,7 +4146,6 @@ export function Player() {
           DIR.normalize();
           let bestT = spec.range * 2;
           let best = -1;
-          let bestAlly = -1;
           let head = false;
           let bestVeh: null | { kind: "car" | "aircraft" | "hydrofoil" | "tank" | "mech"; id: number } = null;
           let hitMechT: number | null = null;
@@ -4224,23 +4195,6 @@ export function Player() {
             if (t !== null && t < bestT) {
               bestT = t;
               best = bot.id;
-              bestAlly = -1;
-              head = th !== null;
-              bestVeh = null;
-            }
-          }
-          for (const ally of runtime.allies) {
-            if (!ally.alive) continue;
-            if (Math.abs(ally.pos.x - pos.x) > bestT || Math.abs(ally.pos.z - pos.z) > bestT) continue;
-            HEAD.set(ally.pos.x, ally.pos.y + 1.6, ally.pos.z);
-            BODY.set(ally.pos.x, ally.pos.y + 0.95, ally.pos.z);
-            const th = raySphere(EYE, DIR, HEAD, 0.45);
-            const tb = raySphere(EYE, DIR, BODY, 0.75);
-            const t = th ?? tb;
-            if (t !== null && t < bestT) {
-              bestT = t;
-              bestAlly = ally.id;
-              best = -1;
               head = th !== null;
               bestVeh = null;
             }
@@ -4249,35 +4203,35 @@ export function Player() {
             if (c.destroyed || Math.abs(c.x - pos.x) > bestT || Math.abs(c.z - pos.z) > bestT) continue;
             BODY.set(c.x, c.y + 0.9, c.z);
             const tv = raySphere(EYE, DIR, BODY, 2.3);
-            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "car", id: c.id }; }
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; head = false; bestVeh = { kind: "car", id: c.id }; }
           }
           for (const tk of runtime.tanks) {
             if (tk.destroyed || Math.abs(tk.x - pos.x) > bestT || Math.abs(tk.z - pos.z) > bestT) continue;
             BODY.set(tk.x, tk.y + 1.4, tk.z);
             const tv = raySphere(EYE, DIR, BODY, 3.2);
-            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "tank", id: tk.id }; }
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; head = false; bestVeh = { kind: "tank", id: tk.id }; }
           }
           for (const bm of runtime.mechs) {
             if (bm.destroyed || runtime.mech === bm.id || Math.abs(bm.x - pos.x) > bestT || Math.abs(bm.z - pos.z) > bestT) continue;
             BODY.set(bm.x, bm.y + 2.2, bm.z);
             const tv = raySphere(EYE, DIR, BODY, 3.4);
-            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "mech", id: bm.id }; }
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; head = false; bestVeh = { kind: "mech", id: bm.id }; }
           }
           for (const hf of navalFleet.hydrofoils) {
             if (hf.destroyed || Math.abs(hf.x - pos.x) > bestT || Math.abs(hf.z - pos.z) > bestT) continue;
             BODY.set(hf.x, hf.y + 0.9, hf.z);
             const tv = raySphere(EYE, DIR, BODY, 3.3);
-            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "hydrofoil", id: hf.id }; }
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; head = false; bestVeh = { kind: "hydrofoil", id: hf.id }; }
           }
           for (const ac of runtime.aircraft) {
             if (ac.destroyed || Math.abs(ac.x - pos.x) > bestT || Math.abs(ac.z - pos.z) > bestT) continue;
             BODY.set(ac.x, ac.y + 1.5, ac.z);
             const tv = raySphere(EYE, DIR, BODY, 4.0);
-            if (tv !== null && tv < bestT) { bestT = tv; best = -1; bestAlly = -1; head = false; bestVeh = { kind: "aircraft", id: ac.id }; }
+            if (tv !== null && tv < bestT) { bestT = tv; best = -1; head = false; bestVeh = { kind: "aircraft", id: ac.id }; }
           }
           const dynHit = hitDynamiteAlongRay(EYE, DIR, spec.range * 2, 0.9);
           const dynCloser = !!dynHit && dynHit.dist <= bestT;
-          const reach = dynCloser ? dynHit.dist : (best >= 0 || bestAlly >= 0 || bestVeh || hitMechT !== null || hitVault || hitTurretId >= 0) ? bestT : spec.range * 2;
+          const reach = dynCloser ? dynHit.dist : (best >= 0 || bestVeh || hitMechT !== null || hitVault || hitTurretId >= 0) ? bestT : spec.range * 2;
           const blocked = rayBlocked(EYE, DIR, Math.max(0, reach - 0.6));
           HIT.copy(EYE).addScaledVector(DIR, reach);
           if (p < 3) addTracer(MUZ, HIT, false, w.kind === "railgun" ? "rail" : undefined);
@@ -4335,13 +4289,6 @@ export function Player() {
             const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * falloff * (w.kind === "railgun" ? 2.2 : 0.9);
             damageVehicle(bestVeh.kind, bestVeh.id, dmg, true);
             hitAny = true;
-          } else if (bestAlly >= 0 && !blocked) {
-            const ally = runtime.allies[bestAlly]!;
-            const falloff = bestT > spec.range ? 0.5 : 1;
-            const dmg = spec.dmg * RARITY[w.rarity]!.mul * ocMul * (head ? spec.head : 1) * falloff;
-            hitAny = true;
-            if (head) hitHead = true;
-            hurtAlly(ally, dmg, "you");
           } else if (best >= 0 && !blocked) {
             const bot = runtime.bots[best]!;
             const falloff = bestT > spec.range ? 0.5 : 1;
