@@ -1957,9 +1957,16 @@ export function HUD() {
                     ))}
                     <button
                       type="button"
-                      onClick={() => { sound.uiClick(); s.setAmongUsKillCd(s.amongUsKillCd === 12 ? 18 : s.amongUsKillCd === 18 ? 24 : 12); }}
-                      className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-black text-amber-300"
-                      title="Toggle Kill Cooldown"
+                      onClick={() => {
+                        sound.uiClick();
+                        const opts = [0, 12, 18, 24];
+                        const next = opts[(opts.indexOf(s.amongUsKillCd) + 1) % opts.length] ?? 0;
+                        s.setAmongUsKillCd(next);
+                      }}
+                      className={`rounded px-2 py-0.5 text-[10px] font-black ${
+                        s.amongUsKillCd === 0 ? "bg-rose-600 text-white" : "bg-slate-800 text-amber-300"
+                      }`}
+                      title="Cycle Kill Cooldown (0s / 12s / 18s / 24s)"
                     >
                       CD {s.amongUsKillCd}s
                     </button>
@@ -2029,7 +2036,7 @@ export function HUD() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="rounded bg-slate-900/90 p-2">
                   <div className="mb-1 text-[10px] font-bold text-slate-400">Optional Rules</div>
                   <div className="flex flex-wrap gap-1 text-[10px]">
@@ -2065,6 +2072,30 @@ export function HUD() {
                         }`}
                       >
                         {sp}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded bg-slate-900/90 p-2">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                    <span>Kill Cooldown</span>
+                    <span className={`font-black ${s.amongUsKillCd === 0 ? "text-rose-400" : "text-amber-300"}`}>
+                      {s.amongUsKillCd}s
+                    </span>
+                  </div>
+                  <div className="flex gap-1">
+                    {([0, 12, 18, 24] as const).map((cd) => (
+                      <button
+                        key={cd}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsKillCd(cd); }}
+                        className={`flex-1 rounded py-1 text-[11px] font-black ${
+                          s.amongUsKillCd === cd
+                            ? cd === 0 ? "bg-rose-500 text-white" : "bg-amber-400 text-black"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {cd}s
                       </button>
                     ))}
                   </div>
@@ -2854,6 +2885,30 @@ export function HUD() {
                         }`}
                       >
                         {sp}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="pt-1 border-t border-white/10">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-400">
+                    <span>Kill Cooldown</span>
+                    <span className={`font-black ${s.amongUsKillCd === 0 ? "text-rose-400" : "text-amber-300"}`}>
+                      {s.amongUsKillCd}s
+                    </span>
+                  </div>
+                  <div className="flex gap-1">
+                    {([0, 12, 18, 24] as const).map((cd) => (
+                      <button
+                        key={cd}
+                        type="button"
+                        onClick={() => { sound.uiClick(); s.setAmongUsKillCd(cd); }}
+                        className={`flex-1 rounded py-1 text-[11px] font-black ${
+                          s.amongUsKillCd === cd
+                            ? cd === 0 ? "bg-rose-500 text-white" : "bg-amber-400 text-black"
+                            : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        }`}
+                      >
+                        {cd}s
                       </button>
                     ))}
                   </div>

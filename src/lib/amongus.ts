@@ -2291,7 +2291,8 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       playerPos.x = p.pos.x;
       playerPos.z = p.pos.z;
     }
-    p.killCd = Math.max(0, p.killCd - dt);
+    const maxKillCd = useGameStore.getState().amongUsKillCd;
+    p.killCd = Math.min(maxKillCd, Math.max(0, p.killCd - dt));
     p.abilityCd = Math.max(0, p.abilityCd - dt);
     p.ventCd = Math.max(0, p.ventCd - dt);
     if (p.ventId !== null && p.role === "engineer") {
@@ -2386,12 +2387,13 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         amongUsRuntime.meeting = null;
         amongUsRuntime.pendingPlayerSync = true;
         amongUsRuntime.meetingCd = 15;
+        const maxKillCd = useGameStore.getState().amongUsKillCd;
         for (const a of amongUsRuntime.actors) {
           a.seenKill = null;
           a.seenVent = null;
           a.seenShapeshift = null;
           a.foundShiftEvidence = null;
-          if (a.team === "impostor") a.killCd = Math.max(a.killCd, useGameStore.getState().amongUsKillCd * 0.7);
+          if (a.team === "impostor") a.killCd = Math.min(maxKillCd, Math.max(a.killCd, maxKillCd * 0.7));
         }
         if (ej && ej.role === "jester") {
           finishAmongUsMatch("jester", "JESTER VICTORY!", `${ej.colorName} tricked everyone into voting them out!`);
@@ -2484,10 +2486,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   const tickFrame = Math.floor(amongUsRuntime.clock * 60);
   const crowdThrottle = amongUsRuntime.actors.length > 60 ? 3 : 1;
 
+  const maxKillCd = useGameStore.getState().amongUsKillCd;
   // Update Smart AI Bots
   for (const bot of amongUsRuntime.actors) {
     if (bot.isPlayer) continue;
-    bot.killCd = Math.max(0, bot.killCd - dt);
+    bot.killCd = Math.min(maxKillCd, Math.max(0, bot.killCd - dt));
     bot.abilityCd = Math.max(0, bot.abilityCd - dt);
     bot.ventCd = Math.max(0, bot.ventCd - dt);
 
