@@ -494,6 +494,7 @@ type GameState = Data & {
   amongUsJesterEnabled: boolean;
   amongUsVisualTasks: boolean;
   amongUsConfirmEjects: boolean;
+  amongUsEfficiencyMode: boolean;
   amongUsKillCd: number;
   amongUsSpeed: number;
   amongUsRoleCounts: AmongUsRoleCounts;
@@ -504,6 +505,7 @@ type GameState = Data & {
   setAmongUsJesterEnabled: (v: boolean) => void;
   setAmongUsVisualTasks: (v: boolean) => void;
   setAmongUsConfirmEjects: (v: boolean) => void;
+  setAmongUsEfficiencyMode: (v: boolean) => void;
   setAmongUsKillCd: (sec: number) => void;
   setAmongUsSpeed: (mul: number) => void;
   setAmongUsRoleCount: (role: AmongUsCustomizableRole, count: number) => void;
@@ -824,6 +826,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   amongUsJesterEnabled: true,
   amongUsVisualTasks: true,
   amongUsConfirmEjects: true,
+  amongUsEfficiencyMode: true,
   amongUsKillCd: 18,
   amongUsSpeed: 1,
   amongUsRoleCounts: { ...DEFAULT_AMONGUS_ROLE_COUNTS },
@@ -851,6 +854,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     })),
   setAmongUsVisualTasks: (amongUsVisualTasks) => set({ amongUsVisualTasks }),
   setAmongUsConfirmEjects: (amongUsConfirmEjects) => set({ amongUsConfirmEjects }),
+  setAmongUsEfficiencyMode: (amongUsEfficiencyMode) => set({ amongUsEfficiencyMode }),
   setAmongUsKillCd: (amongUsKillCd) => set({ amongUsKillCd }),
   setAmongUsSpeed: (amongUsSpeed) => set({ amongUsSpeed }),
   setAmongUsRoleCount: (role, count) =>

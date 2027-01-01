@@ -358,6 +358,7 @@ export const amongUsRuntime = {
   footprints: [] as AmongUsFootprint[],
   shiftEvidence: [] as AmongUsShiftEvidence[],
   vfx: [] as AmongUsVisualFx[],
+  lastNoisemakerAlertAt: -10,
   sabotage: null as null | { kind: AmongUsSabotageKind; timer: number; maxTimer: number; fixA: boolean; fixB: boolean; label: string },
   sabotageCd: 15,
   doorCd: 8,
@@ -1066,6 +1067,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.shiftEvidence = [];
   amongUsRuntime.pendingPlayerSync = true;
   amongUsRuntime.vfx = [];
+  amongUsRuntime.lastNoisemakerAlertAt = -10;
   amongUsRuntime.sabotage = null;
   amongUsRuntime.sabotageCd = 18;
   amongUsRuntime.doorCd = 10;
@@ -1251,9 +1253,14 @@ function getEffectiveSightDist(actor: AmongUsActor): number {
   return 34;
 }
 
+const TMP_EYE = new THREE.Vector3();
+const TMP_TGT = new THREE.Vector3();
+const TMP_DIR = new THREE.Vector3();
+
 function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string, reverting: boolean) {
   const realColor = shifter.colorName.replace(" (YOU)", "");
   const room = getAmongUsRoomAt(shifter.pos.x, shifter.pos.z);
+  const eff = useGameStore.getState().amongUsEfficiencyMode;
   amongUsRuntime.vfx.push({ kind: "shift", x: shifter.pos.x, y: 1.2, z: shifter.pos.z, color: "#c084fc", expiresAt: amongUsRuntime.clock + 1.1 });
   amongUsRuntime.shiftEvidence.push({
     id: amongUsRuntime.nextId++,
@@ -1264,14 +1271,19 @@ function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string
   });
 
   // Live witnesses catch Shapeshifter morphing OR reverting in line of sight!
+  let rays = 0;
   for (const w of amongUsRuntime.actors) {
     if (!w.alive || w.isPlayer || w.id === shifter.id || w.team === "impostor") continue;
+    const sight = getEffectiveSightDist(w);
+    if (Math.abs(w.pos.x - shifter.pos.x) > sight || Math.abs(w.pos.z - shifter.pos.z) > sight) continue;
     const dist = Math.hypot(w.pos.x - shifter.pos.x, w.pos.z - shifter.pos.z);
-    if (dist <= getEffectiveSightDist(w)) {
-      const EYE = new THREE.Vector3(w.pos.x, 1.5, w.pos.z);
-      const T = new THREE.Vector3(shifter.pos.x, 1.4, shifter.pos.z);
-      const dir = T.clone().sub(EYE);
-      if (dist < 2.6 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
+    if (dist <= sight) {
+      if (eff && dist >= 2.6 && rays >= 8) continue;
+      if (dist >= 2.6) rays++;
+      TMP_EYE.set(w.pos.x, 1.5, w.pos.z);
+      TMP_TGT.set(shifter.pos.x, 1.4, shifter.pos.z);
+      TMP_DIR.copy(TMP_TGT).sub(TMP_EYE).normalize();
+      if (dist < 2.6 || !rayBlocked(TMP_EYE, TMP_DIR, Math.max(0.1, dist - 0.6))) {
         w.seenShapeshift = { whoColor: realColor, targetColor: disguisedColorName, room: room.name, at: amongUsRuntime.clock };
         w.yaw = Math.atan2(shifter.pos.x - w.pos.x, shifter.pos.z - w.pos.z);
       }
@@ -1284,19 +1296,27 @@ function recordShapeshiftEvent(shifter: AmongUsActor, disguisedColorName: string
 
 function checkWinConditions() {
   if (amongUsRuntime.winner) return;
-  const aliveCrew = amongUsRuntime.actors.filter((a) => a.alive && a.team === "crewmate").length;
-  const aliveImp = amongUsRuntime.actors.filter((a) => a.alive && a.team === "impostor").length;
-
+  let aliveCrew = 0;
+  let aliveImp = 0;
+  let aliveNeutral = 0;
   let tasksDone = 0;
   let tasksTotal = 0;
   for (const a of amongUsRuntime.actors) {
-    if (a.team !== "crewmate") continue;
-    if (a.isPlayer) {
-      tasksTotal += amongUsRuntime.playerTasks.length;
-      tasksDone += amongUsRuntime.playerTasks.filter((t) => t.done).length;
-    } else {
-      tasksTotal += a.tasksTotal;
-      tasksDone += a.tasksDone;
+    if (a.alive) {
+      if (a.team === "crewmate") aliveCrew++;
+      else if (a.team === "impostor") aliveImp++;
+      else aliveNeutral++;
+    }
+    if (a.team === "crewmate") {
+      if (a.isPlayer) {
+        tasksTotal += amongUsRuntime.playerTasks.length;
+        for (const t of amongUsRuntime.playerTasks) {
+          if (t.done) tasksDone++;
+        }
+      } else {
+        tasksTotal += a.tasksTotal;
+        tasksDone += a.tasksDone;
+      }
     }
   }
   if (tasksTotal > 0 && tasksDone >= tasksTotal) {
@@ -1307,7 +1327,7 @@ function checkWinConditions() {
     finishAmongUsMatch("crewmate", "CREWMATES VICTORY!", "Every Impostor has been ejected into space!");
     return;
   }
-  if (aliveImp >= aliveCrew + amongUsRuntime.actors.filter((a) => a.alive && a.team === "neutral").length) {
+  if (aliveImp >= aliveCrew + aliveNeutral) {
     finishAmongUsMatch("impostor", "IMPOSTORS VICTORY!", "Impostors overwhelmed the remaining Crewmates!");
   }
 }
@@ -1391,11 +1411,12 @@ export function fixSabotageSlot(slot: "a" | "b") {
   syncAmongUsHud();
 }
 
-export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): boolean {
+export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor, deferWinCheck = false): boolean {
   if (!killer.alive || !target.alive || killer.id === target.id || target.team === "impostor") return false;
   if (killer.killCd > 0 || killer.ventId !== null || target.ventId !== null) return false;
   if (amongUsRuntime.clock < killer.invisibleUntil) return false;
 
+  const eff = useGameStore.getState().amongUsEfficiencyMode;
   if (amongUsRuntime.clock < target.shieldUntil) {
     killer.killCd = useGameStore.getState().amongUsKillCd * 0.5;
     target.shieldUntil = -1;
@@ -1418,15 +1439,31 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
   killer.pos.z = target.pos.z;
 
   const nearbyRoomVisitors: string[] = [];
+  const visitorSet = new Set<string>();
   for (const a of amongUsRuntime.actors) {
     if (!a.alive || a.id === target.id) continue;
-    const seenAt = a.roomHistory.get(room.name);
-    const inRoomOrClose =
-      Math.hypot(a.pos.x - target.pos.x, a.pos.z - target.pos.z) <= 26 ||
-      (seenAt !== undefined && amongUsRuntime.clock - seenAt <= 14);
-    if (inRoomOrClose && amongUsRuntime.clock >= a.invisibleUntil) {
-      const app = getDisplayAppearance(a);
-      if (!nearbyRoomVisitors.includes(app.colorName)) nearbyRoomVisitors.push(app.colorName);
+    if (eff) {
+      if (Math.abs(a.pos.x - target.pos.x) > 26 || Math.abs(a.pos.z - target.pos.z) > 26) continue;
+      if (amongUsRuntime.clock >= a.invisibleUntil && Math.hypot(a.pos.x - target.pos.x, a.pos.z - target.pos.z) <= 26) {
+        const app = getDisplayAppearance(a);
+        if (!visitorSet.has(app.colorName)) {
+          visitorSet.add(app.colorName);
+          nearbyRoomVisitors.push(app.colorName);
+          if (nearbyRoomVisitors.length >= 12) break;
+        }
+      }
+    } else {
+      const seenAt = a.roomHistory.get(room.name);
+      const inRoomOrClose =
+        Math.hypot(a.pos.x - target.pos.x, a.pos.z - target.pos.z) <= 26 ||
+        (seenAt !== undefined && amongUsRuntime.clock - seenAt <= 14);
+      if (inRoomOrClose && amongUsRuntime.clock >= a.invisibleUntil) {
+        const app = getDisplayAppearance(a);
+        if (!visitorSet.has(app.colorName)) {
+          visitorSet.add(app.colorName);
+          nearbyRoomVisitors.push(app.colorName);
+        }
+      }
     }
   }
 
@@ -1455,12 +1492,15 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     amongUsRuntime.vfx.push({ kind: "acid", x: target.pos.x, y: 0.3, z: target.pos.z, color: "#84cc16", expiresAt: amongUsRuntime.clock + 1.5 });
   }
   if (target.role === "noisemaker") {
-    sound.bossAlert();
-    useGameStore.getState().pushFeed(`📢 NOISEMAKER ALERT! ${body.colorName}'s distress siren is ringing in ${room.name}!`);
+    if (!eff || amongUsRuntime.clock - amongUsRuntime.lastNoisemakerAlertAt > 1.2) {
+      amongUsRuntime.lastNoisemakerAlertAt = amongUsRuntime.clock;
+      sound.bossAlert();
+      useGameStore.getState().pushFeed(`📢 NOISEMAKER ALERT! ${body.colorName}'s distress siren is ringing in ${room.name}!`);
+    }
   }
 
   const gaMax = Math.max(0, useGameStore.getState().amongUsRoleCounts.guardian_angel);
-  if (target.team === "crewmate" && amongUsRuntime.actors.filter((a) => a.role === "guardian_angel").length < gaMax) {
+  if (gaMax > 0 && target.team === "crewmate" && amongUsRuntime.actors.filter((a) => a.role === "guardian_angel").length < gaMax) {
     target.role = "guardian_angel";
     target.abilityCd = 8;
     if (target.isPlayer) {
@@ -1477,14 +1517,19 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
   }
 
   // Witness checks — bot stares at the crime scene and reports after a ~5s reaction gap so kills don't auto-report instantaneously!
+  let rayChecks = 0;
   for (const w of amongUsRuntime.actors) {
     if (!w.alive || w.isPlayer || w.id === killer.id || w.id === target.id) continue;
+    const sight = getEffectiveSightDist(w);
+    if (Math.abs(w.pos.x - body.x) > sight || Math.abs(w.pos.z - body.z) > sight) continue;
     const dist = Math.hypot(w.pos.x - body.x, w.pos.z - body.z);
-    if (dist <= getEffectiveSightDist(w)) {
-      const EYE = new THREE.Vector3(w.pos.x, 1.5, w.pos.z);
-      const T = new THREE.Vector3(body.x, 1.4, body.z);
-      const dir = T.clone().sub(EYE);
-      if (dist < 2.4 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dist - 0.6))) {
+    if (dist <= sight) {
+      if (eff && dist >= 2.4 && rayChecks >= 8) continue;
+      if (dist >= 2.4) rayChecks++;
+      TMP_EYE.set(w.pos.x, 1.5, w.pos.z);
+      TMP_TGT.set(body.x, 1.4, body.z);
+      TMP_DIR.copy(TMP_TGT).sub(TMP_EYE).normalize();
+      if (dist < 2.4 || !rayBlocked(TMP_EYE, TMP_DIR, Math.max(0.1, dist - 0.6))) {
         w.seenKill = { killerColor: killApp.colorName, room: room.name, at: amongUsRuntime.clock };
         w.yaw = Math.atan2(body.x - w.pos.x, body.z - w.pos.z);
         if (w.team === "crewmate" && !w.pendingReportBody) {
@@ -1494,7 +1539,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor): bo
     }
   }
 
-  checkWinConditions();
+  if (!deferWinCheck) checkWinConditions();
   return true;
 }
 
@@ -2436,13 +2481,19 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
+  const eff = useGameStore.getState().amongUsEfficiencyMode;
+  const fpInterval = eff && amongUsRuntime.actors.length > 50 ? 0.65 : 0.35;
+  const fpLife = eff && amongUsRuntime.actors.length > 50 ? 7.0 : 11.0;
   amongUsRuntime.footprintAccum += dt;
-  if (amongUsRuntime.footprintAccum >= 0.35) {
+  if (amongUsRuntime.footprintAccum >= fpInterval) {
     amongUsRuntime.footprintAccum = 0;
     for (const a of amongUsRuntime.actors) {
       if (a.alive && a.moving && a.ventId === null && a.team === "impostor") {
-        amongUsRuntime.footprints.push({ x: a.pos.x, z: a.pos.z, yaw: a.yaw, colorHex: "#ef4444", expiresAt: amongUsRuntime.clock + 11 });
+        amongUsRuntime.footprints.push({ x: a.pos.x, z: a.pos.z, yaw: a.yaw, colorHex: "#ef4444", expiresAt: amongUsRuntime.clock + fpLife });
       }
+    }
+    if (eff && amongUsRuntime.footprints.length > 240) {
+      amongUsRuntime.footprints.splice(0, amongUsRuntime.footprints.length - 240);
     }
   }
   amongUsRuntime.footprints = amongUsRuntime.footprints.filter((f) => f.expiresAt > amongUsRuntime.clock);
@@ -2470,7 +2521,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
-  // Pre-bin living visible actors by room once per frame so up to 1,000 bots simulate at O(N)!
+  // Pre-bin living visible actors, active bodies & shift evidence by room once per frame so up to 1,000 bots simulate at O(N)!
   const actorsByRoom = new Map<string, AmongUsActor[]>();
   const roomObjByActor = new Map<number, AmongUsRoom>();
   for (const a of amongUsRuntime.actors) {
@@ -2483,9 +2534,37 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       arr.push(a);
     }
   }
-  const tickFrame = Math.floor(amongUsRuntime.clock * 60);
-  const crowdThrottle = amongUsRuntime.actors.length > 60 ? 3 : 1;
+  const activeBodiesByRoom = new Map<string, AmongUsBody[]>();
+  let firstNmBody: AmongUsBody | null = null;
+  for (const b of amongUsRuntime.bodies) {
+    if (b.dissolved || b.reported) continue;
+    if (!firstNmBody && b.noisemakerLeft > 0) firstNmBody = b;
+    let bArr = activeBodiesByRoom.get(b.room);
+    if (!bArr) { bArr = []; activeBodiesByRoom.set(b.room, bArr); }
+    bArr.push(b);
+  }
+  const shiftEvByRoom = new Map<string, AmongUsShiftEvidence[]>();
+  for (const ev of amongUsRuntime.shiftEvidence) {
+    let eArr = shiftEvByRoom.get(ev.room);
+    if (!eArr) { eArr = []; shiftEvByRoom.set(ev.room, eArr); }
+    eArr.push(ev);
+  }
+  let lonePreyGlobal: { roomId: string; x: number; z: number } | null = null;
+  for (const [rId, rList] of actorsByRoom) {
+    if (rList.length <= 2) {
+      const prey = rList.find((c) => c.team !== "impostor");
+      if (prey) {
+        lonePreyGlobal = { roomId: rId, x: prey.pos.x, z: prey.pos.z };
+        break;
+      }
+    }
+  }
 
+  const tickFrame = Math.floor(amongUsRuntime.clock * 60);
+  const crowdThrottle = eff
+    ? (amongUsRuntime.actors.length > 220 ? 10 : amongUsRuntime.actors.length > 60 ? 5 : 1)
+    : (amongUsRuntime.actors.length > 60 ? 3 : 1);
+  let winDirty = false;
   const maxKillCd = useGameStore.getState().amongUsKillCd;
   // Update Smart AI Bots
   for (const bot of amongUsRuntime.actors) {
@@ -2505,7 +2584,8 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       if (bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal && amongUsRuntime.clock >= bot.pauseUntil) {
         bot.pauseUntil = amongUsRuntime.clock + 28 + Math.random() * 14;
         bot.tasksDone++;
-        checkWinConditions();
+        if (eff) winDirty = true;
+        else checkWinConditions();
       }
       continue;
     }
@@ -2517,8 +2597,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
     const sight = getEffectiveSightDist(bot);
     const sameRoomList = actorsByRoom.get(curRoom.id) ?? [];
-    if ((bot.id + tickFrame) % crowdThrottle === 0) {
-      for (const other of sameRoomList) {
+    if ((bot.id + tickFrame) % crowdThrottle === 0 && sameRoomList.length > 1) {
+      const sampleCap = eff ? Math.min(6, sameRoomList.length) : sameRoomList.length;
+      const startOff = eff ? (bot.id * 11 + tickFrame * 3) % sameRoomList.length : 0;
+      for (let si = 0; si < sampleCap; si++) {
+        const other = sameRoomList[(startOff + si) % sameRoomList.length]!;
         if (other.id === bot.id) continue;
         if (Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z) <= sight * 0.72) {
           const app = getDisplayAppearance(other);
@@ -2545,28 +2628,38 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
     if (bot.team === "crewmate" && (bot.id + tickFrame) % crowdThrottle === 0) {
       // Crewmate bots also notice leftover Shapeshift skin peel evidence on the floor!
-      for (const ev of amongUsRuntime.shiftEvidence) {
+      const evSource = eff ? (shiftEvByRoom.get(curRoom.name) ?? []) : amongUsRuntime.shiftEvidence;
+      const evCap = eff ? Math.min(4, evSource.length) : evSource.length;
+      for (let ei = 0; ei < evCap; ei++) {
+        const ev = evSource[ei]!;
         if (Math.abs(ev.x - bot.pos.x) > 14 || Math.abs(ev.z - bot.pos.z) > 14) continue;
         const dEv = Math.hypot(ev.x - bot.pos.x, ev.z - bot.pos.z);
         if (dEv <= 14) {
-          const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
-          const T = new THREE.Vector3(ev.x, 0.5, ev.z);
-          const dir = T.clone().sub(EYE);
-          if (dEv < 2.8 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, dEv - 0.5))) {
+          TMP_EYE.set(bot.pos.x, 1.5, bot.pos.z);
+          TMP_TGT.set(ev.x, 0.5, ev.z);
+          TMP_DIR.copy(TMP_TGT).sub(TMP_EYE).normalize();
+          if (dEv < 2.8 || !rayBlocked(TMP_EYE, TMP_DIR, Math.max(0.1, dEv - 0.5))) {
             bot.foundShiftEvidence = { room: ev.room, at: amongUsRuntime.clock };
+            if (eff) break;
           }
         }
       }
 
-      for (const b of amongUsRuntime.bodies) {
+      const bodySource = eff ? (activeBodiesByRoom.get(curRoom.name) ?? []) : amongUsRuntime.bodies;
+      const bodyCap = eff ? Math.min(8, bodySource.length) : bodySource.length;
+      let rayB = 0;
+      for (let bi = 0; bi < bodyCap; bi++) {
+        const b = bodySource[bi]!;
         if (b.dissolved || b.reported) continue;
         if (Math.abs(b.x - bot.pos.x) > 28 || Math.abs(b.z - bot.pos.z) > 28) continue;
         const d = Math.hypot(b.x - bot.pos.x, b.z - bot.pos.z);
         if (d <= Math.min(28, sight)) {
-          const EYE = new THREE.Vector3(bot.pos.x, 1.5, bot.pos.z);
-          const T = new THREE.Vector3(b.x, 1.35, b.z);
-          const dir = T.clone().sub(EYE);
-          if (d < 3.2 || !rayBlocked(EYE, dir.normalize(), Math.max(0.1, d - 0.6))) {
+          if (eff && d >= 3.2 && rayB >= 3) continue;
+          if (d >= 3.2) rayB++;
+          TMP_EYE.set(bot.pos.x, 1.5, bot.pos.z);
+          TMP_TGT.set(b.x, 1.35, b.z);
+          TMP_DIR.copy(TMP_TGT).sub(TMP_EYE).normalize();
+          if (d < 3.2 || !rayBlocked(TMP_EYE, TMP_DIR, Math.max(0.1, d - 0.6))) {
             const bodyAge = amongUsRuntime.clock - b.diedAt;
             // Respect the ~5s post-kill report window so kills near bots never instant-report at 0s!
             if (bodyAge < 5.0) {
@@ -2602,14 +2695,32 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
       }
       if (bot.killCd <= 0 && bot.ventId === null) {
-        const prey = sameRoomList.find((a) => a.team !== "impostor" && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 4.6);
+        const preyCap = eff ? Math.min(18, sameRoomList.length) : sameRoomList.length;
+        const pOff = eff && sameRoomList.length > 0 ? (bot.id * 5 + tickFrame) % sameRoomList.length : 0;
+        let prey: AmongUsActor | undefined;
+        for (let pi = 0; pi < preyCap; pi++) {
+          const a = sameRoomList[(pOff + pi) % sameRoomList.length]!;
+          if (a.team !== "impostor" && Math.abs(a.pos.x - bot.pos.x) <= 4.6 && Math.abs(a.pos.z - bot.pos.z) <= 4.6 && Math.hypot(a.pos.x - bot.pos.x, a.pos.z - bot.pos.z) <= 4.6) {
+            prey = a;
+            break;
+          }
+        }
         if (prey) {
           const wRadius = amongUsRuntime.sabotage?.kind === "lights" ? 10 : 22;
-          const witnesses = sameRoomList.filter(
-            (w) => w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < wRadius,
-          ).length;
+          let witnesses = 0;
+          if (!(bot.disguisedAsId !== null && amongUsRuntime.clock < bot.disguiseUntil)) {
+            const wCap = eff ? Math.min(20, sameRoomList.length) : sameRoomList.length;
+            for (let wi = 0; wi < wCap; wi++) {
+              const w = sameRoomList[wi]!;
+              if (w.id !== bot.id && w.id !== prey.id && w.team !== "impostor" && Math.hypot(w.pos.x - bot.pos.x, w.pos.z - bot.pos.z) < wRadius) {
+                witnesses++;
+                if (witnesses > 0) break;
+              }
+            }
+          }
           if (witnesses === 0 || (bot.disguisedAsId !== null && amongUsRuntime.clock < bot.disguiseUntil)) {
-            if (attemptKillActor(bot, prey)) {
+            if (attemptKillActor(bot, prey, eff)) {
+              winDirty = true;
               if (bot.role === "phantom" && bot.abilityCd <= 0) {
                 bot.invisibleUntil = amongUsRuntime.clock + 10;
                 bot.abilityCd = 24;
@@ -2639,7 +2750,8 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       if (bot.doingTaskAtSpot && bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal) {
         bot.doingTaskAtSpot = false;
         bot.tasksDone++;
-        checkWinConditions();
+        if (eff) winDirty = true;
+        else checkWinConditions();
       }
       if (amongUsRuntime.sabotage && bot.team === "crewmate" && (amongUsRuntime.sabotage.kind === "reactor" || amongUsRuntime.sabotage.kind === "o2" || Math.random() < 0.75)) {
         const sab = amongUsRuntime.sabotage;
@@ -2649,24 +2761,12 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, station.x, station.z);
         }
       }
-      const nmBody = amongUsRuntime.bodies.find((b) => !b.dissolved && !b.reported && b.noisemakerLeft > 0);
-      if (bot.route.length === 0 && nmBody && bot.team === "crewmate") {
-        const destRoom = amongUsRuntime.rooms.find((r) => r.name === nmBody.room) ?? curRoom;
-        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, nmBody.x, nmBody.z);
+      if (bot.route.length === 0 && firstNmBody && bot.team === "crewmate") {
+        const destRoom = amongUsRuntime.rooms.find((r) => r.name === firstNmBody!.room) ?? curRoom;
+        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destRoom.id, firstNmBody.x, firstNmBody.z);
       }
-      if (bot.route.length === 0 && bot.team === "impostor" && bot.killCd <= 2.5) {
-        let lonePrey: AmongUsActor | null = null;
-        for (const [, rList] of actorsByRoom) {
-          const nonImps = rList.filter((c) => c.team !== "impostor");
-          if (nonImps.length === 1 && rList.length <= 2) {
-            lonePrey = nonImps[0]!;
-            break;
-          }
-        }
-        if (lonePrey) {
-          const destR = roomObjByActor.get(lonePrey.id) ?? getAmongUsRoomAt(lonePrey.pos.x, lonePrey.pos.z);
-          bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, destR.id, lonePrey.pos.x, lonePrey.pos.z);
-        }
+      if (bot.route.length === 0 && bot.team === "impostor" && bot.killCd <= 2.5 && lonePreyGlobal) {
+        bot.route = buildWaypointRoute(bot.pos.x, bot.pos.z, curRoom.id, lonePreyGlobal.roomId, lonePreyGlobal.x, lonePreyGlobal.z);
       }
       if (bot.route.length === 0) {
         // Pick an actual Task Terminal or Room Center so bots visit real stations!
@@ -2802,8 +2902,11 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     }
   }
 
+  if (winDirty) checkWinConditions();
+
+  const hudInterval = eff && amongUsRuntime.actors.length > 100 ? 0.25 : 0.1;
   amongUsRuntime.hudAccum += dt;
-  if (amongUsRuntime.hudAccum >= 0.1) {
+  if (amongUsRuntime.hudAccum >= hudInterval) {
     amongUsRuntime.hudAccum = 0;
     syncAmongUsHud();
   }
@@ -2932,10 +3035,18 @@ export function syncAmongUsHud() {
       }
     }
   }
+  const eff = useGameStore.getState().amongUsEfficiencyMode;
+  const deadRooms = new Set<string>();
+  const recentDeadIds = new Set<number>();
+  for (const b of amongUsRuntime.bodies) {
+    if (b.dissolved) continue;
+    deadRooms.add(b.room);
+    if (amongUsRuntime.clock - b.diedAt < 14) recentDeadIds.add(b.victimId);
+  }
   const adminRooms = amongUsRuntime.rooms.map((r) => ({
     name: r.name,
     count: commsJammed ? 0 : (roomCountMap.get(r.id) ?? 0),
-    hasDead: !commsJammed && amongUsRuntime.bodies.some((b) => !b.dissolved && b.room === r.name),
+    hasDead: !commsJammed && deadRooms.has(r.name),
   }));
 
   const cameras = amongUsRuntime.cams.map((c, ci) => ({
@@ -2990,7 +3101,8 @@ export function syncAmongUsHud() {
     lightsOut: amongUsRuntime.sabotage?.kind === "lights",
     commsJammed,
     bodies: amongUsRuntime.bodies
-      .filter((b) => !b.dissolved)
+      .filter((b) => !b.dissolved && (!eff || amongUsRuntime.actors.length <= 100 || b.noisemakerLeft > 0))
+      .slice(0, eff ? 24 : 9999)
       .map((b) => ({
         id: b.id,
         colorName: b.colorName,
@@ -3040,14 +3152,17 @@ export function syncAmongUsHud() {
     canTrackId,
     canInspectBodyId,
     canProtectId,
-    vitals: amongUsRuntime.actors.map((a) => ({
-      id: a.id,
-      name: a.colorName,
-      colorName: a.colorName.replace(" (YOU)", ""),
-      colorHex: a.colorHex,
-      alive: a.alive,
-      recentlyDead: !a.alive && amongUsRuntime.bodies.some((b) => b.victimId === a.id && !b.dissolved && amongUsRuntime.clock - b.diedAt < 14),
-    })),
+    vitals:
+      eff && amongUsRuntime.actors.length > 100 && amongUsRuntime.popup?.type !== "vitals" && amongUsRuntime.popup?.type !== "morph"
+        ? []
+        : amongUsRuntime.actors.map((a) => ({
+            id: a.id,
+            name: a.colorName,
+            colorName: a.colorName.replace(" (YOU)", ""),
+            colorHex: a.colorHex,
+            alive: a.alive,
+            recentlyDead: !a.alive && recentDeadIds.has(a.id),
+          })),
     adminRooms,
     cameras,
     crewAliveCount: amongUsRuntime.actors.filter((a) => a.alive && a.team === "crewmate").length,

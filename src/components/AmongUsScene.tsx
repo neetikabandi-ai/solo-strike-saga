@@ -551,6 +551,7 @@ const CROWD_P = new THREE.Vector3();
 const CROWD_S = new THREE.Vector3();
 const CROWD_C = new THREE.Color();
 const CROWD_UP = new THREE.Vector3(0, 1, 0);
+const FLAT_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 
 /** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts up to 1,000 players at 60 FPS! */
 function AmongUsCrowdInstanced() {
@@ -583,7 +584,9 @@ function AmongUsCrowdInstanced() {
       const visible = (actor.alive && (!isPhantomInvis || playerIsImp)) || viewerCanSeeGhost;
       if (!visible || count >= MAX) continue;
 
-      const app = getDisplayAppearance(actor);
+      const hasDisg = actor.disguisedAsId !== null && clockT < actor.disguiseUntil;
+      const dActor = hasDisg ? amongUsRuntime.actors[actor.disguisedAsId!] : null;
+      const hex = dActor ? dActor.colorHex : actor.colorHex;
       const walkPhase = clock.elapsedTime * 11 + actor.id * 1.1;
       const bob = actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
       const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14;
@@ -594,7 +597,7 @@ function AmongUsCrowdInstanced() {
       CROWD_S.set(1.02, 1.0, 0.88);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       bodyRef.current.setMatrixAt(count, CROWD_M);
-      bodyRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
+      bodyRef.current.setColorAt(count, CROWD_C.set(hex));
 
       const sinY = Math.sin(actor.yaw);
       const cosY = Math.cos(actor.yaw);
@@ -604,7 +607,7 @@ function AmongUsCrowdInstanced() {
       CROWD_S.set(1.12, 1.0, 0.72);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       packRef.current.setMatrixAt(count, CROWD_M);
-      packRef.current.setColorAt(count, CROWD_C.set(app.colorHex));
+      packRef.current.setColorAt(count, CROWD_C.set(hex));
 
       // Horizontal curved visor (+Z)
       CROWD_P.set(actor.pos.x + sinY * 0.34, baseY + 1.24, actor.pos.z + cosY * 0.34);
@@ -623,14 +626,14 @@ function AmongUsCrowdInstanced() {
         CROWD_S.set(1, 1, 1);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legLRef.current.setMatrixAt(legCount, CROWD_M);
-        legLRef.current.setColorAt(legCount, CROWD_C.set(app.colorHex));
+        legLRef.current.setColorAt(legCount, CROWD_C.set(hex));
 
         CROWD_P.set(actor.pos.x + cosY * 0.19, baseY + 0.32, actor.pos.z - sinY * 0.19);
         CROWD_EULER.set(-swing, actor.yaw, 0, "YXZ");
         CROWD_VQ.setFromEuler(CROWD_EULER);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legRRef.current.setMatrixAt(legCount, CROWD_M);
-        legRRef.current.setColorAt(legCount, CROWD_C.set(app.colorHex));
+        legRRef.current.setColorAt(legCount, CROWD_C.set(hex));
         legCount++;
       }
 
@@ -682,6 +685,156 @@ function AmongUsCrowdInstanced() {
   );
 }
 
+function AmongUsBodiesInstanced() {
+  const MAX = 600;
+  const torsoRef = useRef<THREE.InstancedMesh>(null);
+  const legRef = useRef<THREE.InstancedMesh>(null);
+  const cutRef = useRef<THREE.InstancedMesh>(null);
+  const shaftRef = useRef<THREE.InstancedMesh>(null);
+  const knobRef = useRef<THREE.InstancedMesh>(null);
+  const acidRef = useRef<THREE.InstancedMesh>(null);
+  const ringRef = useRef<THREE.InstancedMesh>(null);
+
+  const matColored = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45 }), []);
+  const matCut = useMemo(() => new THREE.MeshBasicMaterial({ color: "#991b1b", side: THREE.DoubleSide }), []);
+  const matBone = useMemo(() => new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 }), []);
+  const matAcid = useMemo(() => new THREE.MeshBasicMaterial({ color: "#84cc16", transparent: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false }), []);
+  const matRing = useMemo(() => new THREE.MeshBasicMaterial({ color: "#facc15", transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false }), []);
+  useEffect(() => () => { matColored.dispose(); matCut.dispose(); matBone.dispose(); matAcid.dispose(); matRing.dispose(); }, [matColored, matCut, matBone, matAcid, matRing]);
+
+  useFrame(() => {
+    if (!torsoRef.current || !legRef.current || !cutRef.current || !shaftRef.current || !knobRef.current || !acidRef.current || !ringRef.current) return;
+    let freshC = 0;
+    let legC = 0;
+    let knobC = 0;
+    let acidC = 0;
+    let ringC = 0;
+    CROWD_Q.identity();
+    CROWD_S.set(1, 1, 1);
+
+    for (const b of amongUsRuntime.bodies) {
+      if (b.dissolved) continue;
+      if (!b.viperAcid && freshC < MAX) {
+        CROWD_P.set(b.x, 0.47, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        torsoRef.current.setMatrixAt(freshC, CROWD_M);
+        torsoRef.current.setColorAt(freshC, CROWD_C.set(b.colorHex));
+
+        CROWD_P.set(b.x - 0.18, 0.21, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        legRef.current.setMatrixAt(legC, CROWD_M);
+        legRef.current.setColorAt(legC, CROWD_C.set(b.colorHex));
+        legC++;
+
+        CROWD_P.set(b.x + 0.18, 0.21, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        legRef.current.setMatrixAt(legC, CROWD_M);
+        legRef.current.setColorAt(legC, CROWD_C.set(b.colorHex));
+        legC++;
+
+        CROWD_P.set(b.x, 0.71, b.z);
+        CROWD_M.compose(CROWD_P, FLAT_Q, CROWD_S);
+        cutRef.current.setMatrixAt(freshC, CROWD_M);
+
+        CROWD_P.set(b.x, 0.89, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        shaftRef.current.setMatrixAt(freshC, CROWD_M);
+
+        CROWD_P.set(b.x - 0.08, 1.1, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        knobRef.current.setMatrixAt(knobC++, CROWD_M);
+
+        CROWD_P.set(b.x + 0.08, 1.1, b.z);
+        CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+        knobRef.current.setMatrixAt(knobC++, CROWD_M);
+
+        freshC++;
+      } else if (b.viperAcid && acidC < MAX) {
+        CROWD_P.set(b.x, 0.07, b.z);
+        CROWD_M.compose(CROWD_P, FLAT_Q, CROWD_S);
+        acidRef.current.setMatrixAt(acidC++, CROWD_M);
+      }
+      if (b.noisemakerLeft > 0 && ringC < MAX) {
+        CROWD_P.set(b.x, 0.45, b.z);
+        CROWD_M.compose(CROWD_P, FLAT_Q, CROWD_S);
+        ringRef.current.setMatrixAt(ringC++, CROWD_M);
+      }
+    }
+
+    torsoRef.current.count = cutRef.current.count = shaftRef.current.count = freshC;
+    legRef.current.count = legC;
+    knobRef.current.count = knobC;
+    acidRef.current.count = acidC;
+    ringRef.current.count = ringC;
+    torsoRef.current.instanceMatrix.needsUpdate = true;
+    legRef.current.instanceMatrix.needsUpdate = true;
+    cutRef.current.instanceMatrix.needsUpdate = true;
+    shaftRef.current.instanceMatrix.needsUpdate = true;
+    knobRef.current.instanceMatrix.needsUpdate = true;
+    acidRef.current.instanceMatrix.needsUpdate = true;
+    ringRef.current.instanceMatrix.needsUpdate = true;
+    if (torsoRef.current.instanceColor) torsoRef.current.instanceColor.needsUpdate = true;
+    if (legRef.current.instanceColor) legRef.current.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      <instancedMesh ref={torsoRef} args={[undefined, undefined, MAX]} material={matColored} frustumCulled={false}>
+        <cylinderGeometry args={[0.42, 0.44, 0.48, 10]} />
+      </instancedMesh>
+      <instancedMesh ref={legRef} args={[undefined, undefined, MAX * 2]} material={matColored} frustumCulled={false}>
+        <capsuleGeometry args={[0.14, 0.16, 3, 6]} />
+      </instancedMesh>
+      <instancedMesh ref={cutRef} args={[undefined, undefined, MAX]} material={matCut} frustumCulled={false}>
+        <circleGeometry args={[0.38, 10]} />
+      </instancedMesh>
+      <instancedMesh ref={shaftRef} args={[undefined, undefined, MAX]} material={matBone} frustumCulled={false}>
+        <cylinderGeometry args={[0.09, 0.09, 0.44, 6]} />
+      </instancedMesh>
+      <instancedMesh ref={knobRef} args={[undefined, undefined, MAX * 2]} material={matBone} frustumCulled={false}>
+        <sphereGeometry args={[0.11, 6, 6]} />
+      </instancedMesh>
+      <instancedMesh ref={acidRef} args={[undefined, undefined, MAX]} material={matAcid} frustumCulled={false}>
+        <circleGeometry args={[1.25, 12]} />
+      </instancedMesh>
+      <instancedMesh ref={ringRef} args={[undefined, undefined, MAX]} material={matRing} frustumCulled={false}>
+        <ringGeometry args={[1.5, 2.5, 16]} />
+      </instancedMesh>
+    </group>
+  );
+}
+
+function AmongUsFootprintsInstanced() {
+  const MAX = 256;
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ef4444", transparent: true, opacity: 0.8, side: THREE.DoubleSide, toneMapped: false }), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+
+  useFrame(() => {
+    if (!meshRef.current) return;
+    let c = 0;
+    CROWD_S.set(1, 1, 1);
+    const fps = amongUsRuntime.footprints;
+    const start = Math.max(0, fps.length - MAX);
+    for (let i = start; i < fps.length; i++) {
+      const fp = fps[i]!;
+      CROWD_P.set(fp.x, 0.06, fp.z);
+      CROWD_EULER.set(-Math.PI / 2, 0, fp.yaw);
+      CROWD_Q.setFromEuler(CROWD_EULER);
+      CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
+      meshRef.current.setMatrixAt(c++, CROWD_M);
+    }
+    meshRef.current.count = c;
+    meshRef.current.instanceMatrix.needsUpdate = true;
+  });
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, MAX]} material={mat} frustumCulled={false}>
+      <planeGeometry args={[0.38, 0.65]} />
+    </instancedMesh>
+  );
+}
+
 const MAX_CROWD_PLATES = 20;
 
 /** Renders crisp occluded nameplates for the closest 20 visible crewmates even in 1,000-player lobbies! */
@@ -699,6 +852,7 @@ function NearbyCrowdNameplates() {
   useFrame(({ clock }) => {
     const vNow = amongUsRuntime.actors[0];
     if (!vNow) return;
+    const eff = useGameStore.getState().amongUsEfficiencyMode;
     const clockT = amongUsRuntime.clock;
     const playerIsImp = vNow.team === "impostor";
     const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow.alive && !playerIsImp;
@@ -717,7 +871,7 @@ function NearbyCrowdNameplates() {
       const dist = Math.hypot(dx, dz);
       if (dist > maxD) continue;
 
-      if (dist >= 2.6) {
+      if (!eff && dist >= 2.6) {
         NP_EYE.set(vNow.pos.x, 1.65, vNow.pos.z);
         NP_T.set(actor.pos.x, 1.65, actor.pos.z);
         NP_DIR.copy(NP_T).sub(NP_EYE).normalize();
@@ -733,14 +887,20 @@ function NearbyCrowdNameplates() {
     candidates.sort((u, v) => u.dist - v.dist);
     const cache = texCacheRef.current;
 
-    for (let i = 0; i < MAX_CROWD_PLATES; i++) {
-      const sp = spriteRefs.current[i];
-      if (!sp) continue;
-      const c = candidates[i];
-      if (!c) {
-        sp.visible = false;
-        continue;
+    let shown = 0;
+    let rayBudget = 0;
+    for (let ci = 0; ci < candidates.length && shown < MAX_CROWD_PLATES; ci++) {
+      const c = candidates[ci]!;
+      if (eff && c.dist >= 2.6) {
+        if (rayBudget >= 32) break;
+        rayBudget++;
+        NP_EYE.set(vNow.pos.x, 1.65, vNow.pos.z);
+        NP_T.set(c.actor.pos.x, 1.65, c.actor.pos.z);
+        NP_DIR.copy(NP_T).sub(NP_EYE).normalize();
+        if (rayBlocked(NP_EYE, NP_DIR, c.dist - 0.6)) continue;
       }
+      const sp = spriteRefs.current[shown++];
+      if (!sp) continue;
       const key = `${c.app.name}|${c.app.colorHex}|${c.isImpAlly ? 1 : 0}`;
       let tex = cache.get(key);
       if (!tex) {
@@ -761,6 +921,10 @@ function NearbyCrowdNameplates() {
       }
       sp.position.set(c.actor.pos.x, c.y, c.actor.pos.z);
       sp.visible = true;
+    }
+    for (let i = shown; i < MAX_CROWD_PLATES; i++) {
+      const sp = spriteRefs.current[i];
+      if (sp) sp.visible = false;
     }
   });
 
@@ -783,6 +947,7 @@ function NearbyCrowdNameplates() {
 export function AmongUsScene() {
   const battleMode = useGameStore((s) => s.battleMode);
   const auState = useGameStore((s) => s.amongUsState);
+  const efficiencyMode = useGameStore((s) => s.amongUsEfficiencyMode);
 
   useFrame(({ scene }) => {
     if (useGameStore.getState().battleMode !== "amongus") return;
@@ -926,8 +1091,11 @@ export function AmongUsScene() {
         </group>
       ))}
 
-      {/* Dead Bodies */}
-      {(auState?.bodies ?? []).map((b) => (
+      {/* Dead Bodies (Batched InstancedMesh in Efficiency Mode for 60 FPS with hundreds of bodies) */}
+      {efficiencyMode ? (
+        <AmongUsBodiesInstanced />
+      ) : (
+        (auState?.bodies ?? []).map((b) => (
         <group key={b.id} position={[b.x, 0.25, b.z]}>
           {b.stage === "fresh" ? (
             <>
@@ -986,7 +1154,8 @@ export function AmongUsScene() {
             </group>
           )}
         </group>
-      ))}
+        ))
+      )}
 
       {/* Neutral Shapeshift Morph Sign (shows somebody shapeshifted here recently, without revealing colors) */}
       {amongUsRuntime.shiftEvidence.map((ev) => (
@@ -1008,11 +1177,15 @@ export function AmongUsScene() {
 
       {/* Detective Glowing Killer Footprints */}
       {isDetective &&
-        amongUsRuntime.footprints.map((fp, i) => (
-          <mesh key={i} position={[fp.x, 0.06, fp.z]} rotation={[-Math.PI / 2, 0, fp.yaw]}>
-            <planeGeometry args={[0.38, 0.65]} />
-            <meshBasicMaterial color="#ef4444" transparent opacity={0.8} side={THREE.DoubleSide} toneMapped={false} />
-          </mesh>
+        (efficiencyMode ? (
+          <AmongUsFootprintsInstanced />
+        ) : (
+          amongUsRuntime.footprints.map((fp, i) => (
+            <mesh key={i} position={[fp.x, 0.06, fp.z]} rotation={[-Math.PI / 2, 0, fp.yaw]}>
+              <planeGeometry args={[0.38, 0.65]} />
+              <meshBasicMaterial color="#ef4444" transparent opacity={0.8} side={THREE.DoubleSide} toneMapped={false} />
+            </mesh>
+          ))
         ))}
 
       {/* Role Ability VFX */}

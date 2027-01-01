@@ -2054,6 +2054,14 @@ export function HUD() {
                     >
                       Confirm Ejects: {s.amongUsConfirmEjects ? "ON" : "OFF"}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsEfficiencyMode(!s.amongUsEfficiencyMode); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsEfficiencyMode ? "bg-lime-400 text-black" : "bg-slate-800 text-slate-400"}`}
+                      title="Instance bodies & footprints + optimize crowd AI & raycasts for 60 FPS in 1000-player games"
+                    >
+                      ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON" : "OFF"}
+                    </button>
                   </div>
                 </div>
                 <div className="rounded bg-slate-900/90 p-2">
@@ -2912,6 +2920,17 @@ export function HUD() {
                       </button>
                     ))}
                   </div>
+                </div>
+                <div className="pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => { sound.uiClick(); s.setAmongUsEfficiencyMode(!s.amongUsEfficiencyMode); }}
+                    className={`w-full rounded py-1.5 text-[11px] font-black ${
+                      s.amongUsEfficiencyMode ? "bg-lime-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON (60 FPS Instancing & Fast AI)" : "OFF (Full Detail)"}
+                  </button>
                 </div>
               </div>
             ) : (
