@@ -158,6 +158,8 @@ export type AmongUsHudState = {
   doorCd: number;
   meetingsLeft: number;
   meetingCd: number;
+  noReporting: boolean;
+  noTasks: boolean;
   disguisedAs: { name: string; colorName: string; colorHex: string } | null;
   trackedTarget: { name: string; colorHex: string; room: string; dist: number; angle: number; left: number } | null;
   tasks: AmongUsTaskHud[];
@@ -495,6 +497,8 @@ type GameState = Data & {
   amongUsVisualTasks: boolean;
   amongUsConfirmEjects: boolean;
   amongUsEfficiencyMode: boolean;
+  amongUsNoReporting: boolean;
+  amongUsNoTasks: boolean;
   amongUsKillCd: number;
   amongUsSpeed: number;
   amongUsRoleCounts: AmongUsRoleCounts;
@@ -506,6 +510,8 @@ type GameState = Data & {
   setAmongUsVisualTasks: (v: boolean) => void;
   setAmongUsConfirmEjects: (v: boolean) => void;
   setAmongUsEfficiencyMode: (v: boolean) => void;
+  setAmongUsNoReporting: (v: boolean) => void;
+  setAmongUsNoTasks: (v: boolean) => void;
   setAmongUsKillCd: (sec: number) => void;
   setAmongUsSpeed: (mul: number) => void;
   setAmongUsRoleCount: (role: AmongUsCustomizableRole, count: number) => void;
@@ -827,6 +833,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   amongUsVisualTasks: true,
   amongUsConfirmEjects: true,
   amongUsEfficiencyMode: true,
+  amongUsNoReporting: false,
+  amongUsNoTasks: false,
   amongUsKillCd: 18,
   amongUsSpeed: 1,
   amongUsRoleCounts: { ...DEFAULT_AMONGUS_ROLE_COUNTS },
@@ -855,6 +863,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   setAmongUsVisualTasks: (amongUsVisualTasks) => set({ amongUsVisualTasks }),
   setAmongUsConfirmEjects: (amongUsConfirmEjects) => set({ amongUsConfirmEjects }),
   setAmongUsEfficiencyMode: (amongUsEfficiencyMode) => set({ amongUsEfficiencyMode }),
+  setAmongUsNoReporting: (amongUsNoReporting) => set({ amongUsNoReporting }),
+  setAmongUsNoTasks: (amongUsNoTasks) => set({ amongUsNoTasks }),
   setAmongUsKillCd: (amongUsKillCd) => set({ amongUsKillCd }),
   setAmongUsSpeed: (amongUsSpeed) => set({ amongUsSpeed }),
   setAmongUsRoleCount: (role, count) =>

@@ -483,14 +483,29 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
           </div>
           <div className="flex-1">
             <div className="mb-0.5 flex justify-between text-[10px] font-bold text-slate-300">
-              <span>{au.commsJammed ? "📡 COMMS JAMMED" : `TOTAL TASKS (${au.globalTasksDone}/${au.globalTasksTotal})`}</span>
-              <span>{au.crewAliveCount} Crew · {au.impostorAliveCount} Imp</span>
+              <span>
+                {au.noTasks
+                  ? "🚫 NO TASKS MODE · Task Win OFF"
+                  : au.commsJammed
+                    ? "📡 COMMS JAMMED"
+                    : `TOTAL TASKS (${au.globalTasksDone}/${au.globalTasksTotal})`}
+              </span>
+              <span>
+                {au.crewAliveCount} Crew · {au.impostorAliveCount} Imp
+                {au.noReporting ? ` · 🔇 ${au.meetingsLeft}/2 Mtgs` : ""}
+              </span>
             </div>
             <div className="h-3 overflow-hidden rounded-full border border-white/15 bg-black/70">
-              <div
-                className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
-                style={{ width: `${au.commsJammed ? 0 : Math.min(100, (au.globalTasksDone / Math.max(1, au.globalTasksTotal)) * 100)}%` }}
-              />
+              {au.noTasks ? (
+                <div className="h-full w-full bg-rose-950/80 text-center text-[8px] font-black leading-3 tracking-wider text-rose-200">
+                  VOTE OUT IMPOSTORS TO WIN
+                </div>
+              ) : (
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
+                  style={{ width: `${au.commsJammed ? 0 : Math.min(100, (au.globalTasksDone / Math.max(1, au.globalTasksTotal)) * 100)}%` }}
+                />
+              )}
             </div>
           </div>
           <button
@@ -533,16 +548,31 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
       {/* Left Task Checklist Panel */}
       <div className="pointer-events-none fixed left-3 top-20 z-20 hidden w-56 rounded-xl border border-slate-600/50 bg-slate-950/88 p-3 text-xs text-white shadow-xl sm:block">
         <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-300">
-          {au.team === "impostor" ? "🕵️ Fake Tasks & Targets" : "📋 Assigned Tasks"}
+          {au.noTasks
+            ? "🚫 No Tasks Mode"
+            : au.team === "impostor"
+              ? "🕵️ Fake Tasks & Targets"
+              : "📋 Assigned Tasks"}
         </div>
-        <div className="space-y-1.5">
-          {au.tasks.map((t) => (
-            <div key={t.id} className={`flex items-center justify-between text-[11px] font-semibold ${t.done ? "text-emerald-400 line-through" : "text-slate-200"}`}>
-              <span>{t.done ? "✓" : "○"} {t.label}</span>
-              <span className="text-[9px] text-slate-400">{t.room}</span>
-            </div>
-          ))}
-        </div>
+        {au.noTasks ? (
+          <div className="text-[11px] font-semibold text-rose-200">
+            Crewmates cannot win by completing tasks. Call meetings &amp; eject all Impostors!
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {au.tasks.map((t) => (
+              <div key={t.id} className={`flex items-center justify-between text-[11px] font-semibold ${t.done ? "text-emerald-400 line-through" : "text-slate-200"}`}>
+                <span>{t.done ? "✓" : "○"} {t.label}</span>
+                <span className="text-[9px] text-slate-400">{t.room}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {au.noReporting && (
+          <div className="mt-2 rounded border border-amber-400/40 bg-amber-950/60 px-2 py-1 text-[10px] font-bold text-amber-200">
+            🔇 Body Reporting OFF · {au.meetingsLeft}/2 Meetings Left
+          </div>
+        )}
         {au.team === "impostor" && au.impostorPartners.length > 1 && (
           <div className="mt-2.5 border-t border-white/10 pt-2">
             <div className="text-[9px] font-black uppercase text-rose-400">Fellow Impostors</div>
@@ -568,7 +598,7 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
               onClick={() => triggerPlayerAmongUsAction("task")}
               className="rounded-xl bg-cyan-400 px-3.5 py-2 font-black text-black shadow active:scale-95"
             >
-              {au.canFixSabotageSlot ? "🔧 [F] Repair Sabotage" : au.canEmergency ? "🚨 [F] Call Meeting" : au.canAdmin ? "🗺 [F] Admin Table" : au.canCameras ? "📷 [F] Security Cams" : "⚙ [F] Open Task"}
+              {au.canFixSabotageSlot ? "🔧 [F] Repair Sabotage" : au.canEmergency ? `🚨 [F] Call Meeting (${au.meetingsLeft} left)` : au.canAdmin ? "🗺 [F] Admin Table" : au.canCameras ? "📷 [F] Security Cams" : "⚙ [F] Open Task"}
             </button>
           )}
 

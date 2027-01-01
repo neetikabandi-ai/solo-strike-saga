@@ -2062,6 +2062,22 @@ export function HUD() {
                     >
                       ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON" : "OFF"}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsNoReporting(!s.amongUsNoReporting); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsNoReporting ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-400"}`}
+                      title="Disable body reports; only Emergency Meetings in Cafeteria/Lobby can be called (max 2)"
+                    >
+                      🔇 No Reporting: {s.amongUsNoReporting ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsNoTasks(!s.amongUsNoTasks); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsNoTasks ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-400"}`}
+                      title="Crewmates cannot win by completing tasks"
+                    >
+                      🚫 No Tasks: {s.amongUsNoTasks ? "ON" : "OFF"}
+                    </button>
                   </div>
                 </div>
                 <div className="rounded bg-slate-900/90 p-2">
@@ -2921,7 +2937,7 @@ export function HUD() {
                     ))}
                   </div>
                 </div>
-                <div className="pt-1 border-t border-white/10">
+                <div className="pt-1 border-t border-white/10 space-y-1.5">
                   <button
                     type="button"
                     onClick={() => { sound.uiClick(); s.setAmongUsEfficiencyMode(!s.amongUsEfficiencyMode); }}
@@ -2931,6 +2947,26 @@ export function HUD() {
                   >
                     ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON (60 FPS Instancing & Fast AI)" : "OFF (Full Detail)"}
                   </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsNoReporting(!s.amongUsNoReporting); }}
+                      className={`rounded py-1.5 text-[10px] font-black ${
+                        s.amongUsNoReporting ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      🔇 No Reporting: {s.amongUsNoReporting ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsNoTasks(!s.amongUsNoTasks); }}
+                      className={`rounded py-1.5 text-[10px] font-black ${
+                        s.amongUsNoTasks ? "bg-rose-500 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                      }`}
+                    >
+                      🚫 No Tasks: {s.amongUsNoTasks ? "ON" : "OFF"}
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
