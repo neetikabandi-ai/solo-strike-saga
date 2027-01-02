@@ -305,6 +305,7 @@ export type AmongUsActor = {
   ventStayLeft: number;
   ventCd: number;
   killCd: number;
+  kills: number;
   abilityCd: number;
   visualPulseUntil: number;
   visualKind: "medbay" | "weapons" | null;
@@ -1253,6 +1254,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
       ventStayLeft: 0,
       ventCd: 0,
       killCd: st.amongUsKillCd * 0.75,
+      kills: 0,
       abilityCd: 6,
       visualPulseUntil: -1,
       visualKind: null,
@@ -1490,6 +1492,7 @@ export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor, def
   }
 
   killer.killCd = useGameStore.getState().amongUsKillCd;
+  killer.kills++;
   target.alive = false;
   target.moving = false;
   target.route = [];
@@ -3058,6 +3061,11 @@ export function syncAmongUsHud() {
   let totalAliveCount = 0;
   let totalImpostorCount = 0;
   const impostorsSample: AmongUsActor[] = [];
+  const topImps: AmongUsActor[] = [];
+  let playerKillRank = 1;
+  const impCompare = (a: AmongUsActor, b: AmongUsActor) =>
+    b.kills - a.kills || (b.isPlayer ? 1 : 0) - (a.isPlayer ? 1 : 0) || (b.alive ? 1 : 0) - (a.alive ? 1 : 0) || a.id - b.id;
+
   for (const a of amongUsRuntime.actors) {
     if (a.alive) {
       totalAliveCount++;
@@ -3066,8 +3074,18 @@ export function syncAmongUsHud() {
     }
     if (a.team === "impostor") {
       totalImpostorCount++;
-      if (p.team === "impostor" && (a.isPlayer || impostorsSample.length < 60)) {
-        impostorsSample.push(a);
+      if (p.team === "impostor") {
+        if (a.isPlayer || impostorsSample.length < 60) {
+          impostorsSample.push(a);
+        }
+        if (!a.isPlayer && impCompare(a, p) < 0) {
+          playerKillRank++;
+        }
+        if (topImps.length < 8 || impCompare(a, topImps[topImps.length - 1]!) < 0) {
+          topImps.push(a);
+          topImps.sort(impCompare);
+          if (topImps.length > 8) topImps.pop();
+        }
       }
     }
     if (a.team === "crewmate") {
@@ -3226,6 +3244,31 @@ export function syncAmongUsHud() {
       }))
     : [];
 
+  const impostorLeaderboard = p.team === "impostor"
+    ? topImps.map((a, idx) => ({
+        id: a.id,
+        rank: idx + 1,
+        name: a.colorName,
+        colorHex: a.colorHex,
+        roleName: AMONGUS_ROLE_INFO[a.role].name,
+        kills: a.kills,
+        alive: a.alive,
+        isSelf: a.isPlayer,
+      }))
+    : [];
+  if (p.team === "impostor" && !impostorLeaderboard.some((r) => r.isSelf)) {
+    impostorLeaderboard.push({
+      id: p.id,
+      rank: playerKillRank,
+      name: p.colorName,
+      colorHex: p.colorHex,
+      roleName: AMONGUS_ROLE_INFO[p.role].name,
+      kills: p.kills,
+      alive: p.alive,
+      isSelf: true,
+    });
+  }
+
   const curRoomObj = getAmongUsRoomAt(p.pos.x, p.pos.z);
   const disguiseTarget = p.disguisedAsId !== null && amongUsRuntime.clock < p.disguiseUntil ? amongUsRuntime.actors[p.disguisedAsId] : null;
   const hudState: AmongUsHudState = {
@@ -3237,6 +3280,7 @@ export function syncAmongUsHud() {
     alive: p.alive,
     roleBannerLeft: amongUsRuntime.roleBannerLeft,
     impostorPartners,
+    impostorLeaderboard,
     totalImpostorCount,
     playerNormX: THREE.MathUtils.clamp((p.pos.x + amongUsRuntime.halfW) / (amongUsRuntime.halfW * 2), 0, 1),
     playerNormZ: THREE.MathUtils.clamp((p.pos.z + amongUsRuntime.halfD) / (amongUsRuntime.halfD * 2), 0, 1),

@@ -551,45 +551,88 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
         )}
       </div>
 
-      {/* Left Task Checklist Panel */}
-      <div className="pointer-events-none fixed left-3 top-20 z-20 hidden w-56 rounded-xl border border-slate-600/50 bg-slate-950/88 p-3 text-xs text-white shadow-xl sm:block">
-        <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-300">
-          {au.noTasks
-            ? "🚫 No Tasks Mode"
-            : au.team === "impostor"
-              ? "🕵️ Fake Tasks & Targets"
-              : "📋 Assigned Tasks"}
-        </div>
-        {au.noTasks ? (
-          <div className="text-[11px] font-semibold text-rose-200">
-            Crewmates cannot win by completing tasks. Call meetings &amp; eject all Impostors!
+      {/* Left Task Checklist & Impostor Kill Leaderboard */}
+      <div className="pointer-events-none fixed left-3 top-20 z-20 flex w-60 flex-col gap-2 text-xs text-white">
+        <div className="hidden rounded-xl border border-slate-600/50 bg-slate-950/88 p-3 shadow-xl sm:block">
+          <div className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-cyan-300">
+            {au.noTasks
+              ? "🚫 No Tasks Mode"
+              : au.team === "impostor"
+                ? "🕵️ Fake Tasks & Targets"
+                : "📋 Assigned Tasks"}
           </div>
-        ) : (
-          <div className="space-y-1.5">
-            {au.tasks.map((t) => (
-              <div key={t.id} className={`flex items-center justify-between text-[11px] font-semibold ${t.done ? "text-emerald-400 line-through" : "text-slate-200"}`}>
-                <span>{t.done ? "✓" : "○"} {t.label}</span>
-                <span className="text-[9px] text-slate-400">{t.room}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        {au.noReporting && (
-          <div className="mt-2 rounded border border-amber-400/40 bg-amber-950/60 px-2 py-1 text-[10px] font-bold text-amber-200">
-            🔇 Body Reporting OFF · {au.meetingsLeft}/2 Meetings Left
-          </div>
-        )}
-        {au.team === "impostor" && au.impostorPartners.length > 1 && (
-          <div className="mt-2.5 border-t border-white/10 pt-2">
-            <div className="text-[9px] font-black uppercase text-rose-400">Fellow Impostors</div>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              {au.impostorPartners
-                .filter((x) => !x.isSelf)
-                .map((x) => (
-                  <span key={x.id} className="rounded bg-rose-950/80 px-1.5 py-0.5 text-[10px] font-bold" style={{ color: x.colorHex }}>
-                    {x.name} ({x.roleName})
+          {au.noTasks ? (
+            <div className="text-[11px] font-semibold text-rose-200">
+              Crewmates cannot win by completing tasks. Call meetings &amp; eject all Impostors!
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {au.tasks.map((t) => (
+                <div key={t.id} className={`flex items-center justify-between text-[11px] font-semibold ${t.done ? "text-emerald-400 line-through" : "text-slate-200"}`}>
+                  <span>{t.done ? "✓" : "○"} {t.label}</span>
+                  <span className="text-[9px] text-slate-400">{t.room}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {au.noReporting && (
+            <div className="mt-2 rounded border border-amber-400/40 bg-amber-950/60 px-2 py-1 text-[10px] font-bold text-amber-200">
+              🔇 Body Reporting OFF · {au.meetingsLeft}/2 Meetings Left
+            </div>
+          )}
+          {au.team === "impostor" && au.impostorPartners.length > 1 && (
+            <div className="mt-2.5 border-t border-white/10 pt-2">
+              <div className="text-[9px] font-black uppercase text-rose-400">Fellow Impostors</div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {au.impostorPartners
+                  .filter((x) => !x.isSelf)
+                  .slice(0, 8)
+                  .map((x) => (
+                    <span key={x.id} className="rounded bg-rose-950/80 px-1.5 py-0.5 text-[10px] font-bold" style={{ color: x.colorHex }}>
+                      {x.name} ({x.roleName})
+                    </span>
+                  ))}
+                {au.totalImpostorCount > 9 && (
+                  <span className="px-1 py-0.5 text-[9px] font-bold text-slate-400">
+                    +{au.totalImpostorCount - 9} more
                   </span>
-                ))}
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {au.team === "impostor" && au.impostorLeaderboard.length > 0 && (
+          <div className="rounded-xl border border-rose-500/45 bg-slate-950/90 p-3 shadow-xl backdrop-blur-xs">
+            <div className="mb-1.5 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-rose-400">
+              <span>🏆 Impostor Kills</span>
+              <span className="text-[9px] text-slate-400">{au.totalImpostorCount} Total</span>
+            </div>
+            <div className="space-y-1">
+              {au.impostorLeaderboard.map((row) => (
+                <div
+                  key={row.id}
+                  className={`flex items-center justify-between gap-1.5 rounded-lg px-2 py-1 text-[11px] ${
+                    row.isSelf
+                      ? "border border-amber-400/50 bg-amber-950/45 font-black"
+                      : "bg-slate-900/80 font-semibold"
+                  } ${!row.alive ? "opacity-55" : ""}`}
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className={`w-5 text-[10px] font-black ${row.rank <= 3 ? "text-amber-300" : "text-slate-400"}`}>
+                      #{row.rank}
+                    </span>
+                    <LiteCrewBadge colorHex={row.colorHex} dead={!row.alive} size={13} />
+                    <div className="min-w-0 leading-tight">
+                      <div className="truncate text-[11px] text-white">{row.name}</div>
+                      <div className="text-[9px] font-bold text-rose-300">{row.roleName}</div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-black text-rose-300">
+                    {row.kills} 🗡
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}

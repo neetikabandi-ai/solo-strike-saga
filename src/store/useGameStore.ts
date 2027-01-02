@@ -144,6 +144,7 @@ export type AmongUsHudState = {
   alive: boolean;
   roleBannerLeft: number;
   impostorPartners: { id: number; name: string; colorHex: string; roleName: string; isSelf: boolean }[];
+  impostorLeaderboard: { id: number; rank: number; name: string; colorHex: string; roleName: string; kills: number; alive: boolean; isSelf: boolean }[];
   totalImpostorCount: number;
   playerNormX: number;
   playerNormZ: number;
