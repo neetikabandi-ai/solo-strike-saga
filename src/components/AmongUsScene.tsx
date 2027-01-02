@@ -552,10 +552,20 @@ const CROWD_S = new THREE.Vector3();
 const CROWD_C = new THREE.Color();
 const CROWD_UP = new THREE.Vector3(0, 1, 0);
 const FLAT_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+const COLOR_OBJ_CACHE = new Map<string, THREE.Color>();
+function getCachedColor(hex: string): THREE.Color {
+  let c = COLOR_OBJ_CACHE.get(hex);
+  if (!c) {
+    if (COLOR_OBJ_CACHE.size > 12000) COLOR_OBJ_CACHE.clear();
+    c = new THREE.Color(hex);
+    COLOR_OBJ_CACHE.set(hex, c);
+  }
+  return c;
+}
 
-/** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts up to 10,000 players! */
-function AmongUsCrowdInstanced() {
-  const MAX = 10000;
+/** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts (650 closest + Lambert low-poly in High Efficiency Mode!) */
+function AmongUsCrowdInstanced({ hiEff }: { hiEff: boolean }) {
+  const MAX = hiEff ? 650 : 10000;
   const bodyRef = useRef<THREE.InstancedMesh>(null);
   const packRef = useRef<THREE.InstancedMesh>(null);
   const visorRef = useRef<THREE.InstancedMesh>(null);
@@ -563,8 +573,20 @@ function AmongUsCrowdInstanced() {
   const legRRef = useRef<THREE.InstancedMesh>(null);
   const impTagRef = useRef<THREE.InstancedMesh>(null);
 
-  const matSuit = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.38, metalness: 0.12 }), []);
-  const matVisor = useMemo(() => new THREE.MeshStandardMaterial({ color: "#7dd3fc", emissive: "#0ea5e9", emissiveIntensity: 0.28, roughness: 0.15, metalness: 0.3 }), []);
+  const matSuit = useMemo(
+    () =>
+      hiEff
+        ? new THREE.MeshLambertMaterial({ color: "#ffffff" })
+        : new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.38, metalness: 0.12 }),
+    [hiEff],
+  );
+  const matVisor = useMemo(
+    () =>
+      hiEff
+        ? new THREE.MeshLambertMaterial({ color: "#7dd3fc", emissive: "#0ea5e9", emissiveIntensity: 0.25 })
+        : new THREE.MeshStandardMaterial({ color: "#7dd3fc", emissive: "#0ea5e9", emissiveIntensity: 0.28, roughness: 0.15, metalness: 0.3 }),
+    [hiEff],
+  );
   const matImpTag = useMemo(() => new THREE.MeshBasicMaterial({ color: "#ef4444", toneMapped: false }), []);
   useEffect(() => () => { matSuit.dispose(); matVisor.dispose(); matImpTag.dispose(); }, [matSuit, matVisor, matImpTag]);
 
@@ -573,12 +595,44 @@ function AmongUsCrowdInstanced() {
     const vNow = amongUsRuntime.actors[0];
     const clockT = amongUsRuntime.clock;
     const playerIsImp = vNow?.team === "impostor";
-    const eff = useGameStore.getState().amongUsEfficiencyMode;
+    const st = useGameStore.getState();
+    const eff = st.amongUsEfficiencyMode || hiEff;
     const hugeCrowd = eff && amongUsRuntime.actors.length > 1000;
     const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow?.alive && !playerIsImp;
-    const maxCull = hugeCrowd ? (dark ? 18 : amongUsRuntime.arena === "mini_backrooms" ? 175 : 225) : 9999;
     const vx = vNow?.pos.x ?? 0;
     const vz = vNow?.pos.z ?? 0;
+
+    // Zero-alloc distance-band cutoff in High Efficiency Mode so we only render up to 650 nearest players
+    let cutSq = 99999999;
+    if (hiEff) {
+      const capSq = dark ? 256 : 9025; // 16m dark, 95m normal
+      if (amongUsRuntime.actors.length > MAX) {
+        let c12 = 0;
+        let c24 = 0;
+        let c48 = 0;
+        const actors = amongUsRuntime.actors;
+        for (let i = 1; i < actors.length; i++) {
+          const a = actors[i]!;
+          if (a.ventId !== null) continue;
+          const isPh = clockT < a.invisibleUntil;
+          const vis = (a.alive && (!isPh || playerIsImp)) || (!a.alive && (!vNow || !vNow.alive));
+          if (!vis) continue;
+          const dx = a.pos.x - vx;
+          const dz = a.pos.z - vz;
+          const dSq = dx * dx + dz * dz;
+          if (dSq <= 144) c12++;
+          if (dSq <= 576) c24++;
+          if (dSq <= 2304) c48++;
+        }
+        cutSq = c12 >= MAX ? 144 : c24 >= MAX ? 576 : c48 >= MAX ? 2304 : capSq;
+        if (dark && cutSq > 256) cutSq = 256;
+      } else {
+        cutSq = capSq;
+      }
+    }
+
+    const maxCull = hugeCrowd ? (dark ? 18 : amongUsRuntime.arena === "mini_backrooms" ? 175 : 225) : 9999;
+    const legAnimRange = hiEff ? 28 : 55;
     let count = 0;
     let legCount = 0;
     let tagCount = 0;
@@ -591,12 +645,17 @@ function AmongUsCrowdInstanced() {
       if (!visible || count >= MAX) continue;
       const dxV = actor.pos.x - vx;
       const dzV = actor.pos.z - vz;
-      if (hugeCrowd && (Math.abs(dxV) > maxCull || Math.abs(dzV) > maxCull)) continue;
+      if (hiEff) {
+        if (dxV * dxV + dzV * dzV > cutSq) continue;
+      } else if (hugeCrowd && (Math.abs(dxV) > maxCull || Math.abs(dzV) > maxCull)) {
+        continue;
+      }
 
       const hasDisg = actor.disguisedAsId !== null && clockT < actor.disguiseUntil;
       const dActor = hasDisg ? amongUsRuntime.actors[actor.disguisedAsId!] : null;
       const hex = dActor ? dActor.colorHex : actor.colorHex;
-      const farAnim = hugeCrowd && (Math.abs(dxV) > 55 || Math.abs(dzV) > 55);
+      const colObj = getCachedColor(hex);
+      const farAnim = (hiEff || hugeCrowd) && (Math.abs(dxV) > legAnimRange || Math.abs(dzV) > legAnimRange);
       const walkPhase = clock.elapsedTime * 11 + actor.id * 1.1;
       const bob = !farAnim && actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
       const baseY = actor.alive ? bob : 0.45 + (farAnim ? 0 : Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14);
@@ -607,7 +666,7 @@ function AmongUsCrowdInstanced() {
       CROWD_S.set(1.02, 1.0, 0.88);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       bodyRef.current.setMatrixAt(count, CROWD_M);
-      bodyRef.current.setColorAt(count, CROWD_C.set(hex));
+      bodyRef.current.setColorAt(count, colObj);
 
       const sinY = Math.sin(actor.yaw);
       const cosY = Math.cos(actor.yaw);
@@ -617,7 +676,7 @@ function AmongUsCrowdInstanced() {
       CROWD_S.set(1.12, 1.0, 0.72);
       CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
       packRef.current.setMatrixAt(count, CROWD_M);
-      packRef.current.setColorAt(count, CROWD_C.set(hex));
+      packRef.current.setColorAt(count, colObj);
 
       // Horizontal curved visor (+Z)
       CROWD_P.set(actor.pos.x + sinY * 0.34, baseY + 1.24, actor.pos.z + cosY * 0.34);
@@ -640,7 +699,7 @@ function AmongUsCrowdInstanced() {
         CROWD_S.set(1, 1, 1);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legLRef.current.setMatrixAt(legCount, CROWD_M);
-        legLRef.current.setColorAt(legCount, CROWD_C.set(hex));
+        legLRef.current.setColorAt(legCount, colObj);
 
         if (swing !== 0) {
           CROWD_EULER.set(-swing, actor.yaw, 0, "YXZ");
@@ -649,7 +708,7 @@ function AmongUsCrowdInstanced() {
         CROWD_P.set(actor.pos.x + cosY * 0.19, baseY + 0.32, actor.pos.z - sinY * 0.19);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legRRef.current.setMatrixAt(legCount, CROWD_M);
-        legRRef.current.setColorAt(legCount, CROWD_C.set(hex));
+        legRRef.current.setColorAt(legCount, colObj);
         legCount++;
       }
 
@@ -680,19 +739,19 @@ function AmongUsCrowdInstanced() {
   return (
     <group>
       <instancedMesh ref={bodyRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <capsuleGeometry args={[0.42, 0.62, 4, 10]} />
+        <capsuleGeometry args={hiEff ? [0.42, 0.62, 2, 6] : [0.42, 0.62, 4, 10]} />
       </instancedMesh>
       <instancedMesh ref={packRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <capsuleGeometry args={[0.21, 0.42, 3, 8]} />
+        <capsuleGeometry args={hiEff ? [0.21, 0.42, 1, 5] : [0.21, 0.42, 3, 8]} />
       </instancedMesh>
       <instancedMesh ref={visorRef} args={[undefined, undefined, MAX]} material={matVisor} frustumCulled={false}>
-        <capsuleGeometry args={[0.16, 0.34, 4, 8]} />
+        <capsuleGeometry args={hiEff ? [0.16, 0.34, 2, 5] : [0.16, 0.34, 4, 8]} />
       </instancedMesh>
       <instancedMesh ref={legLRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <capsuleGeometry args={[0.145, 0.28, 3, 6]} />
+        <capsuleGeometry args={hiEff ? [0.145, 0.28, 1, 5] : [0.145, 0.28, 3, 6]} />
       </instancedMesh>
       <instancedMesh ref={legRRef} args={[undefined, undefined, MAX]} material={matSuit} frustumCulled={false}>
-        <capsuleGeometry args={[0.145, 0.28, 3, 6]} />
+        <capsuleGeometry args={hiEff ? [0.145, 0.28, 1, 5] : [0.145, 0.28, 3, 6]} />
       </instancedMesh>
       <instancedMesh ref={impTagRef} args={[undefined, undefined, MAX]} material={matImpTag} frustumCulled={false}>
         <octahedronGeometry />
@@ -701,8 +760,8 @@ function AmongUsCrowdInstanced() {
   );
 }
 
-function AmongUsBodiesInstanced() {
-  const MAX = 4000;
+function AmongUsBodiesInstanced({ hiEff }: { hiEff: boolean }) {
+  const MAX = hiEff ? 600 : 4000;
   const torsoRef = useRef<THREE.InstancedMesh>(null);
   const legRef = useRef<THREE.InstancedMesh>(null);
   const cutRef = useRef<THREE.InstancedMesh>(null);
@@ -711,15 +770,24 @@ function AmongUsBodiesInstanced() {
   const acidRef = useRef<THREE.InstancedMesh>(null);
   const ringRef = useRef<THREE.InstancedMesh>(null);
 
-  const matColored = useMemo(() => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45 }), []);
+  const matColored = useMemo(
+    () => (hiEff ? new THREE.MeshLambertMaterial({ color: "#ffffff" }) : new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.45 })),
+    [hiEff],
+  );
   const matCut = useMemo(() => new THREE.MeshBasicMaterial({ color: "#991b1b", side: THREE.DoubleSide }), []);
-  const matBone = useMemo(() => new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 }), []);
+  const matBone = useMemo(
+    () => (hiEff ? new THREE.MeshLambertMaterial({ color: "#f8fafc" }) : new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.4 })),
+    [hiEff],
+  );
   const matAcid = useMemo(() => new THREE.MeshBasicMaterial({ color: "#84cc16", transparent: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false }), []);
   const matRing = useMemo(() => new THREE.MeshBasicMaterial({ color: "#facc15", transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false }), []);
   useEffect(() => () => { matColored.dispose(); matCut.dispose(); matBone.dispose(); matAcid.dispose(); matRing.dispose(); }, [matColored, matCut, matBone, matAcid, matRing]);
 
   useFrame(() => {
     if (!torsoRef.current || !legRef.current || !cutRef.current || !shaftRef.current || !knobRef.current || !acidRef.current || !ringRef.current) return;
+    const vNow = amongUsRuntime.actors[0];
+    const vx = vNow?.pos.x ?? 0;
+    const vz = vNow?.pos.z ?? 0;
     let freshC = 0;
     let legC = 0;
     let knobC = 0;
@@ -730,22 +798,24 @@ function AmongUsBodiesInstanced() {
 
     for (const b of amongUsRuntime.bodies) {
       if (b.dissolved) continue;
+      if (hiEff && (Math.abs(b.x - vx) > 95 || Math.abs(b.z - vz) > 95)) continue;
       if (!b.viperAcid && freshC < MAX) {
+        const bCol = getCachedColor(b.colorHex);
         CROWD_P.set(b.x, 0.47, b.z);
         CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
         torsoRef.current.setMatrixAt(freshC, CROWD_M);
-        torsoRef.current.setColorAt(freshC, CROWD_C.set(b.colorHex));
+        torsoRef.current.setColorAt(freshC, bCol);
 
         CROWD_P.set(b.x - 0.18, 0.21, b.z);
         CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
         legRef.current.setMatrixAt(legC, CROWD_M);
-        legRef.current.setColorAt(legC, CROWD_C.set(b.colorHex));
+        legRef.current.setColorAt(legC, bCol);
         legC++;
 
         CROWD_P.set(b.x + 0.18, 0.21, b.z);
         CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
         legRef.current.setMatrixAt(legC, CROWD_M);
-        legRef.current.setColorAt(legC, CROWD_C.set(b.colorHex));
+        legRef.current.setColorAt(legC, bCol);
         legC++;
 
         CROWD_P.set(b.x, 0.71, b.z);
@@ -868,13 +938,17 @@ function NearbyCrowdNameplates() {
   useFrame(({ clock }) => {
     const vNow = amongUsRuntime.actors[0];
     if (!vNow) return;
-    const eff = useGameStore.getState().amongUsEfficiencyMode;
+    const st = useGameStore.getState();
+    const hiEff = st.amongUsHighEfficiencyMode;
+    const eff = st.amongUsEfficiencyMode || hiEff;
     const clockT = amongUsRuntime.clock;
     const playerIsImp = vNow.team === "impostor";
     const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow.alive && !playerIsImp;
     const maxD = dark ? 11 : 24;
 
     const candidates: { actor: AmongUsActor; dist: number; y: number; app: { name: string; colorHex: string }; isImpAlly: boolean }[] = [];
+    let worstIdx = -1;
+    let worstDist = maxD;
     for (const actor of amongUsRuntime.actors) {
       if (actor.isPlayer || actor.ventId !== null) continue;
       const isPhantomInvis = clockT < actor.invisibleUntil;
@@ -883,9 +957,9 @@ function NearbyCrowdNameplates() {
       if (!visible) continue;
       const dx = actor.pos.x - vNow.pos.x;
       const dz = actor.pos.z - vNow.pos.z;
-      if (Math.abs(dx) > maxD || Math.abs(dz) > maxD) continue;
+      if (Math.abs(dx) > worstDist || Math.abs(dz) > worstDist) continue;
       const dist = Math.hypot(dx, dz);
-      if (dist > maxD) continue;
+      if (dist > worstDist) continue;
 
       if (!eff && dist >= 2.6) {
         NP_EYE.set(vNow.pos.x, 1.65, vNow.pos.z);
@@ -897,7 +971,29 @@ function NearbyCrowdNameplates() {
       const app = getDisplayAppearance(actor);
       const bob = actor.alive && actor.moving ? Math.abs(Math.sin(clock.elapsedTime * 11 + actor.id * 1.1)) * 0.08 : 0;
       const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14;
-      candidates.push({ actor, dist, y: baseY + 2.28, app, isImpAlly: !!(playerIsImp && actor.team === "impostor") });
+      const entry = { actor, dist, y: baseY + 2.28, app, isImpAlly: !!(playerIsImp && actor.team === "impostor") };
+
+      if (hiEff) {
+        if (candidates.length < 48) {
+          candidates.push(entry);
+          if (candidates.length === 48) {
+            worstIdx = 0;
+            worstDist = candidates[0]!.dist;
+            for (let k = 1; k < 48; k++) {
+              if (candidates[k]!.dist > worstDist) { worstDist = candidates[k]!.dist; worstIdx = k; }
+            }
+          }
+        } else if (worstIdx >= 0) {
+          candidates[worstIdx] = entry;
+          worstIdx = 0;
+          worstDist = candidates[0]!.dist;
+          for (let k = 1; k < 48; k++) {
+            if (candidates[k]!.dist > worstDist) { worstDist = candidates[k]!.dist; worstIdx = k; }
+          }
+        }
+      } else {
+        candidates.push(entry);
+      }
     }
 
     candidates.sort((u, v) => u.dist - v.dist);
@@ -964,6 +1060,8 @@ export function AmongUsScene() {
   const battleMode = useGameStore((s) => s.battleMode);
   const auState = useGameStore((s) => s.amongUsState);
   const efficiencyMode = useGameStore((s) => s.amongUsEfficiencyMode);
+  const highEfficiencyMode = useGameStore((s) => s.amongUsHighEfficiencyMode);
+  const efficiencyActive = efficiencyMode || highEfficiencyMode;
 
   useFrame(({ scene }) => {
     if (useGameStore.getState().battleMode !== "amongus") return;
@@ -1107,9 +1205,9 @@ export function AmongUsScene() {
         </group>
       ))}
 
-      {/* Dead Bodies (Batched InstancedMesh in Efficiency Mode for 60 FPS with hundreds of bodies) */}
-      {efficiencyMode ? (
-        <AmongUsBodiesInstanced />
+      {/* Dead Bodies (Batched InstancedMesh in Efficiency Mode / High Efficiency Mode) */}
+      {efficiencyActive ? (
+        <AmongUsBodiesInstanced key={highEfficiencyMode ? "bhi" : "bstd"} hiEff={highEfficiencyMode} />
       ) : (
         (auState?.bodies ?? []).map((b) => (
         <group key={b.id} position={[b.x, 0.25, b.z]}>
@@ -1193,7 +1291,7 @@ export function AmongUsScene() {
 
       {/* Detective Glowing Killer Footprints */}
       {isDetective &&
-        (efficiencyMode ? (
+        (efficiencyActive ? (
           <AmongUsFootprintsInstanced />
         ) : (
           amongUsRuntime.footprints.map((fp, i) => (
@@ -1215,7 +1313,7 @@ export function AmongUsScene() {
       {/* Colored Crewmate & Impostor Actors (Full Soldier below 49, Instanced Crowd up to 10,000!) */}
       {amongUsRuntime.actors.length > 48 ? (
         <>
-          <AmongUsCrowdInstanced />
+          <AmongUsCrowdInstanced key={highEfficiencyMode ? "hi" : "std"} hiEff={highEfficiencyMode} />
           <NearbyCrowdNameplates />
         </>
       ) : (

@@ -96,7 +96,7 @@ function SkyDome({ mapId }: { mapId: MapId }) {
 }
 
 /** Keeps directional sunlight & crisp shadow frustum centered near the player across the whole map. */
-function SceneLightRig({ mapId }: { mapId: MapId }) {
+function SceneLightRig({ mapId, disableShadows = false }: { mapId: MapId; disableShadows?: boolean }) {
   const naval = mapId === "naval";
   const backrooms = mapId === "backrooms";
   const mega = mapId === "mega";
@@ -127,7 +127,7 @@ function SceneLightRig({ mapId }: { mapId: MapId }) {
         position={[offset.x, offset.y, offset.z]}
         intensity={naval ? 1.55 : backrooms ? 1.35 : mega ? 1.45 : sky ? 1.85 : 0.95}
         color={naval ? "#fff7ed" : backrooms ? "#fffbeb" : mega ? "#ffe4d6" : sky ? "#fff4e6" : "#a5b4fc"}
-        castShadow={!mega}
+        castShadow={!mega && !disableShadows}
         shadow-bias={-0.0004}
         shadow-normalBias={0.035}
         shadow-mapSize-width={naval ? 1024 : 2048}
@@ -205,6 +205,7 @@ export function GameCanvas() {
   const vehicleMode = useGameStore((s) => s.vehicleMode);
   const battleMode = useGameStore((s) => s.battleMode);
   const inAmongUs = battleMode === "amongus";
+  const highEffAmongUs = inAmongUs && useGameStore((s) => s.amongUsHighEfficiencyMode);
   const vehiclesEnabled = !inAmongUs && useGameStore((s) => s.vehiclesEnabled);
   const opVehiclesEnabled = !inAmongUs && useGameStore((s) => s.opVehiclesEnabled);
   const naval = mapId === "naval";
@@ -226,8 +227,8 @@ export function GameCanvas() {
   return (
     <div ref={wrap} id="game-wrap" className="fixed inset-0 touch-none select-none">
       <Canvas
-        shadows="soft"
-        dpr={naval || mega || sky ? [1, 1.25] : [1, 1.75]}
+        shadows={highEffAmongUs ? false : "soft"}
+        dpr={highEffAmongUs ? 1 : naval || mega || sky ? [1, 1.25] : [1, 1.75]}
         gl={{
           antialias: !mega,
           powerPreference: "high-performance",
@@ -251,7 +252,7 @@ export function GameCanvas() {
           intensity={naval ? 0.55 : backrooms ? 0.78 : mega ? 0.6 : sky ? 0.72 : 0.38}
           color={naval ? "#e0f2fe" : backrooms ? "#fef3c7" : sky ? "#dbeafe" : "#9cb2ff"}
         />
-        <SceneLightRig mapId={mapId} />
+        <SceneLightRig mapId={mapId} disableShadows={highEffAmongUs} />
         <Environment>
           {naval && <color attach="background" args={["#bae6fd"]} />}
           {backrooms && <color attach="background" args={["#e8dfaa"]} />}

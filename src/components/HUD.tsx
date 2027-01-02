@@ -2064,6 +2064,14 @@ export function HUD() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => { sound.uiClick(); s.setAmongUsHighEfficiencyMode(!s.amongUsHighEfficiencyMode); }}
+                      className={`rounded px-1.5 py-1 font-black ${s.amongUsHighEfficiencyMode ? "bg-fuchsia-400 text-black" : "bg-slate-800 text-slate-400"}`}
+                      title="Ultra-fast 10,000-player mode: caps visible crowd draw count (650 closest), low-poly Lambert shading, cached colors, top-K nameplates & 6-bucket AI"
+                    >
+                      🚀 High Efficiency Mode: {s.amongUsHighEfficiencyMode ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => { sound.uiClick(); s.setAmongUsNoReporting(!s.amongUsNoReporting); }}
                       className={`rounded px-1.5 py-1 font-black ${s.amongUsNoReporting ? "bg-amber-400 text-black" : "bg-slate-800 text-slate-400"}`}
                       title="Disable body reports; only Emergency Meetings in Cafeteria/Lobby can be called (max 2)"
@@ -2945,7 +2953,16 @@ export function HUD() {
                       s.amongUsEfficiencyMode ? "bg-lime-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
                     }`}
                   >
-                    ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON (60 FPS Instancing & Fast AI)" : "OFF (Full Detail)"}
+                    ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON (Instanced Crowd & Bodies)" : "OFF (Full Detail)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { sound.uiClick(); s.setAmongUsHighEfficiencyMode(!s.amongUsHighEfficiencyMode); }}
+                    className={`w-full rounded py-1.5 text-[11px] font-black ${
+                      s.amongUsHighEfficiencyMode ? "bg-fuchsia-400 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    🚀 High Efficiency Mode: {s.amongUsHighEfficiencyMode ? "ON (10,000-Player Ultra Boost)" : "OFF"}
                   </button>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
