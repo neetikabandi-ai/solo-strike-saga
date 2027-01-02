@@ -923,15 +923,23 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
                     .filter((pt) => (!aliveOnlyFilter || pt.alive) && (!q || pt.name.toLowerCase().includes(q)))
                     .slice(0, 120);
                   const useLite = mtg.participants.length > 50;
+                  const votersByTarget = new Map<number, typeof mtg.participants>();
+                  if (mtg.phase === "results") {
+                    for (const v of mtg.participants) {
+                      if (v.votedFor !== null && v.votedFor >= 0) {
+                        let arr = votersByTarget.get(v.votedFor);
+                        if (!arr) { arr = []; votersByTarget.set(v.votedFor, arr); }
+                        arr.push(v);
+                      }
+                    }
+                  }
                   return (
                     <>
                       <div className="grid max-h-[38vh] grid-cols-2 gap-2 overflow-y-auto pr-1">
                         {filteredPts.map((pt) => {
                           const isVoted = mtg.playerVoted === pt.id;
                           const isImpRed = impPartnerIds.has(pt.id);
-                          const votersList = mtg.phase === "results"
-                            ? mtg.participants.filter((v) => v.votedFor === pt.id)
-                            : [];
+                          const votersList = votersByTarget.get(pt.id) ?? [];
                           return (
                             <button
                               key={pt.id}

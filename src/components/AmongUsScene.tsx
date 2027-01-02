@@ -553,9 +553,9 @@ const CROWD_C = new THREE.Color();
 const CROWD_UP = new THREE.Vector3(0, 1, 0);
 const FLAT_Q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 
-/** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts up to 1,000 players at 60 FPS! */
+/** Ultra-fast InstancedMesh renderer for sculpted 3D Among Us astronauts up to 10,000 players! */
 function AmongUsCrowdInstanced() {
-  const MAX = 1000;
+  const MAX = 10000;
   const bodyRef = useRef<THREE.InstancedMesh>(null);
   const packRef = useRef<THREE.InstancedMesh>(null);
   const visorRef = useRef<THREE.InstancedMesh>(null);
@@ -573,6 +573,12 @@ function AmongUsCrowdInstanced() {
     const vNow = amongUsRuntime.actors[0];
     const clockT = amongUsRuntime.clock;
     const playerIsImp = vNow?.team === "impostor";
+    const eff = useGameStore.getState().amongUsEfficiencyMode;
+    const hugeCrowd = eff && amongUsRuntime.actors.length > 1000;
+    const dark = amongUsRuntime.sabotage?.kind === "lights" && vNow?.alive && !playerIsImp;
+    const maxCull = hugeCrowd ? (dark ? 18 : amongUsRuntime.arena === "mini_backrooms" ? 175 : 225) : 9999;
+    const vx = vNow?.pos.x ?? 0;
+    const vz = vNow?.pos.z ?? 0;
     let count = 0;
     let legCount = 0;
     let tagCount = 0;
@@ -583,13 +589,17 @@ function AmongUsCrowdInstanced() {
       const viewerCanSeeGhost = !actor.alive && (!vNow || !vNow.alive);
       const visible = (actor.alive && (!isPhantomInvis || playerIsImp)) || viewerCanSeeGhost;
       if (!visible || count >= MAX) continue;
+      const dxV = actor.pos.x - vx;
+      const dzV = actor.pos.z - vz;
+      if (hugeCrowd && (Math.abs(dxV) > maxCull || Math.abs(dzV) > maxCull)) continue;
 
       const hasDisg = actor.disguisedAsId !== null && clockT < actor.disguiseUntil;
       const dActor = hasDisg ? amongUsRuntime.actors[actor.disguisedAsId!] : null;
       const hex = dActor ? dActor.colorHex : actor.colorHex;
+      const farAnim = hugeCrowd && (Math.abs(dxV) > 55 || Math.abs(dzV) > 55);
       const walkPhase = clock.elapsedTime * 11 + actor.id * 1.1;
-      const bob = actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
-      const baseY = actor.alive ? bob : 0.45 + Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14;
+      const bob = !farAnim && actor.alive && actor.moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0;
+      const baseY = actor.alive ? bob : 0.45 + (farAnim ? 0 : Math.sin(clock.elapsedTime * 3 + actor.id) * 0.14);
       CROWD_Q.setFromAxisAngle(CROWD_UP, actor.yaw);
 
       // Rounded bean body
@@ -619,18 +629,24 @@ function AmongUsCrowdInstanced() {
 
       // Two animated walking legs
       if (actor.alive) {
-        const swing = actor.moving ? Math.sin(walkPhase) * 0.62 : 0;
+        const swing = !farAnim && actor.moving ? Math.sin(walkPhase) * 0.62 : 0;
+        if (swing === 0) {
+          CROWD_VQ.copy(CROWD_Q);
+        } else {
+          CROWD_EULER.set(swing, actor.yaw, 0, "YXZ");
+          CROWD_VQ.setFromEuler(CROWD_EULER);
+        }
         CROWD_P.set(actor.pos.x - cosY * 0.19, baseY + 0.32, actor.pos.z + sinY * 0.19);
-        CROWD_EULER.set(swing, actor.yaw, 0, "YXZ");
-        CROWD_VQ.setFromEuler(CROWD_EULER);
         CROWD_S.set(1, 1, 1);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legLRef.current.setMatrixAt(legCount, CROWD_M);
         legLRef.current.setColorAt(legCount, CROWD_C.set(hex));
 
+        if (swing !== 0) {
+          CROWD_EULER.set(-swing, actor.yaw, 0, "YXZ");
+          CROWD_VQ.setFromEuler(CROWD_EULER);
+        }
         CROWD_P.set(actor.pos.x + cosY * 0.19, baseY + 0.32, actor.pos.z - sinY * 0.19);
-        CROWD_EULER.set(-swing, actor.yaw, 0, "YXZ");
-        CROWD_VQ.setFromEuler(CROWD_EULER);
         CROWD_M.compose(CROWD_P, CROWD_VQ, CROWD_S);
         legRRef.current.setMatrixAt(legCount, CROWD_M);
         legRRef.current.setColorAt(legCount, CROWD_C.set(hex));
@@ -686,7 +702,7 @@ function AmongUsCrowdInstanced() {
 }
 
 function AmongUsBodiesInstanced() {
-  const MAX = 600;
+  const MAX = 4000;
   const torsoRef = useRef<THREE.InstancedMesh>(null);
   const legRef = useRef<THREE.InstancedMesh>(null);
   const cutRef = useRef<THREE.InstancedMesh>(null);
@@ -1196,7 +1212,7 @@ export function AmongUsScene() {
         </mesh>
       ))}
 
-      {/* Colored Crewmate & Impostor Actors (Full Soldier below 49, Instanced Crowd up to 1,000!) */}
+      {/* Colored Crewmate & Impostor Actors (Full Soldier below 49, Instanced Crowd up to 10,000!) */}
       {amongUsRuntime.actors.length > 48 ? (
         <>
           <AmongUsCrowdInstanced />

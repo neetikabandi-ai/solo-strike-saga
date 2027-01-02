@@ -117,30 +117,79 @@ export const AMONGUS_COLORS: readonly { name: string; hex: string }[] = [
   { name: "Copper", hex: "#b45309" },
 ];
 
-function hslToHex(h: number, s: number, l: number): string {
-  const col = new THREE.Color();
-  col.setHSL((((h % 360) + 360) % 360) / 360, s / 100, l / 100);
-  return `#${col.getHexString()}`;
+function fastHslToHex(hDeg: number, satPct: number, lightPct: number): string {
+  const h = (((hDeg % 360) + 360) % 360) / 360;
+  const s = satPct / 100;
+  const l = lightPct / 100;
+  let r: number;
+  let g: number;
+  let b: number;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const hue2rgb = (tIn: number) => {
+      let t = tIn;
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    r = hue2rgb(h + 1 / 3);
+    g = hue2rgb(h);
+    b = hue2rgb(h - 1 / 3);
+  }
+  const toHex = (v: number) => Math.round(v * 255).toString(16).padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
 const EXTRA_HUES: readonly [string, number, number][] = [
-  ["Red", 0, 88], ["Crimson", 350, 86], ["Scarlet", 8, 90], ["Coral", 15, 88], ["Orange", 26, 92],
-  ["Amber", 38, 90], ["Gold", 48, 88], ["Yellow", 56, 90], ["Lime", 84, 88], ["Chartreuse", 96, 86],
-  ["Green", 128, 78], ["Emerald", 152, 82], ["Mint", 164, 72], ["Teal", 176, 76], ["Cyan", 190, 88],
-  ["Sky", 202, 86], ["Azure", 212, 88], ["Blue", 224, 86], ["Cobalt", 232, 82], ["Indigo", 246, 78],
-  ["Violet", 266, 84], ["Purple", 282, 80], ["Plum", 296, 72], ["Magenta", 314, 88], ["Pink", 332, 88],
+  ["Red", 0, 88], ["Crimson", 350, 86], ["Scarlet", 6, 90], ["Ruby", 346, 84], ["Carmine", 348, 82],
+  ["Vermilion", 10, 92], ["Garnet", 342, 76], ["Wine", 352, 68], ["Maroon", 356, 66], ["Bordeaux", 322, 66],
+  ["Rosewood", 344, 62], ["Brick", 4, 74], ["Coral", 15, 88], ["Salmon", 12, 82], ["Flamingo", 336, 88],
+  ["Peach", 22, 88], ["Apricot", 26, 86], ["Orange", 28, 92], ["Tangerine", 24, 94], ["Persimmon", 18, 90],
+  ["Copper", 24, 72], ["Cinnamon", 20, 76], ["Rust", 16, 74], ["Sienna", 20, 68], ["Bronze", 34, 72],
+  ["Ochre", 36, 78], ["Amber", 38, 90], ["Honey", 42, 88], ["Marigold", 44, 92], ["Saffron", 46, 90],
+  ["Gold", 48, 88], ["Canary", 52, 92], ["Yellow", 56, 90], ["Lemon", 58, 92], ["Dandelion", 50, 90],
+  ["Citron", 66, 86], ["Banana", 54, 84], ["Cream", 46, 72], ["Chartreuse", 88, 86], ["Pear", 76, 82],
+  ["Lime", 96, 88], ["Kiwi", 104, 82], ["Pistachio", 112, 70], ["Neon", 102, 94], ["Green", 128, 78],
+  ["Emerald", 150, 82], ["Malachite", 142, 80], ["Shamrock", 136, 82], ["Forest", 134, 66], ["Cactus", 140, 72],
+  ["Fern", 118, 68], ["Olive", 80, 64], ["Moss", 92, 62], ["Sage", 138, 56], ["Jade", 158, 76],
+  ["Mint", 162, 72], ["Seafoam", 168, 74], ["Spruce", 172, 64], ["Teal", 178, 76], ["Turquoise", 174, 84],
+  ["Aqua", 184, 88], ["Cyan", 190, 88], ["Glacier", 194, 80], ["Ice", 198, 82], ["Sky", 202, 86],
+  ["Cerulean", 206, 86], ["Azure", 212, 88], ["Lagoon", 196, 82], ["Cornflower", 218, 84], ["Cobalt", 226, 84],
+  ["Sapphire", 222, 86], ["Blue", 220, 86], ["Denim", 224, 68], ["Navy", 230, 72], ["Marine", 204, 72],
+  ["Indigo", 246, 78], ["Dusk", 240, 64], ["Periwinkle", 236, 82], ["Iris", 248, 82], ["Violet", 266, 84],
+  ["Lavender", 262, 78], ["Wisteria", 268, 76], ["Lilac", 278, 76], ["Amethyst", 274, 78], ["Purple", 282, 80],
+  ["Plum", 296, 72], ["Grape", 286, 74], ["Mauve", 292, 66], ["Orchid", 302, 82], ["Magenta", 314, 88],
+  ["Fuchsia", 310, 90], ["Berry", 326, 78], ["Mulberry", 318, 70], ["Hibiscus", 338, 86], ["Pink", 332, 88],
+  ["Bubblegum", 330, 86], ["Blush", 340, 78], ["Rose", 345, 84], ["Silver", 210, 34], ["Pearl", 200, 38],
 ];
 
 const SHADE_MODIFIERS: readonly [string, number, number, number][] = [
-  ["Bright", 8, 60, 0], ["Deep", 6, 30, -2], ["Neon", 14, 56, 2], ["Dark", -6, 22, -3],
-  ["Pale", -24, 78, 3], ["Electric", 12, 52, 4], ["Royal", 4, 38, -1], ["Velvet", -8, 34, 2],
-  ["Frost", -18, 74, -4], ["Hot", 10, 58, 1], ["Cosmic", 2, 42, 5], ["Shadow", -22, 26, -5],
-  ["Warm", 6, 54, 6], ["Pastel", -28, 80, -2], ["Vivid", 12, 50, -6], ["Midnight", -10, 18, 3],
-  ["Dusky", -26, 44, -3], ["Solar", 10, 64, 4], ["Mystic", -4, 48, 6], ["Smoky", -32, 40, -1],
-  ["Arctic", -14, 70, -6], ["Soft", -20, 68, 2], ["Ultra", 14, 46, -4], ["Cyber", 10, 62, 5],
-  ["Tropical", 8, 56, -5], ["Muted", -30, 52, 1], ["Pure", 0, 50, 0], ["Hyper", 14, 54, 7],
-  ["Lunar", -16, 66, -7], ["Glazed", -6, 72, 3], ["Dusty", -28, 58, -4], ["Candy", 4, 70, 5],
-  ["Icy", -12, 82, -3], ["Burnished", -10, 36, 7], ["Laser", 12, 60, -7], ["Twilight", -14, 32, 4],
+  ["Bright", 8, 60, 0], ["Deep", 6, 30, -2], ["Vivid", 12, 50, -6], ["Pale", -24, 78, 3], ["Dark", -6, 22, -3],
+  ["Light", -10, 72, 2], ["Soft", -20, 68, 2], ["Pure", 0, 50, 0], ["Rich", 8, 36, 1], ["Bold", 12, 46, -2],
+  ["Royal", 4, 38, -1], ["Velvet", -8, 34, 2], ["Silk", -12, 64, 3], ["Satin", -6, 56, -2], ["Matte", -22, 44, 1],
+  ["Glossy", 10, 58, 3], ["Shimmer", 6, 66, -3], ["Chrome", -18, 62, 4], ["Metallic", -14, 48, -4], ["Iridescent", 14, 62, 5],
+  ["Neon", 14, 56, 2], ["Electric", 12, 52, 4], ["Hyper", 14, 54, 7], ["Ultra", 14, 46, -4], ["Laser", 12, 60, -7],
+  ["Cyber", 10, 62, 5], ["Plasma", 14, 50, 6], ["Ion", 10, 54, -5], ["Atomic", 12, 52, 8], ["Cosmic", 2, 42, 5],
+  ["Astral", -4, 40, 7], ["Galactic", 4, 36, -6], ["Nebula", 8, 48, 4], ["Solar", 10, 64, 4], ["Lunar", -16, 66, -7],
+  ["Starlit", -8, 52, 6], ["Twilight", -14, 32, 4], ["Dusky", -26, 44, -3], ["Dawn", -6, 70, 5], ["Midnight", -10, 18, 3],
+  ["Shadow", -22, 26, -5], ["Horizon", -8, 56, -4], ["Eclipse", -12, 24, 6], ["Aurora", 8, 62, -6], ["Frost", -18, 74, -4],
+  ["Icy", -12, 82, -3], ["Arctic", -14, 70, -6], ["Frozen", -16, 76, 4], ["Glacial", -10, 74, -5], ["Misty", -24, 66, 2],
+  ["Foggy", -28, 60, -2], ["Smoky", -32, 40, -1], ["Dusty", -28, 58, -4], ["Cloudy", -26, 72, 3], ["Hazy", -22, 64, -3],
+  ["Warm", 6, 54, 6], ["Hot", 10, 58, 1], ["Blazing", 14, 52, 7], ["Fiery", 12, 48, -8], ["Ember", 6, 38, 8],
+  ["Radiant", 10, 64, -2], ["Glowing", 12, 60, 2], ["Luminous", 8, 68, -4], ["Brilliant", 12, 56, 3], ["Dazzling", 14, 62, -5],
+  ["Sparkling", 6, 70, 4], ["Glazed", -6, 72, 3], ["Frosted", -14, 78, -2], ["Candy", 4, 70, 5], ["Sugar", -8, 80, 2],
+  ["Pastel", -28, 80, -2], ["Muted", -30, 52, 1], ["Faded", -32, 62, -2], ["Washed", -24, 70, 4], ["Vintage", -20, 46, -5],
+  ["Antique", -18, 42, 6], ["Burnished", -10, 36, 7], ["Brushed", -16, 54, -4], ["Polished", 4, 48, 3], ["Raw", -14, 44, -6],
+  ["Earthy", -22, 38, 5], ["Wild", 10, 46, -7], ["Tropical", 8, 56, -5], ["Coastal", -6, 60, 4], ["Alpine", -10, 58, -3],
+  ["Canyon", -4, 44, 6], ["Meadow", -2, 56, -4], ["Desert", -16, 62, 5], ["Monsoon", -8, 34, -6], ["Oceanic", 4, 44, 3],
+  ["Tidal", 2, 52, -3], ["Stormy", -18, 30, 2], ["Velveteen", -10, 38, -2], ["Regal", 6, 34, 4], ["Imperial", 8, 32, -4],
+  ["Noble", 2, 40, 5], ["Mystic", -4, 48, 6], ["Arcane", 4, 36, -7], ["Phantom", -20, 50, 7], ["Dreamy", -16, 74, -5],
 ];
 
 function buildAmongUsColorPalette(count: number): { name: string; hex: string }[] {
@@ -152,32 +201,36 @@ function buildAmongUsColorPalette(count: number): { name: string; hex: string }[
   if (count <= base.length) return base.slice(0, count);
 
   const out: { name: string; hex: string }[] = [...base];
+  const needed = count - base.length;
   const usedHex = new Set<string>(base.map((b) => b.hex.toLowerCase()));
-  const compounds: { name: string; hex: string }[] = [];
+  const totalCombos = SHADE_MODIFIERS.length * EXTRA_HUES.length;
+  const start = Math.floor(Math.random() * totalCombos);
+  // Coprime stride guarantees we visit unique (modifier, hue) pairs evenly without allocating all 10,000 when fewer are needed
+  let stride = 7919;
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  while (gcd(stride, totalCombos) !== 1) stride++;
 
-  for (let mi = 0; mi < SHADE_MODIFIERS.length; mi++) {
+  for (let k = 0; k < needed && k < totalCombos; k++) {
+    const idx = (start + k * stride) % totalCombos;
+    const mi = Math.floor(idx / EXTRA_HUES.length);
+    const hi = idx % EXTRA_HUES.length;
     const [mod, satDelta, lightBase, hueDelta] = SHADE_MODIFIERS[mi]!;
-    for (let hi = 0; hi < EXTRA_HUES.length; hi++) {
-      const [hueName, hueDeg, hueSat] = EXTRA_HUES[hi]!;
-      let l = Math.max(16, Math.min(86, lightBase + ((hi % 3) - 1) * 2));
-      const s = Math.max(32, Math.min(98, hueSat + satDelta));
-      let h = hueDeg + hueDelta;
-      let hex = hslToHex(h, s, l);
-      while (usedHex.has(hex.toLowerCase())) {
-        h += 2.5;
-        l = l > 50 ? l - 2 : l + 2;
-        hex = hslToHex(h, s, l);
-      }
-      usedHex.add(hex.toLowerCase());
-      compounds.push({ name: `${mod} ${hueName}`, hex });
+    const [hueName, hueDeg, hueSat] = EXTRA_HUES[hi]!;
+    let l = Math.max(16, Math.min(86, lightBase + ((hi % 3) - 1) * 2));
+    let s = Math.max(32, Math.min(98, hueSat + satDelta));
+    let h = hueDeg + hueDelta;
+    let hex = fastHslToHex(h, s, l);
+    let tries = 0;
+    while (usedHex.has(hex) && tries < 24) {
+      tries++;
+      h += 1.9;
+      l = l > 52 ? l - 2 : l + 2;
+      if (tries % 6 === 0) s = s > 60 ? s - 4 : s + 4;
+      hex = fastHslToHex(h, s, l);
     }
+    usedHex.add(hex);
+    out.push({ name: `${mod} ${hueName}`, hex });
   }
-
-  for (let i = compounds.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [compounds[i], compounds[j]] = [compounds[j]!, compounds[i]!];
-  }
-  out.push(...compounds.slice(0, count - base.length));
 
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1084,7 +1137,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.hudAccum = 0;
   amongUsRuntime.footprintAccum = 0;
 
-  const totalPlayers = Math.max(8, Math.min(1000, st.amongUsPlayers));
+  const totalPlayers = Math.max(8, Math.min(10000, st.amongUsPlayers));
   const maxHealthyImps = Math.max(1, Math.floor((totalPlayers - 1) / 2));
   const impCount = Math.min(Math.max(1, st.amongUsImpostors), maxHealthyImps);
   const pickedColors = buildAmongUsColorPalette(totalPlayers);
@@ -1166,13 +1219,13 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
     if (k < crewSpecialPool.length) roles[idx] = crewSpecialPool[k]!;
   });
 
-  const ringCount = Math.max(1, Math.min(8, Math.ceil(totalPlayers / 24)));
+  const ringCount = Math.max(1, Math.min(22, Math.ceil(totalPlayers / 45)));
   amongUsRuntime.actors = pickedColors.map((col, idx) => {
     const ringIdx = idx % ringCount;
     const perRing = Math.ceil(pickedColors.length / ringCount);
     const posInRing = Math.floor(idx / ringCount);
     const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
-    const rSpawn = ringCount === 1 ? 8.2 : 4.6 + ringIdx * 1.55;
+    const rSpawn = ringCount === 1 ? 8.2 : 4.2 + ringIdx * 1.15;
     const sx = bp.emergencySpot.x + Math.cos(ang) * rSpawn;
     const sz = bp.emergencySpot.z + Math.sin(ang) * rSpawn;
     const role = roles[idx]!;
@@ -1581,7 +1634,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     if (d.box) { removeDynamicBox(d.box); d.box = null; }
   }
   const n = amongUsRuntime.actors.length;
-  const ringCount = Math.max(1, Math.min(8, Math.ceil(n / 24)));
+  const ringCount = Math.max(1, Math.min(22, Math.ceil(n / 45)));
   amongUsRuntime.actors.forEach((a, idx) => {
     a.ventId = null;
     a.invisibleUntil = -1;
@@ -1594,7 +1647,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       const perRing = Math.ceil(n / ringCount);
       const posInRing = Math.floor(idx / ringCount);
       const ang = (posInRing / Math.max(1, perRing)) * Math.PI * 2 + ringIdx * 0.35;
-      const rSpawn = ringCount === 1 ? 8.2 : 4.6 + ringIdx * 1.55;
+      const rSpawn = ringCount === 1 ? 8.2 : 4.2 + ringIdx * 1.15;
       a.pos.set(amongUsRuntime.emergencySpot.x + Math.cos(ang) * rSpawn, 0, amongUsRuntime.emergencySpot.z + Math.sin(ang) * rSpawn);
       a.yaw = ang + Math.PI;
     }
@@ -1613,6 +1666,13 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
     chat.push({ id: 1, sender: callerName, colorHex: caller.colorHex, text: `Emergency Meeting called! Where is everyone right now?` });
   }
 
+  const byShortName = new Map<string, AmongUsActor>();
+  const allLivingBots: AmongUsActor[] = [];
+  for (const a of amongUsRuntime.actors) {
+    if (!a.alive) continue;
+    byShortName.set(a.colorName.replace(" (YOU)", ""), a);
+    if (!a.isPlayer) allLivingBots.push(a);
+  }
   const suspectWeights = new Map<number, number>();
   // Caught-near-body / fleeing-crime-scene deductions carry real weight when a reporter finds a body!
   if (reason === "body" && body && caughtNearBody.length > 0) {
@@ -1624,16 +1684,21 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       : `CAUGHT RED-HANDED! ${topSus.colorName} was right next to ${body.colorName}'s body in ${body.room}!!`;
     chat.push({ id: chat.length + 1, sender: callerName, colorHex: caller.colorHex, text: nearLine });
     if (suspectEntity) {
-      const targetRealId = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === topSus.colorName)?.id ?? topSus.id;
+      const targetRealId = byShortName.get(topSus.colorName)?.id ?? topSus.id;
       suspectWeights.set(targetRealId, (suspectWeights.get(targetRealId) ?? 0) + (topSus.dist <= 16 ? 5 : 4));
     }
     if (secondSus) {
-      const secId = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === secondSus.colorName)?.id ?? secondSus.id;
+      const secId = byShortName.get(secondSus.colorName)?.id ?? secondSus.id;
       suspectWeights.set(secId, (suspectWeights.get(secId) ?? 0) + 2);
     }
   }
 
-  const speakingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
+  for (let i = allLivingBots.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [allLivingBots[i], allLivingBots[j]] = [allLivingBots[j]!, allLivingBots[i]!];
+  }
+  const speakingBots = allLivingBots.length > 90 ? allLivingBots.slice(0, 90) : allLivingBots;
+  const shiftAlertNear = speakingBots.some((o) => o.foundShiftEvidence && amongUsRuntime.clock - o.foundShiftEvidence.at < 40);
   let msgDelay = 1.6;
 
   for (const bot of speakingBots) {
@@ -1642,22 +1707,18 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       if (bot.seenShapeshift && amongUsRuntime.clock - bot.seenShapeshift.at < 35) {
         const ss = bot.seenShapeshift;
         line = `CAUGHT ${ss.whoColor} SHAPESHIFTING (${ss.targetColor}) in ${ss.room}!! Vote ${ss.whoColor}!`;
-        const realShifter = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ss.whoColor);
+        const realShifter = byShortName.get(ss.whoColor);
         if (realShifter) suspectWeights.set(realShifter.id, (suspectWeights.get(realShifter.id) ?? 0) + 6);
-        const framedInnocent = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === ss.targetColor);
+        const framedInnocent = byShortName.get(ss.targetColor);
         if (framedInnocent) suspectWeights.set(framedInnocent.id, Math.max(0, (suspectWeights.get(framedInnocent.id) ?? 0) - 3));
       } else if (bot.foundShiftEvidence && amongUsRuntime.clock - bot.foundShiftEvidence.at < 40) {
         const ev = bot.foundShiftEvidence;
         line = `Found Shapeshift residue in ${ev.room}! Someone morphed recently — check alibis before voting!`;
       } else if (bot.seenKill && amongUsRuntime.clock - bot.seenKill.at < 35) {
         const kCol = bot.seenKill.killerColor;
-        const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === kCol);
-        const shiftAlertNear = speakingBots.some(
-          (o) => o.foundShiftEvidence && amongUsRuntime.clock - o.foundShiftEvidence.at < 40,
-        );
-        const otherWitnessAlibi = amongUsRuntime.actors.some(
+        const blamed = byShortName.get(kCol);
+        const otherWitnessAlibi = speakingBots.some(
           (o) =>
-            o.alive &&
             o.id !== bot.id &&
             o.team === "crewmate" &&
             o.recentSightings.some((s) => s.color === kCol && s.room !== bot.seenKill!.room && Math.abs(s.at - bot.seenKill!.at) <= 10),
@@ -1674,7 +1735,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
         }
       } else if (bot.seenVent && amongUsRuntime.clock - bot.seenVent.at < 28) {
         line = `Saw ${bot.seenVent.whoColor} hop into a vent around ${bot.seenVent.room}!`;
-        const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === bot.seenVent!.whoColor);
+        const blamed = byShortName.get(bot.seenVent.whoColor);
         if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 4);
       } else if (bot.role === "scientist" && body) {
         const ago = Math.max(1, Math.round(amongUsRuntime.clock - body.diedAt));
@@ -1684,7 +1745,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       } else if (bot.role === "detective" && body) {
         const recent = body.visitors.filter((v) => v !== body.colorName && v !== caller.colorName.replace(" (YOU)", "")).slice(-2);
         for (const visName of recent) {
-          const visActor = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === visName);
+          const visActor = byShortName.get(visName);
           if (visActor && visActor.id !== bot.id) suspectWeights.set(visActor.id, (suspectWeights.get(visActor.id) ?? 0) + 2);
         }
         line = body.wasDisguised
@@ -1695,7 +1756,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       } else if (bot.recentSightings.length > 0 && Math.random() < 0.72) {
         const s = bot.recentSightings[bot.recentSightings.length - 1]!;
         if (body && s.room === body.room) {
-          const blamed = amongUsRuntime.actors.find((a) => a.alive && a.colorName.replace(" (YOU)", "") === s.color);
+          const blamed = byShortName.get(s.color);
           if (blamed) suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
           line = `Wait — I passed ${s.color} right near ${body.room} just before the body!`;
         } else {
@@ -1713,8 +1774,8 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
       } else if (Math.random() < 0.45 && bot.recentSightings.length > 0) {
         const frame = bot.recentSightings[0]!;
         line = `Hold on, I saw ${frame.color} acting super sketchy near ${body?.room ?? frame.room}.`;
-        const blamed = amongUsRuntime.actors.find((a) => a.colorName.replace(" (YOU)", "") === frame.color);
-        if (blamed && blamed.alive && blamed.team !== "impostor") suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
+        const blamed = byShortName.get(frame.color);
+        if (blamed && blamed.team !== "impostor") suspectWeights.set(blamed.id, (suspectWeights.get(blamed.id) ?? 0) + 2);
       } else if (pendingChat.length < 6) {
         line = `I was clear on the opposite side in ${bot.lastRoom}.`;
       }
@@ -1726,9 +1787,8 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   }
 
   const botVoteCds = new Map<number, number>();
-  const livingBots = amongUsRuntime.actors.filter((a) => a.alive && !a.isPlayer).sort(() => Math.random() - 0.5);
-  livingBots.forEach((a, orderIdx) => {
-    const spread = 2.8 + (orderIdx / Math.max(1, livingBots.length)) * 20.0 + Math.random() * 2.5;
+  allLivingBots.forEach((a, orderIdx) => {
+    const spread = 2.8 + (orderIdx / Math.max(1, allLivingBots.length)) * 20.0 + Math.random() * 2.5;
     botVoteCds.set(a.id, spread);
   });
 
@@ -1758,7 +1818,7 @@ export function startAmongUsMeeting(caller: AmongUsActor, reason: "body" | "emer
   syncAmongUsHud();
 }
 
-export function castAmongUsVote(voterId: number, targetId: number) {
+export function castAmongUsVote(voterId: number, targetId: number, aliveCountOverride?: number) {
   const m = amongUsRuntime.meeting;
   if (!m || m.phase !== "voting" || m.discussionLeft > 0) return;
   const voter = amongUsRuntime.actors[voterId];
@@ -1766,7 +1826,7 @@ export function castAmongUsVote(voterId: number, targetId: number) {
   m.votes.set(voterId, targetId);
   if (voterId === 0) sound.uiClick();
 
-  const aliveCount = amongUsRuntime.actors.filter((a) => a.alive).length;
+  const aliveCount = aliveCountOverride ?? amongUsRuntime.actors.filter((a) => a.alive).length;
   if (m.votes.size >= aliveCount) {
     resolveAmongUsVotes();
   } else {
@@ -2386,6 +2446,27 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
 
       if (m.discussionLeft <= 0) {
+        const byShortName = new Map<string, AmongUsActor>();
+        let aliveTotal = 0;
+        let firstJester: AmongUsActor | undefined;
+        let firstNonImp: AmongUsActor | undefined;
+        for (const x of amongUsRuntime.actors) {
+          if (!x.alive) continue;
+          aliveTotal++;
+          byShortName.set(x.colorName.replace(" (YOU)", ""), x);
+          if (!firstJester && x.role === "jester") firstJester = x;
+          if (!firstNonImp && x.team !== "impostor") firstNonImp = x;
+        }
+        let bestCrewSusId = -1;
+        let bestCrewSusW = 1;
+        let bestImpFrameId = -1;
+        let bestImpFrameW = 1;
+        for (const [sid, w] of m.suspectWeights.entries()) {
+          const cand = amongUsRuntime.actors[sid];
+          if (!cand || !cand.alive) continue;
+          if (w > bestCrewSusW) { bestCrewSusW = w; bestCrewSusId = sid; }
+          if (cand.team !== "impostor" && w > bestImpFrameW) { bestImpFrameW = w; bestImpFrameId = sid; }
+        }
         for (const a of amongUsRuntime.actors) {
           if (!a.alive || a.isPlayer || m.votes.has(a.id)) continue;
           const left = (m.botVoteCds.get(a.id) ?? 5) - dt;
@@ -2393,46 +2474,27 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           if (left <= 0) {
             let voteTarget = -1; // Default smart crewmate behavior: SKIP if no suspicion
             if (a.seenShapeshift && amongUsRuntime.clock - a.seenShapeshift.at < 35) {
-              const ss = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenShapeshift!.whoColor);
+              const ss = byShortName.get(a.seenShapeshift.whoColor);
               if (ss) voteTarget = ss.id;
             } else if (a.seenKill && amongUsRuntime.clock - a.seenKill.at < 35) {
-              const k = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenKill!.killerColor);
+              const k = byShortName.get(a.seenKill.killerColor);
               const sVal = k ? (m.suspectWeights.get(k.id) ?? 0) : 0;
               if (k && sVal >= 2) voteTarget = k.id;
             } else if (a.seenVent && amongUsRuntime.clock - a.seenVent.at < 28) {
-              const v = amongUsRuntime.actors.find((x) => x.alive && x.colorName.replace(" (YOU)", "") === a.seenVent!.whoColor);
+              const v = byShortName.get(a.seenVent.whoColor);
               if (v) voteTarget = v.id;
             }
             if (voteTarget < 0 && a.team === "crewmate") {
-              let bestSus = 1; // Require suspicion weight >= 2 to vote someone off!
-              let bestId = -1;
-              for (const [sid, w] of m.suspectWeights.entries()) {
-                const cand = amongUsRuntime.actors[sid];
-                if (cand && cand.alive && sid !== a.id && w > bestSus) { bestSus = w; bestId = sid; }
-              }
-              if (bestId >= 0) voteTarget = bestId;
-              else if (Math.random() < 0.08) {
-                const jester = amongUsRuntime.actors.find((x) => x.alive && x.role === "jester");
-                if (jester) voteTarget = jester.id;
-              }
+              if (bestCrewSusId >= 0 && bestCrewSusId !== a.id) voteTarget = bestCrewSusId;
+              else if (firstJester && Math.random() < 0.08) voteTarget = firstJester.id;
             } else if (a.team === "impostor") {
-              // Smart Impostors pile onto the top suspected non-impostor to blend in!
-              let topCrewSus = 1;
-              let frameId = -1;
-              for (const [sid, w] of m.suspectWeights.entries()) {
-                const cand = amongUsRuntime.actors[sid];
-                if (cand && cand.alive && cand.team !== "impostor" && w > topCrewSus) { topCrewSus = w; frameId = sid; }
-              }
-              if (frameId >= 0) {
-                voteTarget = frameId;
-              } else {
-                const nonImps = amongUsRuntime.actors.filter((x) => x.alive && x.team !== "impostor");
-                if (nonImps.length > 0 && Math.random() < 0.35) {
-                  voteTarget = nonImps[0]!.id;
-                }
+              if (bestImpFrameId >= 0) {
+                voteTarget = bestImpFrameId;
+              } else if (firstNonImp && Math.random() < 0.35) {
+                voteTarget = firstNonImp.id;
               }
             }
-            castAmongUsVote(a.id, voteTarget);
+            castAmongUsVote(a.id, voteTarget, aliveTotal);
           }
         }
       }
@@ -2459,8 +2521,9 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         checkWinConditions();
       }
     }
+    const meetingHudInt = amongUsRuntime.actors.length > 500 ? 0.35 : 0.15;
     amongUsRuntime.hudAccum += dt;
-    if (amongUsRuntime.hudAccum >= 0.15) {
+    if (amongUsRuntime.hudAccum >= meetingHudInt) {
       amongUsRuntime.hudAccum = 0;
       syncAmongUsHud();
     }
@@ -2578,27 +2641,31 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   }
 
   const tickFrame = Math.floor(amongUsRuntime.clock * 60);
+  const effN = amongUsRuntime.actors.length;
+  const botBuckets = eff && effN > 4500 ? 3 : eff && effN > 1500 ? 2 : 1;
   const crowdThrottle = eff
-    ? (amongUsRuntime.actors.length > 220 ? 10 : amongUsRuntime.actors.length > 60 ? 5 : 1)
-    : (amongUsRuntime.actors.length > 60 ? 3 : 1);
+    ? (effN > 2500 ? 24 : effN > 1000 ? 15 : effN > 220 ? 10 : effN > 60 ? 5 : 1)
+    : (effN > 60 ? 3 : 1);
+  const sightMod = Math.max(1, Math.round(crowdThrottle / botBuckets));
+  const sightFrame = Math.floor(tickFrame / botBuckets);
+  const bDt = Math.min(0.15, dt * botBuckets);
+  const firstLivingCrew = amongUsRuntime.actors.find((x) => x.alive && x.team === "crewmate");
   let winDirty = false;
   const maxKillCd = useGameStore.getState().amongUsKillCd;
   // Update Smart AI Bots
   for (const bot of amongUsRuntime.actors) {
     if (bot.isPlayer) continue;
-    bot.killCd = Math.min(maxKillCd, Math.max(0, bot.killCd - dt));
-    bot.abilityCd = Math.max(0, bot.abilityCd - dt);
-    bot.ventCd = Math.max(0, bot.ventCd - dt);
+    if (botBuckets > 1 && (bot.id + tickFrame) % botBuckets !== 0) continue;
+    bot.killCd = Math.min(maxKillCd, Math.max(0, bot.killCd - bDt));
+    bot.abilityCd = Math.max(0, bot.abilityCd - bDt);
+    bot.ventCd = Math.max(0, bot.ventCd - bDt);
 
     if (!bot.alive) {
-      if (bot.role === "guardian_angel" && bot.abilityCd <= 0) {
-        const ally = amongUsRuntime.actors.find((x) => x.alive && x.team === "crewmate");
-        if (ally) {
-          ally.shieldUntil = amongUsRuntime.clock + 6;
-          bot.abilityCd = 32;
-        }
+      if (bot.role === "guardian_angel" && bot.abilityCd <= 0 && firstLivingCrew) {
+        firstLivingCrew.shieldUntil = amongUsRuntime.clock + 6;
+        bot.abilityCd = 32;
       }
-      if (bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal && amongUsRuntime.clock >= bot.pauseUntil) {
+      if (!noTasks && bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal && amongUsRuntime.clock >= bot.pauseUntil) {
         bot.pauseUntil = amongUsRuntime.clock + 28 + Math.random() * 14;
         bot.tasksDone++;
         if (eff) winDirty = true;
@@ -2614,7 +2681,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
 
     const sight = getEffectiveSightDist(bot);
     const sameRoomList = actorsByRoom.get(curRoom.id) ?? [];
-    if ((bot.id + tickFrame) % crowdThrottle === 0 && sameRoomList.length > 1) {
+    if ((bot.id + sightFrame) % sightMod === 0 && sameRoomList.length > 1) {
       const sampleCap = eff ? Math.min(6, sameRoomList.length) : sameRoomList.length;
       const startOff = eff ? (bot.id * 11 + tickFrame * 3) % sameRoomList.length : 0;
       for (let si = 0; si < sampleCap; si++) {
@@ -2635,7 +2702,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       if (noReporting) {
         bot.pendingReportBody = null;
       } else {
-        bot.pendingReportBody.wait -= dt;
+        bot.pendingReportBody.wait -= bDt;
         if (bot.pendingReportBody.wait <= 0) {
           const bObj = amongUsRuntime.bodies.find((x) => x.id === bot.pendingReportBody!.id && !x.dissolved && !x.reported);
           bot.pendingReportBody = null;
@@ -2667,7 +2734,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
       }
     }
 
-    if (bot.team === "crewmate" && (bot.id + tickFrame) % crowdThrottle === 0) {
+    if (bot.team === "crewmate" && (bot.id + sightFrame) % sightMod === 0) {
       // Crewmate bots also notice leftover Shapeshift skin peel evidence on the floor!
       const evSource = eff ? (shiftEvByRoom.get(curRoom.name) ?? []) : amongUsRuntime.shiftEvidence;
       const evCap = eff ? Math.min(4, evSource.length) : evSource.length;
@@ -2784,10 +2851,10 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
     if (bot.route.length === 0) {
       bot.moving = false;
       // Look around realistically while checking a terminal or room!
-      bot.lookSweepPhase += dt * 1.9;
+      bot.lookSweepPhase += bDt * 1.9;
       if (amongUsRuntime.clock < bot.pauseUntil) {
         const glanceYaw = bot.lookTargetYaw + Math.sin(bot.lookSweepPhase) * 0.85;
-        bot.yaw = turnAngleToward(bot.yaw, glanceYaw, 4.5 * dt);
+        bot.yaw = turnAngleToward(bot.yaw, glanceYaw, 4.5 * bDt);
         continue;
       }
       if (bot.doingTaskAtSpot && !noTasks && bot.team === "crewmate" && bot.tasksDone < bot.tasksTotal) {
@@ -2881,7 +2948,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         const speedMul = useGameStore.getState().amongUsSpeed || 1;
         const speedVar = 0.88 + ((bot.id * 37) % 27) * 0.01;
         const spd = (amongUsRuntime.clock < bot.invisibleUntil ? 7.8 : 5.8 * speedVar) * speedMul;
-        const step = Math.min(dist, spd * dt);
+        const step = Math.min(dist, spd * bDt);
         const dirX = dx / dist;
         const dirZ = dz / dist;
         // Subtle lateral weave + O(1)-capped soft peer separation so crowds fill the corridor
@@ -2921,7 +2988,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         bot.pos.x = THREE.MathUtils.clamp(bot.pos.x, -amongUsRuntime.halfW + 1.5, amongUsRuntime.halfW - 1.5);
         bot.pos.z = THREE.MathUtils.clamp(bot.pos.z, -amongUsRuntime.halfD + 1.5, amongUsRuntime.halfD - 1.5);
 
-        bot.stuckTimer += dt;
+        bot.stuckTimer += bDt;
         if (bot.stuckTimer >= 0.38) {
           const moved = Math.hypot(bot.pos.x - bot.lastProgressPos.x, bot.pos.z - bot.lastProgressPos.z);
           bot.lastProgressPos.copy(bot.pos);
@@ -2940,14 +3007,14 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         }
         // Subtle natural look-around sway while walking down corridors
         const walkGlance = Math.sin(amongUsRuntime.clock * 1.4 + bot.id) * 0.22;
-        bot.yaw = turnAngleToward(bot.yaw, Math.atan2(dx, dz) + walkGlance, 10 * dt);
+        bot.yaw = turnAngleToward(bot.yaw, Math.atan2(dx, dz) + walkGlance, 10 * bDt);
       }
     }
   }
 
   if (winDirty) checkWinConditions();
 
-  const hudInterval = eff && amongUsRuntime.actors.length > 100 ? 0.25 : 0.1;
+  const hudInterval = eff && effN > 1500 ? 0.45 : eff && effN > 100 ? 0.25 : 0.1;
   amongUsRuntime.hudAccum += dt;
   if (amongUsRuntime.hudAccum >= hudInterval) {
     amongUsRuntime.hudAccum = 0;

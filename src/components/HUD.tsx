@@ -1900,20 +1900,20 @@ export function HUD() {
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="rounded bg-slate-900/90 p-2.5">
                   <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
-                    <span>Lobby Players (8–1000)</span>
+                    <span>Lobby Players (8–10,000)</span>
                     <span className="text-xs font-black text-sky-300">{s.amongUsPlayers} Players</span>
                   </div>
                   <input
                     type="range"
                     min={8}
-                    max={1000}
+                    max={10000}
                     step={1}
                     value={s.amongUsPlayers}
                     onChange={(e) => s.setAmongUsPlayers(Number(e.target.value))}
                     className="w-full accent-sky-400 cursor-pointer"
                   />
                   <div className="mt-1 flex gap-1">
-                    {[10, 50, 100, 250, 500, 1000].map((cnt) => (
+                    {[10, 50, 250, 1000, 5000, 10000].map((cnt) => (
                       <button
                         key={cnt}
                         type="button"
@@ -1927,7 +1927,7 @@ export function HUD() {
                 </div>
                 <div className="rounded bg-slate-900/90 p-2.5">
                   <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-slate-300">
-                    <span>Impostors (1–499) &amp; Kill CD</span>
+                    <span>Impostors (1–4,999) &amp; Kill CD</span>
                     <span className="text-xs font-black text-rose-400">
                       {s.amongUsImpostors} Imp
                       {s.amongUsImpostors > Math.floor((s.amongUsPlayers - 1) / 2)
@@ -1938,14 +1938,14 @@ export function HUD() {
                   <input
                     type="range"
                     min={1}
-                    max={499}
+                    max={4999}
                     step={1}
                     value={s.amongUsImpostors}
                     onChange={(e) => s.setAmongUsImpostors(Number(e.target.value))}
                     className="w-full accent-rose-500 cursor-pointer"
                   />
                   <div className="mt-1 flex items-center gap-1">
-                    {[1, 5, 25, 100, 250, 499].map((ic) => (
+                    {[1, 25, 100, 500, 2000, 4999].map((ic) => (
                       <button
                         key={ic}
                         type="button"
@@ -2017,7 +2017,7 @@ export function HUD() {
                           <input
                             type="number"
                             min={0}
-                            max={1000}
+                            max={10000}
                             value={cnt}
                             onChange={(e) => s.setAmongUsRoleCount(rk, Number(e.target.value) || 0)}
                             className="w-8 rounded bg-slate-900 text-center text-[10px] font-black text-white outline-none"
@@ -2058,7 +2058,7 @@ export function HUD() {
                       type="button"
                       onClick={() => { sound.uiClick(); s.setAmongUsEfficiencyMode(!s.amongUsEfficiencyMode); }}
                       className={`rounded px-1.5 py-1 font-black ${s.amongUsEfficiencyMode ? "bg-lime-400 text-black" : "bg-slate-800 text-slate-400"}`}
-                      title="Instance bodies & footprints + optimize crowd AI & raycasts for 60 FPS in 1000-player games"
+                      title="Instance bodies & footprints + optimize crowd AI & raycasts for 60 FPS in up to 10,000-player games"
                     >
                       ⚡ Efficiency Mode: {s.amongUsEfficiencyMode ? "ON" : "OFF"}
                     </button>
