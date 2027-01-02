@@ -517,6 +517,12 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
           </button>
         </div>
 
+        {au.killGraceLeft > 0 && (
+          <div className="w-full rounded-lg border border-sky-400/70 bg-sky-950/90 px-3 py-1 text-center text-xs font-black text-sky-200 shadow">
+            🛡 GRACE PERIOD: No kills allowed for {Math.ceil(au.killGraceLeft)}s!
+          </div>
+        )}
+
         {au.sabotage && (
           <div className="w-full animate-pulse rounded-lg border-2 border-rose-500 bg-rose-950/92 px-3 py-1.5 text-center text-xs font-black text-rose-100 shadow-lg">
             {au.sabotage.label}
@@ -616,11 +622,16 @@ export function AmongUsOverlay({ au }: { au: AmongUsHudState }) {
             <>
               <button
                 type="button"
-                disabled={au.killCd > 0 || au.canKillId === null || au.abilityActiveLeft > 0}
+                disabled={au.killGraceLeft > 0 || au.killCd > 0 || au.canKillId === null || au.abilityActiveLeft > 0}
                 onClick={() => triggerPlayerAmongUsAction("kill")}
                 className="rounded-xl bg-rose-500 px-3.5 py-2 font-black text-white shadow disabled:opacity-40 active:scale-95"
               >
-                🗡 [Q / Click] Kill {au.killCd > 0 ? `(${Math.ceil(au.killCd)}s)` : ""}
+                🗡 [Q / Click] Kill{" "}
+                {au.killGraceLeft > 0
+                  ? `(Grace ${Math.ceil(au.killGraceLeft)}s)`
+                  : au.killCd > 0
+                    ? `(${Math.ceil(au.killCd)}s)`
+                    : ""}
               </button>
               <button
                 type="button"

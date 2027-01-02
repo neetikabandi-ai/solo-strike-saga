@@ -149,6 +149,7 @@ export type AmongUsHudState = {
   playerNormZ: number;
   currentRoom: string;
   killCd: number;
+  killGraceLeft: number;
   abilityCd: number;
   abilityActiveLeft: number;
   ventInside: boolean;

@@ -418,6 +418,7 @@ export const amongUsRuntime = {
   meetingsLeft: 1,
   meetingsUsed: 0,
   meetingCd: 15,
+  killGraceLeft: 20,
   roleBannerLeft: 4.8,
   trackedBotId: null as number | null,
   trackedUntil: -1,
@@ -1128,6 +1129,7 @@ export function initAmongUsMatch(playerOutPos: THREE.Vector3) {
   amongUsRuntime.meetingsUsed = 0;
   amongUsRuntime.meetingsLeft = st.amongUsNoReporting ? 2 : 1;
   amongUsRuntime.meetingCd = 15;
+  amongUsRuntime.killGraceLeft = 20;
   amongUsRuntime.roleBannerLeft = 4.8;
   amongUsRuntime.trackedBotId = null;
   amongUsRuntime.trackedUntil = -1;
@@ -1469,6 +1471,7 @@ export function fixSabotageSlot(slot: "a" | "b") {
 
 export function attemptKillActor(killer: AmongUsActor, target: AmongUsActor, deferWinCheck = false): boolean {
   if (!killer.alive || !target.alive || killer.id === target.id || target.team === "impostor") return false;
+  if (amongUsRuntime.killGraceLeft > 0) return false;
   if (killer.killCd > 0 || killer.ventId !== null || target.ventId !== null) return false;
   if (amongUsRuntime.clock < killer.invisibleUntil) return false;
 
@@ -2506,6 +2509,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
         amongUsRuntime.meeting = null;
         amongUsRuntime.pendingPlayerSync = true;
         amongUsRuntime.meetingCd = 15;
+        amongUsRuntime.killGraceLeft = 20;
         const maxKillCd = useGameStore.getState().amongUsKillCd;
         for (const a of amongUsRuntime.actors) {
           a.seenKill = null;
@@ -2533,6 +2537,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
   amongUsRuntime.sabotageCd = Math.max(0, amongUsRuntime.sabotageCd - dt);
   amongUsRuntime.doorCd = Math.max(0, amongUsRuntime.doorCd - dt);
   amongUsRuntime.meetingCd = Math.max(0, amongUsRuntime.meetingCd - dt);
+  amongUsRuntime.killGraceLeft = Math.max(0, amongUsRuntime.killGraceLeft - dt);
 
   for (const door of amongUsRuntime.doors) {
     if (door.closedLeft > 0) {
@@ -2804,7 +2809,7 @@ export function tickAmongUs(dt: number, playerPos: THREE.Vector3) {
           recordShapeshiftEvent(bot, pick.colorName.replace(" (YOU)", ""), false);
         }
       }
-      if (bot.killCd <= 0 && bot.ventId === null) {
+      if (amongUsRuntime.killGraceLeft <= 0 && bot.killCd <= 0 && bot.ventId === null) {
         const preyCap = eff ? Math.min(18, sameRoomList.length) : sameRoomList.length;
         const pOff = eff && sameRoomList.length > 0 ? (bot.id * 5 + tickFrame) % sameRoomList.length : 0;
         let prey: AmongUsActor | undefined;
@@ -3040,7 +3045,7 @@ export function syncAmongUsHud() {
   }
 
   let canKillId: number | null = null;
-  if (p.alive && p.team === "impostor" && p.killCd <= 0 && p.ventId === null && amongUsRuntime.clock >= p.invisibleUntil) {
+  if (p.alive && p.team === "impostor" && amongUsRuntime.killGraceLeft <= 0 && p.killCd <= 0 && p.ventId === null && amongUsRuntime.clock >= p.invisibleUntil) {
     let bestD = 5.4;
     for (const a of amongUsRuntime.actors) {
       if (!a.alive || a.isPlayer || a.team === "impostor") continue;
@@ -3197,6 +3202,7 @@ export function syncAmongUsHud() {
     playerNormZ: THREE.MathUtils.clamp((p.pos.z + amongUsRuntime.halfD) / (amongUsRuntime.halfD * 2), 0, 1),
     currentRoom: curRoomObj.name,
     killCd: p.killCd,
+    killGraceLeft: amongUsRuntime.killGraceLeft,
     abilityCd: p.abilityCd,
     abilityActiveLeft: p.role === "phantom" ? Math.max(0, p.invisibleUntil - amongUsRuntime.clock) : p.role === "shapeshifter" && disguiseTarget ? Math.max(0, p.disguiseUntil - amongUsRuntime.clock) : 0,
     ventInside: p.ventId !== null,
